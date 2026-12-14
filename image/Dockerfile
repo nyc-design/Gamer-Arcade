@@ -131,7 +131,7 @@ RUN pacman -Syu --noconfirm --needed \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
       rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
-      python-evdev grim wf-recorder ffmpeg \
+      python-evdev grim wf-recorder ffmpeg tailscale \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 
@@ -172,7 +172,7 @@ RUN chown -R gamer:gamer /home/gamer \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
- && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state gamer-pad-broker \
+ && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state gamer-pad-broker tailscaled \
  && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
  && systemctl --global enable punktfunk-host.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \
