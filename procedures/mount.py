@@ -47,8 +47,9 @@ started = run(
     "systemd-run", *(["--user"] if os.geteuid() != 0 else []),
     "--unit", current.rclone_unit, "--slice", current.slice, "--collect",
     "-p", "Type=notify", "-p", "Restart=on-failure", "-p", "RestartSec=2", "-p", "TimeoutStartSec=60",
-    # An rclone that was killed leaves a dead mount behind, which would block its restart.
+    # An rclone that was killed leaves a dead mount and its socket behind, which would block its restart.
     "-p", f"ExecStartPre=-/usr/bin/fusermount3 -uz {current.mount}",
+    "-p", f"ExecStartPre=/usr/bin/rm -f {current.rclone_socket}",
     "rclone", "--config", current.rclone_config, "mount", "session:", current.mount,
     "--vfs-cache-mode", "full", "--vfs-cache-max-age", "720h",
     "--vfs-write-back", f"{values.get('write_back_seconds', 60)}s",
