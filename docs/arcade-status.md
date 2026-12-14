@@ -20,6 +20,7 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 | Storage test, 21 cases on a real rclone mount | Passed 2026-12-14 | Not run | Not run |
 | Whole session through the mock backend, 26 steps | Passed 2026-12-14 | Passed 2026-12-14 | Not run |
 | A program launched by the agent, streamed to a Punktfunk client at 2400x1504 and 165 Hz | 4,038 frames in 30 s, none mismatched, latency 18.5 ms median | 3,324 frames in 30 s, none mismatched, latency 28.2 ms median | Not run |
+| The agent's connections into the guest cut during play; the program keeps running and is still cancelled afterwards | Passed 2026-12-14 | Not run (added after the Windows run) | Not run |
 | Real emulator through the agent | Not run | Not run | Not run |
 | Agent as a service, install on a clean machine | Not done | Not done | Not done |
 
@@ -58,4 +59,6 @@ On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from
 - **The session's display.** `stream` arms Punktfunk pairing and returns the PIN. Placing an emulator's window on a session's own Punktfunk output, and two sessions at once, are not done.
 - **Where the runtime and the image come from.** `boot` takes `runtime_dir` and `image_dir` as given. Downloading them from a release with a checked manifest is not written.
 - **Service and installer.** The agent runs from a terminal. On Mac and Windows it must run in the signed-in desktop session, because the virtual machine needs the GPU.
-- **Fault cases not yet tested:** the SSH connection dropping in the middle of a command, the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
+- **Fault cases not yet tested:** the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
+
+The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A8.
