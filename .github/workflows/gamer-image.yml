@@ -27,7 +27,7 @@ jobs:
     timeout-minutes: 240
     env:
       IMAGE: ghcr.io/nyc-design/gamer-arcade-image:${{ github.run_number }}-${{ matrix.arch }}
-      # Releases gamer-image-draft-1 to 16 were built in nyc-design/Gamer, so numbers here start above them.
+      # Releases named gamer-image-draft-<n> were built in nyc-design/Gamer; this name has no "draft".
       RELEASE: gamer-image-${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
