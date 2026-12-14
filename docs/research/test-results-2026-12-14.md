@@ -83,3 +83,36 @@ Cancelling `launch` ended Dolphin even though its quit dialog was open, so the b
 - Azahar's two-window mode: Azahar publishes no arm64 Linux build, so it needs the x86-64 image on the Windows PC.
 - Anyone listening to the sound on a client.
 - All of A16 on the Windows PC.
+
+## Stream latency on `gamer-image-8`: vkcube, Dolphin and mGBA (Mac)
+
+The user asked for this after the Dolphin run in A16 step 5 gave a median latency of 33.8 ms, against 18.5 ms in earlier vkcube runs. No image built after the 2026-12-14 changes had a latency baseline.
+
+Conditions: Mac M4 on battery (66%, Low Power Mode off), Safari open, GPU 0 to 10% busy before the runs. One guest from `gamer-image-8`, one probe at 2400x1504 and HEVC, 40-second runs. Each row gives the frames the probe received, its latency percentiles, and the median of each host stage (queue, encode, transfer, pacing) from the probe's stage split.
+
+Two ways of starting the program were used. In the first, `scripts/research/mac-guest/image-stream.sh` connects the probe and starts the program 8 seconds later, so its window opens on the device's screen. In the second, a temporary script on the Mac (`~/gamer-build/a16/bench.sh`) starts the program first and connects the probe 12 seconds later, so the window opens on the guest's own display and the `gamer-screens` service moves it to the device's screen and makes it fullscreen.
+
+| Program, mode, how it started | Frames | p50 / p95 / p99 latency | Queue / encode / transfer / pacing, p50 |
+|---|---|---|---|
+| vkcube, 165 Hz, after connect, run 1 | 5370 | 18.6 / 24.1 / 37.1 ms | 3.7 / 13.4 / 0.05 / 0.16 ms |
+| vkcube, 165 Hz, after connect, run 2 | 5321 | 18.9 / 25.5 / 39.7 ms | 3.7 / 13.4 / 0.05 / 0.16 ms |
+| vkcube, 165 Hz, after connect, run 3 | 5392 | 18.8 / 22.4 / 38.8 ms | 3.7 / 13.4 / 0.05 / 0.16 ms |
+| vkcube, 165 Hz, after connect, made fullscreen | 5333 | 18.7 / 25.1 / 37.0 ms | 3.7 / 13.4 / 0.06 / 0.15 ms |
+| vkcube, 165 Hz, after connect, the `bench` probe identity | 5332 | 18.7 / 24.4 / 37.6 ms | 3.7 / 13.4 / 0.06 / 0.15 ms |
+| vkcube, 165 Hz, before connect | 1865 | 32.6 / 38.9 / 40.5 ms | 0 / 30.5 / 0.13 / 0.90 ms |
+| vkcube, 120 Hz, before connect | 1434 | 44.2 / 50.2 / 51.9 ms | 0 / 40.0 / 0.14 / 1.23 ms |
+| vkcube, 60 Hz, before connect | 777 | 75.5 / 81.1 / 82.2 ms | 0 / 72.9 / 0.14 / 1.01 ms |
+| Dolphin 240p Test Suite, 165 Hz, before connect, three runs | 1372 to 1406 | 35.3 to 36.9 / 38.5 to 41.0 / 40.3 to 41.5 ms | 0 / 32.5 to 33.8 / 0.12 to 0.14 / 1.1 to 1.4 ms |
+| Dolphin 240p Test Suite, 165 Hz, after connect | 1375 | 36.1 / 40.6 / 41.6 ms | 0 / 33.3 / 0.13 / 1.20 ms |
+| mGBA 240p Test Suite, 165 Hz, before connect, three runs | 1508 to 1527 | 32.8 to 33.1 / 34.0 to 35.6 / 35.3 to 36.9 ms | 0 / 30.2 to 30.4 / 0.11 / 1.1 to 1.2 ms |
+| mGBA 240p Test Suite, 165 Hz, after connect | 2230 | 16.0 / 37.0 / 42.1 ms | 2.0 / 12.0 / 0.05 / 0.05 ms |
+
+What this shows:
+
+- **The image has not regressed.** vkcube started after the device connects gives 18.6 to 18.9 ms, the same as the earlier 18.5 ms, at about 157 frames a second once it draws.
+- **Content at 60 frames a second is not slow in itself.** mGBA started after the device connects streamed about 60 frames a second at a median of 16.0 ms. Its 95th percentile (37.0 ms) is high and was seen in one run only.
+- **A program whose window exists before the device connects streams slowly.** vkcube at 165 Hz started that way delivered about 47 frames a second at 32.6 ms, and mGBA about 38 at 33 ms. Neither fullscreen nor the probe identity causes it (rows 4 and 5). This is the normal case for a second device, and for a device that reconnects.
+- **Dolphin is slow either way**, about 35 frames a second at 35 to 37 ms, whether it starts before or after the device connects. The 33.8 ms of A16 step 5 is this.
+- In every slow run the whole extra time is in the encode stage, and the queue stage is 0. The encode time is roughly one to one and a half intervals of the frame rate the probe received (for example 72.9 ms at about 19 frames a second). That fits an encoder that hands a frame back only when a later frame arrives, so a low delivered frame rate becomes latency. This was not checked further.
+
+Why the delivered frame rate drops for a window that was moved onto the device's screen, and why Dolphin delivers about 35 frames a second, were not investigated. The user's alternative explanation, that the encoder drops to a slower power state at light load, does not fit mGBA's 16.0 ms at 60 frames a second, but it was not tested directly. Nothing here has run on the Windows PC.
