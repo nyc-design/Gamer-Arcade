@@ -1,11 +1,14 @@
 [Unit]
 Description=Give the gamer user its state folder, after the data disk is mounted
 After=var-lib-gamer.mount
+# Punktfunk starts with the gamer user's manager and keeps its pairing identity in this folder.
+Before=user@1000.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/chown gamer:gamer /var/lib/gamer
+ExecStart=/usr/bin/install -d -o gamer -g gamer /var/lib/gamer/punktfunk
 
 [Install]
 WantedBy=multi-user.target
