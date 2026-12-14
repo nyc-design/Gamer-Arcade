@@ -7,8 +7,9 @@ Parameters: `action`, and for some actions more:
 
 - `screenshot`: saves a PNG of the stream's picture.
 - `save_replay`: saves what the replay buffer holds as a video. `apply` must have started it.
-- `shortcut`: presses a key in the emulator's window. `keys` is Hyprland's form, such as
-  `"SHIFT, F1"`, and `window` selects the window, such as `"class:dolphin-emu"`.
+- `shortcut`: presses a key in the emulator's window. `key` is the key, such as `"F1"`; `mods`
+  the modifiers held with it, such as `"SHIFT"` (default none); `window` selects the window in
+  Hyprland's form, such as `"class:dolphin-emu"`.
 
 A file an action makes goes into `/outputs/captures/` on the session mount, which uploads it. The
 result names it as `file`, relative to the mount.
@@ -33,6 +34,13 @@ def hand_over(local_file: Path) -> str:
     """Moves `local_file` into the captures folder of the mount and returns its path relative to the mount."""
     captures.mkdir(parents=True, exist_ok=True)
     shutil.move(local_file, captures / local_file.name)
+    # The mount uploads a file only after its quiet period. A capture is finished, so make it due now.
+    try:
+        for item in pending_uploads(current):
+            if item["name"].endswith(local_file.name) and not item.get("uploading"):
+                rclone_rc(current, "vfs/queue-set-expiry", id=item["id"], expiry=-1)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        pass
     return str((captures / local_file.name).relative_to(current.mount))
 
 
@@ -56,9 +64,10 @@ elif action == "save_replay":
         fail("the replay buffer did not write a file")
     mark("result", status="done", file=hand_over((set(replays.glob("replay-*.mp4")) - before).pop()))
 elif action == "shortcut":
-    pressed = desktop("hyprctl", "dispatch", "sendshortcut", f"{values['keys']}, {values['window']}")
-    if pressed.returncode != 0 or "ok" not in pressed.stdout:
-        fail("the key was not pressed", detail=(pressed.stdout + pressed.stderr)[-500:])
+    try:
+        hyprland(f"return hl.dispatch(hl.dsp.send_shortcut({{mods={json.dumps(values.get('mods', ''))}, key={json.dumps(values['key'])}, window={json.dumps(values['window'])}}}))")
+    except RuntimeError as error:
+        fail("the key was not pressed", detail=str(error))
     mark("result", status="done")
 else:
     fail(f"unknown action {action!r}")

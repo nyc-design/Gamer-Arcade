@@ -78,7 +78,7 @@ Add to `testing/session/run.py`, one at a time: the guest restarting during play
 
 ### A7. `apply` and `action` through the agent; `stop`
 
-`procedures/apply.py` and `procedures/action.py` exist and were run by hand in the Mac guest on 2026-12-14. Add them to `testing/session/run.py`: after `stream`, queue `apply` with a pad mapping and `replay_seconds: 30`, then `action` with `screenshot` and with `save_replay`, and check that both files reach the mock WebDAV under `/outputs/captures/`. The `shortcut` action has never run; test it against a window that shows key presses (`wev`). An action's file should upload at once, which needs `vfs/queue-set-expiry` on the file after it is moved into the mount. Stopping a session is still cancelling its launch command.
+`procedures/apply.py` and `procedures/action.py` exist and were run by hand in the Mac guest on 2026-12-14. Add them to `testing/session/run.py`: after `stream`, queue `apply` with a pad mapping and `replay_seconds: 30`, then `action` with `screenshot` and with `save_replay`, and check that both files reach the mock WebDAV under `/outputs/captures/`. The `shortcut` action returns without an error, but nobody has seen a key arrive; test it against a window that shows key presses (`wev`), and correct the field names in `action.py` if Hyprland's `send_shortcut` wants others. `action.py` makes a capture's upload due at once with `vfs/queue-set-expiry`; that line has never run against a real mount, so check that the file reaches the mock WebDAV within a few seconds. Also queue `launch` with an `appearance` and `apply` with another preset, and look at the stream to confirm the picture changes. Stopping a session is still cancelling its launch command.
 
 ### A8. Tidy the Windows test PC
 
@@ -111,4 +111,16 @@ Needs the user, who has to approve the arcade in their tailnet. On the built ima
 
 ### A14. Moonlight, the browser and emulator ports over the tailnet
 
-After A13. (1) Turn on Punktfunk's GameStream support in the image (`PUNKTFUNK_GAMESTREAM=1`; find where the packaged user service reads `host.env`), pair stock Moonlight to the tailnet address and stream. On a Linux arcade the GameStream ports are then also open on the local network, where pairing is plain HTTP; say so in the document. (2) Follow Punktfunk's browser-client guide for Tailscale (`tailscale serve`, a `ts.net` name) inside the environment and check that a browser in the tailnet streams; note what the Gamer web player would need. (3) Start RetroArch with `network_cmd_enable = "true"` and send `VERSION` to UDP 55355 at the tailnet address from another tailnet device; do the same for Azahar's RPC server on port 45987 and note which address each binds to.
+After A13. (1) GameStream is on in the image. Pair stock Moonlight to the tailnet address and stream. On a Linux arcade the GameStream ports are then also open on the local network, where pairing is plain HTTP; say so in the document. (2) Follow Punktfunk's browser-client guide for Tailscale (`tailscale serve`, a `ts.net` name) inside the environment and check that a browser in the tailnet streams; note what the Gamer web player would need. (3) Start RetroArch with `network_cmd_enable = "true"` and send `VERSION` to UDP 55355 at the tailnet address from another tailnet device; do the same for Azahar's RPC server on port 45987 and note which address each binds to.
+
+### A15. Design items with no code yet (listed 2026-12-14)
+
+These are in the design and not built. Each needs a short design note agreed with the user before code.
+
+- **Two sessions on one arcade.** Each needs its own Punktfunk output, pad, audio sink and replay buffer. Read Punktfunk's seats and multi-seat documents first. `apply` talks to every vkSlang socket and `gamer-replay` records the first `PF-` output, so both assume one session.
+- **Audio.** No procedure sets volume or routing (`wpctl`).
+- **Linux arcades.** The agent has `transport = local`, but the image has no init of its own when it runs as a container, and Docker-in-Docker is ruled out.
+- **Runtime delivery.** Publish the Mac and Windows runtimes in the release manifest from a reproducible build, and write the check for a new version at sign-in.
+- **Browser play over the tailnet.** Decide how the Gamer web player reaches an arcade (Punktfunk's page with `tailscale serve` is the documented route).
+- **`stop`.** Stopping a session is cancelling its launch command; decide whether an emulator needs a gentler stop first.
+- **Pad broker.** It does not pass gyro or touchpad data.

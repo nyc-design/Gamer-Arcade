@@ -26,7 +26,7 @@ Mac guest, 2026-12-14, Tailscale installed into a running guest: `tailscaled` st
 ## Not tested
 
 - Approving the link, and anything after it: a stream over the tailnet, whether the connection is direct or relayed, and its latency against the local numbers.
-- Moonlight. Punktfunk's GameStream support is off by default (`PUNKTFUNK_GAMESTREAM=1`) and is not turned on in the image yet.
+- Moonlight. The image turns on Punktfunk's GameStream support (`PUNKTFUNK_GAMESTREAM=1` in a drop-in of the user service). In the Mac guest the same setting made Punktfunk listen on TCP 47984, 47989 and 48010. No Moonlight client has connected.
 - The browser. Punktfunk's docs serve its page with `tailscale serve` under a `ts.net` name with a real certificate; how the Gamer web player uses that is not designed.
 - An emulator port reached from another tailnet device.
 - The image built with Tailscale in it, Windows, and Linux.

@@ -3,6 +3,7 @@ its `from gamer_lib import *` line, so the script the backend signs is one self-
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -111,3 +112,69 @@ def display_environment() -> dict:
     if instances:
         environment.setdefault("HYPRLAND_INSTANCE_SIGNATURE", instances[-1].name)
     return environment
+
+
+def fill(current: Session, text: str) -> str:
+    """Returns `text` with the placeholders {mount}, {work} and {package:<sha256>} replaced by the session's paths.
+
+    {package:<sha256>} names a package that the cache procedure stored: its extracted folder, or the file itself.
+    """
+    store = Path(os.environ.get("GAMER_STATE_DIR", "/var/lib/gamer")) / "packages"
+
+    def package_path(match) -> str:
+        folder = store / match.group(1)
+        if not (folder / ".complete").exists():
+            fail(f"package {match.group(1)} is not in the package store")
+        if (folder / "content").is_dir():
+            return str(folder / "content")
+        return str(next(file for file in folder.iterdir() if file.name != ".complete"))
+
+    text = text.replace("{mount}", str(current.mount)).replace("{work}", str(current.work))
+    return re.sub(r"\{package:([0-9a-f]{64})\}", package_path, text)
+
+
+def shader_layers() -> list[Path]:
+    """Returns the control sockets of the running programs that vkSlang draws the session's appearance in."""
+    return sorted((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "vkslang").glob("*.sock"))
+
+
+def shader_request(control_socket: Path, **request) -> dict:
+    """Sends one request to a vkSlang control socket and returns its answer, which holds the layer's whole state."""
+    import socket
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(10)
+        connection.connect(str(control_socket))
+        connection.sendall((json.dumps(request) + "\n").encode())
+        answer = connection.makefile().readline()
+    return json.loads(answer or "{}")
+
+
+def hyprland(lua: str) -> str:
+    """Runs one line of Lua in the compositor and returns what it printed. Raises RuntimeError when the compositor reports an error.
+
+    The image configures Hyprland in Lua, where a dispatcher is called as hl.dispatch(hl.dsp.<name>({...})).
+    """
+    answer = subprocess.run(["hyprctl", "repl", lua], env=display_environment(), capture_output=True, text=True)
+    if answer.returncode != 0 or answer.stdout.startswith("error"):
+        raise RuntimeError((answer.stdout + answer.stderr).strip()[-500:])
+    return answer.stdout
+
+
+def windows() -> list[dict]:
+    """Returns the compositor's windows, each with its "pid", "address", "class" and "title"."""
+    listing = subprocess.run(["hyprctl", "-j", "clients"], env=display_environment(), capture_output=True, text=True)
+    return json.loads(listing.stdout) if listing.returncode == 0 and listing.stdout.strip() else []
+
+
+def descends_from(process_id: int, ancestor_id: int) -> bool:
+    """Returns whether `process_id` is `ancestor_id` or was started, directly or not, by it."""
+    while process_id > 1:
+        if process_id == ancestor_id:
+            return True
+        try:
+            # The fourth field of /proc/<pid>/stat is the parent; the name before it may hold spaces.
+            process_id = int(Path(f"/proc/{process_id}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            return False
+    return False

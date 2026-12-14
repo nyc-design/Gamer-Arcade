@@ -10,11 +10,11 @@ A tool goes into the image when it needs root, a system service or a device rule
 |---|---|---|---|
 | Controller mapping | Gamer pad broker (`image/rootfs/usr/lib/gamer/gamer-pad-broker`), a system service | `apply` with `pad` | `testing/pad-broker/run.py`, 17 checks, all pass, with a client's pad |
 | Hotkeys from the pad | The same broker: a modifier button plus a button presses a key or runs a command | `apply` with `pad` | Same test |
-| A key pressed from the web app | `hyprctl dispatch sendshortcut` | `action` with `shortcut` | Not tested |
-| Shaders, and bezels that are shader presets | vkSlang with librashader | The launch environment | Earlier tests by hand on Windows and Mac; not through the agent |
+| A key pressed from the web app | Hyprland's `send_shortcut` dispatcher. The image configures Hyprland in Lua, so it is called as `hl.dispatch(hl.dsp.send_shortcut({...}))` | `action` with `shortcut` | The call returns without an error. Whether the key arrives in the window has not been checked. |
+| Shaders, and bezels that are shader presets | vkSlang with librashader, changed during play through its control socket | `launch` with `appearance`, `apply` with `appearance` | `launch` started `vkcube` with a scanline preset; `apply` replaced the preset and then switched the pass off, and vkSlang's own state confirmed each. Nobody has looked at the picture. An emulator launched without an appearance cannot get one during play, because vkSlang opens its control socket only when it starts with a preset. |
 | Screenshot | `grim -o <output>` | `action` with `screenshot` | A PNG arrived in `outputs/captures/` |
 | Replay buffer and clips | wf-recorder and ffmpeg, run by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 2400x1504 HEVC file with AAC sound from the wrapper. See the cost below. The run through the two procedures used the earlier wl-screenrec wrapper. |
-| Windows and displays | `hyprctl`; Punktfunk creates one output per client | Not written | Not tested through a procedure |
+| Windows and displays | Hyprland's `window.fullscreen` dispatcher; Punktfunk creates one output per client | `launch` (parameter `window`) | The window of a program started by `launch` went from 2358x1462, tiled with gaps, to the output's 2400x1504. Not tested with an emulator that opens several windows, or with two outputs. |
 | Audio volume and routing | `wpctl`, PipeWire | Not written | Not tested |
 | In-game clock | libfaketime, or the emulator's own clock setting | The launch environment | Not tested |
 | Performance overlay | MangoHud | Not in the image | Not tested. See below. |

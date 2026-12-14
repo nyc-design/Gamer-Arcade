@@ -9,6 +9,10 @@ that is absent leaves that part as it is. Parameters:
 - `pad`: the mapping for the pad broker (`image/rootfs/usr/lib/gamer/gamer-pad-broker` describes
   the format). `{}` passes every pad through unchanged. The game's pad stays plugged in.
 - `replay_seconds`: how many seconds the replay buffer holds. 0 stops it.
+- `appearance`: the shader pass. `enabled` switches it on or off without unloading it; `presets`
+  is a list of .slangp paths that replace the current ones (several are chained), and may hold
+  the placeholders of `launch`; `parameters` sets preset parameters by name. It works only on an
+  emulator that `launch` started with an appearance.
 """
 
 from gamer_lib import *
@@ -37,5 +41,20 @@ if "replay_seconds" in values:
         )
         if started.returncode != 0:
             fail("the replay buffer did not start", detail=started.stderr[-500:])
+
+if "appearance" in values:
+    appearance, layers = values["appearance"], shader_layers()
+    if not layers:
+        fail("no running program has the shader pass; launch the emulator with an appearance first")
+    for layer in layers:
+        try:
+            if "presets" in appearance:
+                shader_request(layer, cmd="load_presets", paths=[fill(current, path) for path in appearance["presets"]])
+            for name, value in appearance.get("parameters", {}).items():
+                shader_request(layer, cmd="set_param", name=name, value=value)
+            if "enabled" in appearance:
+                shader_request(layer, cmd="set_enabled", enabled=appearance["enabled"])
+        except OSError as error:
+            fail("the shader pass did not take the change", detail=str(error))
 
 mark("result", status="applied")
