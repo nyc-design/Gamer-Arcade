@@ -47,6 +47,22 @@ failures: list[str] = []
 processes: list[subprocess.Popen] = []
 
 
+windows = os.name == "nt"
+# `uv run` starts each mock server as a child, so each gets a group that can be ended as a whole.
+own_group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows else {"start_new_session": True}
+
+
+def end_tree(pid: int) -> None:
+    """Ends process `pid` and the processes it started. Does nothing when it is already gone."""
+    if windows:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
+        return
+    try:
+        os.killpg(pid, signal.SIGKILL) if os.getpgid(pid) == pid else os.kill(pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
 def call(path: str, body: dict | None = None):
     request = urllib.request.Request(backend + path, data=json.dumps(body).encode() if body is not None else None, headers={"content-type": "application/json"})
     return json.load(urllib.request.urlopen(request))
@@ -136,8 +152,8 @@ package_sha256 = hashlib.sha256(archive.getvalue()).hexdigest()
 subprocess.run([sys.executable, str(repository / "procedures/build.py")], check=True, capture_output=True)
 agent_log = (state / "agent.log").open("wb")
 try:
-    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_backend/server.py"), "--redis", options.redis, "--port", str(options.backend_port)], stdout=subprocess.DEVNULL, start_new_session=True))
-    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_webdav/server.py"), "--root", str(tree), "--port", str(options.webdav_port), "--synced", "/users/dolphin/GC", "--synced", "/outputs"], stdout=subprocess.DEVNULL, start_new_session=True))
+    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_backend/server.py"), "--redis", options.redis, "--port", str(options.backend_port)], stdout=subprocess.DEVNULL, **own_group))
+    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_webdav/server.py"), "--root", str(tree), "--port", str(options.webdav_port), "--synced", "/users/dolphin/GC", "--synced", "/outputs"], stdout=subprocess.DEVNULL, **own_group))
     for _ in range(120):
         try:
             code = call("/admin/codes", {"arcade_id": arcade})["code"]
@@ -221,18 +237,11 @@ try:
         finished_as("shutdown", queue("shutdown"), "succeeded", timeout=120)
 finally:
     for process in processes:
-        # `uv run` starts the server as a child, so the whole group is ended, not only uv.
-        try:
-            os.killpg(process.pid, signal.SIGKILL) if process.pid == os.getpgid(process.pid) else process.kill()
-        except OSError:
-            pass
+        end_tree(process.pid)
     descriptor = state / "environment.json"
     if descriptor.exists() and not options.keep:
         # A failed run leaves the virtual machine behind; end it so the next run starts clean.
-        try:
-            os.kill(json.loads(descriptor.read_text())["pid"], signal.SIGKILL)
-        except OSError:
-            pass
+        end_tree(json.loads(descriptor.read_text())["pid"])
     agent_log.close()
     print(f"agent log: {state / 'agent.log'}")
     shutil.rmtree(tree, ignore_errors=True)
