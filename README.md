@@ -1,2 +1,21 @@
 # Gamer-Arcade
-The arcade side of Gamer: the Gamer image, the Arcade Agent and the per-OS host launchers
+
+An arcade is a machine that plays games for Gamer and streams them to a player. This repository holds everything that runs on an arcade: the Linux image that plays the games, the agent that runs on the machine itself, and the pieces each host operating system needs to start that image.
+
+The Gamer application (web app and backend) lives in `nyc-design/Gamer`. The backend tells an arcade what to do through the Arcade API, and this repository is the other end of that API.
+
+## What is here
+
+| Folder | Contents |
+|---|---|
+| `image/` | The Gamer image: one Linux userspace (Hyprland, Punktfunk, patched Mesa, vkSlang, rclone) built for x86-64 and arm64. A Linux arcade runs it directly. A Mac or Windows arcade boots the same files as a virtual machine. See [image/README.md](image/README.md). |
+| `docs/runtime-architecture.md` | The design of the arcade side. |
+| `docs/research/` | Test records and measurements behind the design, the patches Gamer carries, and the list of deferred tidy-up tasks. |
+| `scripts/research/` | Test launchers and measurement scripts used on the Windows and Mac test machines. They are not the production host side. |
+| `.github/workflows/` | Builds of the image and of its patched Mesa packages. |
+
+The Arcade Agent and the production host launchers are not written yet.
+
+## History
+
+This repository was split out of `nyc-design/Gamer` on 2026-12-14. Pull request numbers and branch names in `docs/research/` (for example "PR 25", "PR 26" and `runtime/guest-image`) refer to that repository.
