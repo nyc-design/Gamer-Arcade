@@ -189,7 +189,12 @@ try:
     time.sleep(5)
     after_restart = call(f"/admin/commands/{first['launch']}")
     step("the emulator outlives an agent restart", after_restart["status"] == "claimed", after_restart["status"])
-    time.sleep(3)
+    # The agent's connections into the environment are cut. The emulator must go on, and the
+    # cancellation further down only works if the agent connected again.
+    subprocess.run(["taskkill", "/F", "/IM", "ssh.exe"] if windows else ["pkill", "-f", "ssh .*gamer@127.0.0.1"], capture_output=True)
+    time.sleep(8)
+    after_drop = call(f"/admin/commands/{first['launch']}")
+    step("the emulator outlives a dropped connection", after_drop["status"] == "claimed", json.dumps(after_drop["finished"])[:300])
     step("a save waits on the arcade during play", not (tree / "users/dolphin/GC/save.gci").exists())
 
     call(f"/admin/commands/{first['launch']}/cancel", {})
