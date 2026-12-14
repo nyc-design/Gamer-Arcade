@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Gamer screens: puts windows on the screens of a session's devices.
 
-Punktfunk gives every connected device its own screen, a headless output named PF-<n>. Screen 0
-is the output with the lowest number, so screens are counted in the order the devices connected.
+Punktfunk gives every connected device its own screen, a headless output whose name starts with
+"PF-". Screens are counted in the order the devices connected, starting at 0.
 
   gamer-screens list
       Prints the screens and the windows as JSON, for the web app's window picker.
@@ -10,9 +10,11 @@ is the output with the lowest number, so screens are counted in the order the de
       Puts one window on one screen. "active" is the window that has the keyboard, and "next" is
       the screen after the one the window is on, so a pad hotkey can run this command.
   gamer-screens watch
-      Runs as a service. When a screen has no window and another screen has more than one, it
-      moves one spare window to the empty screen and makes it fullscreen. It looks at this when
-      a device connects and when a window opens. It knows nothing about any emulator.
+      Runs as a service and acts only when a device connects or disconnects, or a window opens.
+      A screen with no window gets one spare window from a screen that has several. A window
+      that opens alone on a screen is made fullscreen. A window that no screen shows, because
+      its device disconnected, is put on screen 0 beside what is there. After that it leaves
+      every window where the user puts it. It knows nothing about any emulator.
 """
 
 import argparse
@@ -53,7 +55,8 @@ def dispatch(dispatcher: str) -> None:
 def screens() -> list[dict]:
     """Returns the devices' screens in connection order, each a monitor from `hyprctl monitors`."""
     monitors = [monitor for monitor in json.loads(hyprctl("-j", "monitors")) if monitor["name"].startswith("PF-")]
-    return sorted(monitors, key=lambda monitor: int(monitor["name"][3:]) if monitor["name"][3:].isdigit() else monitor["id"])
+    # The compositor numbers its outputs in the order they appeared.
+    return sorted(monitors, key=lambda monitor: monitor["id"])
 
 
 def windows() -> list[dict]:
@@ -62,8 +65,11 @@ def windows() -> list[dict]:
 
 
 def screen_of(window: dict, all_screens: list[dict]) -> int | None:
-    """Returns the number of the screen `window` is on, or None when it is on no device's screen."""
-    return next((number for number, screen in enumerate(all_screens) if screen["id"] == window["monitor"]), None)
+    """Returns the number of the screen that shows `window`, or None when no device's screen shows it.
+
+    The compositor keeps a disconnected device's window on a workspace that no screen shows.
+    """
+    return next((number for number, screen in enumerate(all_screens) if screen["activeWorkspace"]["id"] == window["workspace"]["id"]), None)
 
 
 def state() -> dict:
@@ -122,7 +128,10 @@ def place_command(arguments: argparse.Namespace) -> None:
 
 
 def fill_empty_screens(preferred_address: str | None) -> None:
-    """Moves one spare window to every screen that has none. `preferred_address` is the window that just opened, taken first; None means no window just opened."""
+    """Moves one spare window to every screen that has none, makes the window that just opened fullscreen when it is alone on its screen, and puts every window that no screen shows on screen 0.
+
+    `preferred_address` is the window that just opened, which is taken first as the spare window; None means no window just opened.
+    """
     all_screens, all_windows = screens(), windows()
     on_screen = {number: [] for number in range(len(all_screens))}
     spare = []
@@ -139,7 +148,7 @@ def fill_empty_screens(preferred_address: str | None) -> None:
         candidates = spare + [window for others in on_screen.values() if len(others) > 1
                               for window in sorted(others, key=lambda window: window["focusHistoryID"])[1:]]
         if not candidates:
-            return
+            break
         chosen = next((window for window in candidates if window["address"] == preferred_address), candidates[-1])
         place(chosen, all_screens[number], "fullscreen")
         print(f"moved {chosen['class']!r} {chosen['title']!r} to screen {number}", flush=True)
@@ -149,6 +158,17 @@ def fill_empty_screens(preferred_address: str | None) -> None:
             if chosen in others:
                 others.remove(chosen)
         on_screen[number].append(chosen)
+    for number, present in on_screen.items():
+        if len(present) == 1 and present[0]["address"] == preferred_address and not present[0].get("fullscreen"):
+            place(present[0], all_screens[number], "fullscreen")
+    if spare and all_screens:
+        # A fullscreen window would cover the ones that arrive, so screen 0 goes back to tiling and shows them side by side.
+        for window in on_screen[0] + spare:
+            if window.get("fullscreen"):
+                dispatch(f"window.fullscreen({{mode='fullscreen', action='unset', window='address:{window['address']}'}})")
+        for window in spare:
+            dispatch(f"window.move({{workspace='{all_screens[0]['activeWorkspace']['id']}', follow=false, window='address:{window['address']}'}})")
+            print(f"moved {window['class']!r} {window['title']!r}, which no screen showed, to screen 0", flush=True)
 
 
 def watch() -> None:
@@ -164,7 +184,7 @@ def watch() -> None:
         print(f"watching {folder.name}", flush=True)
         for line in events.makefile(encoding="utf-8", errors="replace"):
             name, _, data = line.rstrip("\n").partition(">>")
-            if name not in ("monitoraddedv2", "openwindow"):
+            if name not in ("monitoraddedv2", "monitorremovedv2", "openwindow"):
                 continue
             # The compositor announces a screen or window slightly before `hyprctl` lists it.
             time.sleep(0.3)

@@ -23,6 +23,8 @@ sleep 1
 $screens watch >/tmp/gamer-screens-watch.log 2>&1 &
 watcher=$!
 vkcube --wsi wayland >/dev/null 2>&1 &
+sleep 3
+check "a window that opens alone on a screen is fullscreen" "[(w['screen'], w['fullscreen']) for w in state['windows']]==[(0, True)]"
 vkcube --wsi wayland >/dev/null 2>&1 &
 sleep 3
 check "both windows are open" "len(state['screens'])==1 and len(state['windows'])==2"
@@ -59,6 +61,13 @@ if [ "$before" != "$after" ]; then echo "PASS the active window goes to the next
 
 if $screens place --window 0xdead --screen 0 2>/dev/null; then echo "FAIL an unknown window is refused"; failed=1; else echo "PASS an unknown window is refused"; fi
 if $screens place --window "$first" --screen 7 2>/dev/null; then echo "FAIL an unknown screen is refused"; failed=1; else echo "PASS an unknown screen is refused"; fi
+
+second=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][1]['window'])")
+$screens place --window "$first" --screen 0 >/dev/null; $screens place --window "$second" --screen 1 >/dev/null
+hyprctl output remove PF-1 >/dev/null; sleep 2
+check "after a device disconnects, its window is shown beside the other on screen 0" "len(state['screens'])==1 and [w['screen'] for w in state['windows']]==[0,0] and not any(w['fullscreen'] for w in state['windows'])"
+hyprctl output create headless PF-1 >/dev/null; sleep 2
+check "when a device connects again, one window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
 
 pkill vkcube; kill $watcher
 echo "watch log:"; cat /tmp/gamer-screens-watch.log

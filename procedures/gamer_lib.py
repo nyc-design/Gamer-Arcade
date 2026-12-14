@@ -108,6 +108,10 @@ def display_environment() -> dict:
     displays = sorted(file.name for file in runtime_folder.glob("wayland-[0-9]*") if not file.name.endswith(".lock"))
     if displays:
         environment.setdefault("WAYLAND_DISPLAY", displays[0])
+    # A program that only speaks X11 reaches the compositor through its Xwayland socket.
+    x_sockets = sorted(int(file.name[1:]) for file in Path("/tmp/.X11-unix").glob("X[0-9]*") if file.name[1:].isdigit())
+    if x_sockets:
+        environment.setdefault("DISPLAY", f":{x_sockets[0]}")
     instances = sorted((runtime_folder / "hypr").glob("*"), key=lambda folder: folder.stat().st_mtime) if (runtime_folder / "hypr").is_dir() else []
     if instances:
         environment.setdefault("HYPRLAND_INSTANCE_SIGNATURE", instances[-1].name)
