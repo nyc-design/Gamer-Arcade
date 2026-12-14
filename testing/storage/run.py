@@ -1,7 +1,7 @@
 """Storage test: the mount, flush and unmount procedures on a real rclone mount inside a running
 Gamer environment, against the mock WebDAV started on this machine.
 
-    python3 testing/storage/run.py --guest ~/gamer-build/g1 --mock-url http://10.0.2.2:8765
+    python3 testing/storage/run.py --guest ~/gamer-build/g1 --mock-url http://10.0.2.2:8791
 
 `--guest` is a program that runs its arguments as root inside the environment (an ssh wrapper).
 `--mock-url` is how the environment reaches this machine. Prints one line per case and exits 1
@@ -22,8 +22,8 @@ from pathlib import Path
 
 arguments = argparse.ArgumentParser()
 arguments.add_argument("--guest", required=True)
-arguments.add_argument("--mock-url", default="http://10.0.2.2:8765")
-arguments.add_argument("--port", type=int, default=8765)
+arguments.add_argument("--mock-url", default="http://10.0.2.2:8791")
+arguments.add_argument("--port", type=int, default=8791)
 arguments.add_argument("--write-back", type=int, default=4)
 options = arguments.parse_args()
 
@@ -32,7 +32,7 @@ session_id = f"storage-{int(time.time())}"
 state = "/var/lib/gamer"
 mount = f"{state}/sessions/{session_id}/mount"
 scratch = f"{state}/sessions/{session_id}/scratch"
-as_gamer = ["runuser", "-u", "gamer", "--", "env", "XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"]
+as_gamer = ["runuser", "-u", "gamer", "--", "env", "-C", "/home/gamer", "HOME=/home/gamer", "XDG_RUNTIME_DIR=/run/user/1000", "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus"]
 failures = []
 
 
