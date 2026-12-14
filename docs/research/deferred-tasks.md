@@ -135,7 +135,7 @@ These are in the design and not built. Each needs a short design note agreed wit
 
 ### A17. Shaders on OpenGL emulators (added 2026-12-14)
 
-Update, 2026-12-14: the first run failed because Zink could not create a swapchain. `launch` now also sets `MESA_VK_WSI_DEBUG=buffer`; see `docs/session-tooling.md`. Repeat steps 1 to 4 with main's `launch.py`. Also run `es2gears_wayland` under Zink without that variable on the Windows guest and record whether the swapchain error appears there.
+Update, 2026-12-14: the first run failed because Zink could not create a swapchain. Mesa patch 0007 fixes that (see `docs/session-tooling.md`). Repeat steps 1 to 4 on the first image built with Mesa build `26.3.2-g4`. On the Windows guest, also record whether an image without the patch shows the swapchain error.
 
 `launch` with `appearance.opengl: true` runs the emulator's OpenGL on Zink so that vkSlang can see it. Only `eglinfo` has been run this way, in the Mac guest. `docs/session-tooling.md` describes the route.
 

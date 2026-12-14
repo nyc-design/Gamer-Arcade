@@ -38,10 +38,8 @@ if appearance:
     if appearance.get("source_resolution"):
         environment["VKSLANG_SOURCE_RES"] = appearance["source_resolution"]
     if appearance.get("opengl"):
-        # The first two select Zink for EGL and GLX; the third keeps GLX on Mesa's library. The
-        # last makes the swapchain copy each frame through a buffer: the guest's Vulkan driver
-        # refuses the swapchain Zink asks for otherwise (docs/session-tooling.md).
-        environment.update({"MESA_LOADER_DRIVER_OVERRIDE": "zink", "GALLIUM_DRIVER": "zink", "__GLX_VENDOR_LIBRARY_NAME": "mesa", "MESA_VK_WSI_DEBUG": "buffer"})
+        # The first two select Zink for EGL and GLX; the third keeps GLX on Mesa's library.
+        environment.update({"MESA_LOADER_DRIVER_OVERRIDE": "zink", "GALLIUM_DRIVER": "zink", "__GLX_VENDOR_LIBRARY_NAME": "mesa"})
 
 mark("progress", stage="launching")
 try:
