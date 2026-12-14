@@ -5,7 +5,7 @@
 arcade's package store, where they outlive the session and are shared by later sessions.
 
 Parameters: `packages`, a list of {"path": "/emulators/dolphin/2509/dolphin.tar.zst",
-"sha256": "…", "extract": true}; `store_budget_gb` (default 40). A package lands in
+"sha256": "…", "extract": true} (or "executable": true for a single program file); `store_budget_gb` (default 40). A package lands in
 <state>/packages/<sha256>/, as the file itself or, with `extract`, as the folder `content`.
 The launch procedure names a package by its SHA-256, so nothing depends on this script's output.
 """
@@ -53,6 +53,9 @@ for number, package in enumerate(wanted, start=1):
             shutil.rmtree(folder, ignore_errors=True)
             fail(f"{name} could not be extracted", detail=extracted.stderr[-500:])
         (folder / name).unlink()
+    elif package.get("executable"):
+        # A single-file emulator such as an AppImage; WebDAV carries no file modes.
+        (folder / name).chmod(0o755)
     (folder / ".complete").touch()
 
 # Remove the packages used longest ago until the store fits its budget. This session's stay.

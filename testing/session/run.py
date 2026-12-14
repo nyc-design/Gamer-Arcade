@@ -36,6 +36,8 @@ arguments.add_argument("--backend-port", type=int, default=8780)
 arguments.add_argument("--webdav-port", type=int, default=8791)
 arguments.add_argument("--keep", action="store_true", help="leave the environment running at the end")
 arguments.add_argument("--probe", help="path of punktfunk-probe; adds a session that streams vkcube to it and reports the frames received")
+arguments.add_argument("--emulator", help="with --probe: an emulator AppImage to stream in place of vkcube; it is served from the WebDAV")
+arguments.add_argument("--game", help="with --emulator: the game file to start")
 arguments.add_argument("--probe-mode", default="2400x1504x165")
 arguments.add_argument("--probe-seconds", type=int, default=30)
 options = arguments.parse_args()
@@ -230,13 +232,33 @@ try:
             probe_log = (state / "probe.log").open("w")
             probe = subprocess.Popen([options.probe, "--connect", address, "--pin", fingerprint, "--mode", options.probe_mode, "--codec", "hevc", "--seconds", str(options.probe_seconds), "--out", str(state / "probe.hevc")], stdout=probe_log, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1"})
             time.sleep(6)
-            third["launch"] = queue("launch", "s3", [], {"argv": ["vkcube", "--wsi", "wayland"]})
+            launch_parameters = {"argv": ["vkcube", "--wsi", "wayland"]}
+            if options.emulator:
+                # The emulator's user folder is the session's own tree, so it creates its folders
+                # there itself and its save folder is already the synced one. Nothing is moved.
+                emulator_sha256 = hashlib.sha256(Path(options.emulator).read_bytes()).hexdigest()
+                (tree / "emulators/dolphin/dev").mkdir(parents=True)
+                (tree / "games/test").mkdir(parents=True)
+                shutil.copy(options.emulator, tree / "emulators/dolphin/dev/Dolphin.AppImage")
+                shutil.copy(options.game, tree / "games/test" / Path(options.game).name)
+                finished_as("cache the emulator AppImage", queue("cache", "s3", [], {"packages": [{"path": "/emulators/dolphin/dev/Dolphin.AppImage", "sha256": emulator_sha256, "executable": True}]}), "succeeded", timeout=300)
+                launch_parameters = {
+                    "argv": [f"{{package:{emulator_sha256}}}", "--batch", "--exec", "{mount}/games/test/" + Path(options.game).name, "--user", "{mount}/users/dolphin", "--video_backend", "Vulkan"],
+                    "environment": {"APPIMAGE_EXTRACT_AND_RUN": "1", "QT_QPA_PLATFORM": "wayland;xcb"},
+                }
+            third["launch"] = queue("launch", "s3", [], launch_parameters)
             probe.wait(timeout=options.probe_seconds + 60)
             summary = [line.split(") ", 1)[-1].strip() for line in (state / "probe.log").read_text(errors="replace").splitlines() if "stream complete" in line or "latency split" in line]
             frames = next((int(word.split("=")[1]) for line in summary for word in line.split() if word.startswith("frames=")), 0)
-            step("vkcube launched by the agent streams to the client", frames > options.probe_seconds * 30, f"{frames / options.probe_seconds:.0f} frames a second over the whole run; " + " | ".join(summary)[:500])
+            if options.emulator:
+                still_running = call(f"/admin/commands/{third['launch']}")
+                step("the emulator is still running when the stream ends", still_running["status"] == "claimed", json.dumps(still_running["finished"])[:900])
+            step("the program launched by the agent streams to the client", frames > options.probe_seconds * 30, f"{frames / options.probe_seconds:.0f} frames a second over the whole run; " + " | ".join(summary)[:500])
             call(f"/admin/commands/{third['launch']}/cancel", {})
             finished_as("the streamed program stops", third["launch"], "cancelled", timeout=60)
+        if options.emulator:
+            finished_as("flush after the emulator", queue("flush", "s3", [], {"timeout_seconds": 120}), "succeeded", timeout=180)
+            print("on the server under /users/dolphin: " + ", ".join(sorted(str(path.relative_to(tree / "users/dolphin")) for path in (tree / "users/dolphin").rglob("*") if path.is_file())), flush=True)
         finished_as("third unmount", queue("unmount", "s3", [], {"discard_pending": True}), "succeeded")
     if not options.keep:
         finished_as("shutdown", queue("shutdown"), "succeeded", timeout=120)
