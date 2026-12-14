@@ -1,6 +1,6 @@
 # Several separate sessions on one arcade
 
-Status on 2026-12-14: one experiment run, no code written. The user has agreed that the Gamer app decides whether a device joins a running session (it gets another screen of that session) or starts a separate one. The user has not yet agreed to the recommendation below.
+Status on 2026-12-14: two experiments run, no code written. The user has agreed that the Gamer app decides whether a device joins a running session (it gets another screen of that session) or starts a separate one, and has agreed to one environment per session.
 
 ## The three ways considered
 
@@ -23,6 +23,27 @@ Two guests were booted from the same image file with QEMU's `-snapshot`, each wi
 What this shows: two unmodified Punktfunk hosts run side by side behind different forwarded ports, each with its own identity and pairing, and an idle second guest does not change the first guest's numbers from earlier single-guest runs. The Mac had 44% of its memory free. With both streaming, the GPU was full and each stream got about two thirds of the frames at about 9 ms more latency.
 
 What this does not show: how much of that loss is the two virtual machines and how much is two games sharing one GPU, which any design has. It needs the same two programs run natively on the Mac at once for comparison, and a run with content capped at 60 frames per second, which is what most emulated games draw.
+
+## Memory and CPU: no share is reserved for a second session
+
+The user's requirement (2026-12-14): the first session must get everything the host has, because usually it is the only one and a heavy game needs it all. Nothing may be held back for a second session that may never come.
+
+The proposed way, not built: every environment is started with the same large limits as today, and the host shares what is really used.
+
+- **CPU.** A virtual CPU is a host thread. Two environments that each have all the host's cores share them through the host's scheduler, and an idle environment costs nothing.
+- **Memory.** The memory size given to a guest is a ceiling. The host supplies a page only when the guest first uses it. With a `virtio-balloon` device that has `free-page-reporting=on`, the guest also hands pages back when a program frees them.
+- **Starting a second session.** The launcher looks at the memory the host has free at that moment. It starts the second environment when that is above a minimum, and refuses with a reason when the first session is using the memory. The first session is never shrunk.
+
+Measured on the Mac (M4, 16 GB) with a guest given 8192 MB and that balloon device:
+
+| Moment | Memory the guest's QEMU holds on the Mac |
+|---|---|
+| After boot | 2383 MB |
+| While a program in the guest holds 3 GB | 5395 MB |
+| 12 seconds after that program exited | 3146 MB |
+| 32 seconds after it exited | 2355 MB |
+
+No run without the balloon device was made for comparison, so the return of memory is attributed to it by reasoning, not by a control. Not checked: Windows, where QEMU may not be able to return memory to the host; memory the guest uses as file cache, which is not free and so is not handed back; and what happens when two environments together use more than the host has, where the launcher's check at start cannot help.
 
 ## Still to check before building
 
