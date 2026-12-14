@@ -3,6 +3,7 @@ its `from gamer_lib import *` line, so the script the backend signs is one self-
 
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -111,3 +112,40 @@ def display_environment() -> dict:
     if instances:
         environment.setdefault("HYPRLAND_INSTANCE_SIGNATURE", instances[-1].name)
     return environment
+
+
+def fill(current: Session, text: str) -> str:
+    """Returns `text` with the placeholders {mount}, {work} and {package:<sha256>} replaced by the session's paths.
+
+    {package:<sha256>} names a package that the cache procedure stored: its extracted folder, or the file itself.
+    """
+    store = Path(os.environ.get("GAMER_STATE_DIR", "/var/lib/gamer")) / "packages"
+
+    def package_path(match) -> str:
+        folder = store / match.group(1)
+        if not (folder / ".complete").exists():
+            fail(f"package {match.group(1)} is not in the package store")
+        if (folder / "content").is_dir():
+            return str(folder / "content")
+        return str(next(file for file in folder.iterdir() if file.name != ".complete"))
+
+    text = text.replace("{mount}", str(current.mount)).replace("{work}", str(current.work))
+    return re.sub(r"\{package:([0-9a-f]{64})\}", package_path, text)
+
+
+def shader_layers() -> list[Path]:
+    """Returns the control sockets of the running programs that vkSlang draws the session's appearance in."""
+    return sorted((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "vkslang").glob("*.sock"))
+
+
+def shader_request(control_socket: Path, **request) -> dict:
+    """Sends one request to a vkSlang control socket and returns its answer, which holds the layer's whole state."""
+    import socket
+
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        connection.settimeout(10)
+        connection.connect(str(control_socket))
+        connection.sendall((json.dumps(request) + "\n").encode())
+        answer = connection.makefile().readline()
+    return json.loads(answer or "{}")
+
