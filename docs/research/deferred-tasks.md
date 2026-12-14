@@ -132,3 +132,18 @@ These are in the design and not built. Each needs a short design note agreed wit
 3. During a stream, run `apply` with `audio` and listen on the client. If Punktfunk's sound does not follow the default sink's volume, find the node it records from and set that instead.
 4. Run `stop` on an emulator that shows a "really quit?" dialog. The result should be `running`, and the backend then cancels `launch`.
 5. Run `action` and `stop` through the agent rather than by hand.
+
+### A17. Shaders on OpenGL emulators (added 2026-12-14)
+
+`launch` with `appearance.opengl: true` runs the emulator's OpenGL on Zink so that vkSlang can see it. Only `eglinfo` has been run this way, in the Mac guest. `docs/session-tooling.md` describes the route.
+
+1. In the Mac guest, launch mGBA and then melonDS with `appearance` set to a scanline preset and `opengl: true`. Set each emulator's display to OpenGL in its configuration first. Take a screenshot with `action` and check for the scanlines; the user confirms the picture.
+2. If the emulator starts on virgl instead (its log or `VK_LOADER_DEBUG=layer` shows no vkSlang), find which variable it ignored. A Qt program may need `QT_XCB_GL_INTEGRATION=xcb_egl` or `QT_QPA_PLATFORM=wayland`.
+3. Measure the frame rate and stream latency of each with and without `opengl: true`.
+4. Repeat on the Windows PC with the x86-64 image.
+5. Launch one more Vulkan emulator besides Dolphin (Azahar or PCSX2) with an appearance.
+6. If Zink on Venus fails for an emulator, report it to the user with the alternatives; do not switch that system to a RetroArch core without asking.
+
+### A18. Memory for a second environment (added 2026-12-14)
+
+`docs/research/separate-sessions.md` holds the measurements. To do: add `virtio-balloon-pci,free-page-reporting=on` to the Mac and Windows launchers; measure stream latency with and without it; boot once without it as a control; write the launcher's check for a second environment (free physical memory on both hosts, and available commit on Windows), which refuses with a reason.

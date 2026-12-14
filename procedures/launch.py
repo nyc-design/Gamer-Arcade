@@ -11,7 +11,9 @@ extracted folder, or the file itself.
 `appearance` turns on the session's shader pass (vkSlang) in the emulator: `preset`, the path of a
 .slangp file, and optionally `source_resolution`, such as "320x240", the size of the game's own
 picture. The `apply` procedure can change the appearance during play only when the emulator was
-launched with one, because vkSlang opens its control socket only then.
+launched with one, because vkSlang opens its control socket only then. vkSlang sees only a program
+that draws with Vulkan. For an emulator that draws with OpenGL, such as mGBA or melonDS, add
+`opengl: true`: the emulator's OpenGL then runs on Mesa's Zink driver, which draws with Vulkan.
 
 The emulator's first window is made fullscreen on the screen it opens on. `fullscreen: false`
 leaves it alone, for an emulator that goes fullscreen by itself. Nothing here knows which window
@@ -37,6 +39,9 @@ if appearance:
     environment.update({"ENABLE_VKSLANG": "1", "VKSLANG_PRESET": fill(current, appearance["preset"])})
     if appearance.get("source_resolution"):
         environment["VKSLANG_SOURCE_RES"] = appearance["source_resolution"]
+    if appearance.get("opengl"):
+        # The first two select Zink for EGL and GLX; the third keeps GLX on Mesa's library.
+        environment.update({"MESA_LOADER_DRIVER_OVERRIDE": "zink", "GALLIUM_DRIVER": "zink", "__GLX_VENDOR_LIBRARY_NAME": "mesa"})
 
 mark("progress", stage="launching")
 try:

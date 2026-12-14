@@ -93,3 +93,13 @@ Screens are numbered in the order the devices connected, because Punktfunk names
 For a game with two screens, the user connects a second device, switches the emulator to its two-window mode, and the second window arrives on the second device. If the wrong window arrives, the user swaps them from the web app or with a hotkey.
 
 One finding from the test: Hyprland's `window.float` dispatcher with `action='set'` turned floating off for a window that was already floating, so `gamer-screens` calls it only for a tiled window.
+
+## Shaders for emulators that draw with OpenGL
+
+vkSlang is a Vulkan layer, so it sees only a program that presents its picture with Vulkan. Dolphin and vkcube are the only programs it has been tested with.
+
+An emulator that draws with OpenGL, such as mGBA or melonDS, is launched with `appearance.opengl: true`. `launch` then sets `MESA_LOADER_DRIVER_OVERRIDE=zink`, `GALLIUM_DRIVER=zink` and `__GLX_VENDOR_LIBRARY_NAME=mesa`, so the emulator's OpenGL runs on Mesa's Zink driver, which draws with Vulkan. The image's Mesa package contains Zink; nothing is added to the image.
+
+Tested on 2026-12-14 in the Mac guest: with those variables `eglinfo` reports the renderer `zink Vulkan 1.4 (Virtio-GPU Venus (Apple M4))`, where it reports `virgl` without them. Not tested: an emulator on Zink, whether vkSlang's picture appears on it, what Zink costs in frame rate, and the x86-64 image. Task A17 in `docs/research/deferred-tasks.md` lists these.
+
+An emulator set to show its picture without the GPU gives a Vulkan layer nothing to attach to. Its configuration must select the OpenGL display.

@@ -43,7 +43,19 @@ Measured on the Mac (M4, 16 GB) with a guest given 8192 MB and that balloon devi
 | 12 seconds after that program exited | 3146 MB |
 | 32 seconds after it exited | 2355 MB |
 
-No run without the balloon device was made for comparison, so the return of memory is attributed to it by reasoning, not by a control. Not checked: Windows, where QEMU may not be able to return memory to the host; memory the guest uses as file cache, which is not free and so is not handed back; and what happens when two environments together use more than the host has, where the launcher's check at start cannot help.
+The same check on the Windows PC (Ryzen 5800H, 13.2 GB visible, WHPX, runtime r31g13) with a guest given 6144 MB and the same balloon device:
+
+| Moment | QEMU's working set | Memory free on Windows |
+|---|---|---|
+| Before boot | | 7290 MB |
+| After boot | 1920 MB | 5259 MB |
+| While a program in the guest holds 3 GB | 4633 MB | 2524 MB |
+| 15 seconds after that program exited | 2034 MB | 5158 MB |
+| 45 seconds after it exited | 1909 MB | 5289 MB |
+
+So the memory comes back on Windows as well. One difference: QEMU's private bytes stayed at about 6800 MB throughout. Windows counts a guest's whole size against its commit limit (physical memory plus the page file) from the start, so a second environment also needs that much commit to be available, even though it needs little physical memory. The launcher's check on Windows must look at both.
+
+No run without the balloon device was made on either host, so the return of memory is attributed to it by reasoning, not by a control. The launchers do not add the device yet, and its effect on stream latency has not been measured. The user agreed on 2026-12-14 that a second session is refused when the first is using the memory. Not checked: memory the guest uses as file cache, which is not free and so is not handed back; and what happens when two environments together grow past the host's memory after both have started.
 
 ## Still to check before building
 
