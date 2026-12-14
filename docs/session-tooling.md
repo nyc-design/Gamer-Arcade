@@ -14,7 +14,9 @@ A tool goes into the image when it needs root, a system service or a device rule
 | Shaders, and bezels that are shader presets | vkSlang with librashader, changed during play through its control socket | `launch` with `appearance`, `apply` with `appearance` | `launch` started `vkcube` with a scanline preset; `apply` replaced the preset and then switched the pass off, and vkSlang's own state confirmed each. Nobody has looked at the picture. An emulator launched without an appearance cannot get one during play, because vkSlang opens its control socket only when it starts with a preset. |
 | Screenshot | `grim -o <output>` | `action` with `screenshot` | A PNG arrived in `outputs/captures/` |
 | Replay buffer and clips | wf-recorder and ffmpeg, run by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 2400x1504 HEVC file with AAC sound from the wrapper. See the cost below. The run through the two procedures used the earlier wl-screenrec wrapper. |
-| Windows and displays | Hyprland's `window.fullscreen` dispatcher; Punktfunk creates one output per client | `launch` (parameter `window`) | The window of a program started by `launch` went from 2358x1462, tiled with gaps, to the output's 2400x1504. Not tested with an emulator that opens several windows, or with two outputs. |
+| Windows and displays | `image/rootfs/usr/lib/gamer/gamer-screens`, which calls Hyprland's window dispatchers; Punktfunk creates one screen per connected device | `action` with `list_windows` and `place_window`; a pad hotkey; the `gamer-screens` service | With two headless screens named like Punktfunk's and two vkcube windows: the service moved the spare window to the new screen, and a window went to the left half, the right half and fullscreen on each screen (`testing/screens/run.sh`, 11 checks). Not tested with two real devices or with an emulator. |
+| Stopping the emulator | Hyprland's `window.close` dispatcher | `stop` | A vkcube that `launch` started exited when `stop` closed its window. Not tested with an emulator that asks before it quits. |
+| Sound | `wpctl` on the default sink | `apply` with `audio` | The commands work on a sink. Not tested during a stream: the session has no sink until a device connects, and whether Punktfunk's sound follows the sink's volume is unknown. |
 | Audio volume and routing | `wpctl`, PipeWire | Not written | Not tested |
 | In-game clock | libfaketime, or the emulator's own clock setting | The launch environment | Not tested |
 | Performance overlay | MangoHud | Not in the image | Not tested. See below. |
@@ -77,3 +79,17 @@ Arch has a MangoHud package for x86-64, and Arch Linux ARM has none; the AUR has
 
 - Two sessions at once: each needs its own pad, audio sink and output. The broker keeps pads apart; nothing else is designed.
 - Bezels that are images and not shader presets.
+
+## Windows on several screens
+
+Gamer does not know which window of an emulator is which, and it has no rule for any emulator. Punktfunk gives every connected device its own screen. `gamer-screens` adds two things on top.
+
+**A spare window fills an empty screen.** The `gamer-screens` service listens to Hyprland's events. When a device connects or a window opens, and a screen has no window while another screen has more than one, it moves one spare window to the empty screen and makes it fullscreen. A screen keeps the window that was used last on it.
+
+**The user places any window on any screen.** `gamer-screens place --window <address|active> --screen <number|next> --layout <fullscreen|left|right>` does it. The web app uses the `action` procedure: `list_windows` returns the screens and windows for a picker, and `place_window` takes the user's choice. A pad hotkey runs the same command through the pad broker, for example `"hotkeys": {"BTN_TL": {"run": ["/usr/lib/gamer/gamer-screens", "place", "--window", "active", "--screen", "next"]}}`.
+
+Screens are numbered in the order the devices connected, because Punktfunk names its outputs `PF-0`, `PF-1` and so on. Whether Punktfunk's management API can say which device has which screen has not been checked.
+
+For a game with two screens, the user connects a second device, switches the emulator to its two-window mode, and the second window arrives on the second device. If the wrong window arrives, the user swaps them from the web app or with a hotkey.
+
+One finding from the test: Hyprland's `window.float` dispatcher with `action='set'` turned floating off for a window that was already floating, so `gamer-screens` calls it only for a tiled window.
