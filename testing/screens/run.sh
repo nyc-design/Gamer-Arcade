@@ -65,9 +65,9 @@ if $screens place --window "$first" --screen 7 2>/dev/null; then echo "FAIL an u
 second=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][1]['window'])")
 $screens place --window "$first" --screen 0 >/dev/null; $screens place --window "$second" --screen 1 >/dev/null
 hyprctl output remove PF-1 >/dev/null; sleep 2
-check "after a device disconnects, its window is listed without a screen" "len(state['screens'])==1 and sorted(str(w['screen']) for w in state['windows'])==['0','None']"
+check "after a device disconnects, its window is shown beside the other on screen 0" "len(state['screens'])==1 and [w['screen'] for w in state['windows']]==[0,0] and not any(w['fullscreen'] for w in state['windows'])"
 hyprctl output create headless PF-1 >/dev/null; sleep 2
-check "when a device connects again, that window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
+check "when a device connects again, one window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
 
 pkill vkcube; kill $watcher
 echo "watch log:"; cat /tmp/gamer-screens-watch.log
