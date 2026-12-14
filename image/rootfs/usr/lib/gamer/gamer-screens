@@ -78,11 +78,12 @@ def state() -> dict:
     }
 
 
-def place(address: str, screen: dict, layout: str) -> None:
-    """Puts the window with `address` on `screen`. `layout` is "fullscreen", "left" or "right"; the last two fill that half."""
-    target = f"window='address:{address}'"
+def place(window: dict, screen: dict, layout: str) -> None:
+    """Puts `window` on `screen`. `layout` is "fullscreen", "left" or "right"; the last two fill that half."""
+    target = f"window='address:{window['address']}'"
     # A window follows a workspace, and every screen shows one workspace, so move it to that one.
-    dispatch(f"window.move({{workspace='{screen['activeWorkspace']['id']}', follow=false, {target}}})")
+    if window["workspace"]["id"] != screen["activeWorkspace"]["id"]:
+        dispatch(f"window.move({{workspace='{screen['activeWorkspace']['id']}', follow=false, {target}}})")
     if layout == "fullscreen":
         dispatch(f"window.fullscreen({{mode='fullscreen', action='set', {target}}})")
         return
@@ -114,7 +115,7 @@ def place_command(arguments: argparse.Namespace) -> None:
         number = int(arguments.screen)
     else:
         sys.exit(f"there is no screen {arguments.screen}; {len(all_screens)} connected")
-    place(window["address"], all_screens[number], arguments.layout)
+    place(window, all_screens[number], arguments.layout)
     print(json.dumps({"window": window["address"], "screen": number, "layout": arguments.layout}))
 
 
@@ -138,7 +139,7 @@ def fill_empty_screens(preferred_address: str | None) -> None:
         if not candidates:
             return
         chosen = next((window for window in candidates if window["address"] == preferred_address), candidates[-1])
-        place(chosen["address"], all_screens[number], "fullscreen")
+        place(chosen, all_screens[number], "fullscreen")
         print(f"moved {chosen['class']!r} {chosen['title']!r} to screen {number}", flush=True)
         if chosen in spare:
             spare.remove(chosen)

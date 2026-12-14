@@ -68,6 +68,7 @@ if "audio" in values:
     for command, value in changes:
         changed = run("wpctl", command, "@DEFAULT_AUDIO_SINK@", value, check=False)
         if changed.returncode != 0:
-            fail("the sound did not take the change", detail=changed.stderr[-500:])
+            # Punktfunk makes the session's sink when the first device connects.
+            fail("the sound did not take the change; it exists only while a device is connected", detail=changed.stderr[-500:])
 
 mark("result", status="applied")
