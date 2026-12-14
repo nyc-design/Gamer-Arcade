@@ -13,7 +13,7 @@ A tool goes into the image when it needs root, a system service or a device rule
 | A key pressed from the web app | `hyprctl dispatch sendshortcut` | `action` with `shortcut` | Not tested |
 | Shaders, and bezels that are shader presets | vkSlang with librashader | The launch environment | Earlier tests by hand on Windows and Mac; not through the agent |
 | Screenshot | `grim -o <output>` | `action` with `screenshot` | A PNG arrived in `outputs/captures/` |
-| Replay buffer and clips | `wl-screenrec --history`, wrapped by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 1280x802 HEVC file with AAC sound arrived in `outputs/captures/`. See the cost below. |
+| Replay buffer and clips | wf-recorder and ffmpeg, run by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 2400x1504 HEVC file with AAC sound from the wrapper. See the cost below. The run through the two procedures used the earlier wl-screenrec wrapper. |
 | Windows and displays | `hyprctl`; Punktfunk creates one output per client | Not written | Not tested through a procedure |
 | Audio volume and routing | `wpctl`, PipeWire | Not written | Not tested |
 | In-game clock | libfaketime, or the emulator's own clock setting | The launch environment | Not tested |
@@ -42,32 +42,32 @@ Not tested: a real emulator reading the broker's pad, two clients at once, a Dua
 
 ## Screenshots and the replay buffer
 
-Punktfunk's outputs are headless outputs inside Hyprland, and Punktfunk has no way to hand out the frames it already encoded. So a recording is a second encode of a second capture.
+Punktfunk's outputs are headless outputs inside Hyprland, and Punktfunk has no way to hand out the frames it already encoded. So a recording is a second encode of a second capture. The replay records at the stream's own size, here 2400x1504, at 60 frames a second.
 
-| Recorder running during the stream | Stream latency, median | 95th percentile |
+| Recorder running during the stream, all at 2400x1504 and 60 fps | Stream latency, median | 95th percentile |
 |---|---|---|
-| None (five runs) | 18.9 to 19.1 ms | 22.7 to 28.9 ms |
-| wl-screenrec, 60 fps, shrunk to 1280x800 | 18.6 ms | 23.1 ms |
-| The same through `gamer-replay`, with sound, on the fixed Mesa | 18.3 ms | 22.6 ms |
-| wl-screenrec, 60 fps, full size | 24.0 ms | 32.2 ms |
-| wl-screenrec, no frame limit, full size | 33.9 ms | 40.8 ms |
-| wf-recorder, 60 fps, full size | 18.6 ms | 29.9 ms |
+| None (seven runs) | 18.9 to 19.4 ms | 22.7 to 28.9 ms |
+| wf-recorder into one file (three runs) | 18.6 to 18.8 ms | 29.9 to 34.8 ms |
+| wf-recorder into the ring of segments | 18.7 ms | 29.3 ms |
+| `gamer-replay` (the ring, with sound, and two saves during the run) | 18.6 ms | 27.9 ms |
+| wl-screenrec (six runs, with other bitrates, damage tracking off, and its capture method named) | 23.8 to 24.9 ms | 30.8 to 32.7 ms |
+| wl-screenrec shrunk to 1280x800 | 18.6 ms | 23.1 ms |
 
 Each run is 36 to 40 seconds with the recorder on for about 20 of them, so a number is good to about a millisecond at the median and worse at the 95th percentile.
 
-**wl-screenrec** is the choice. It keeps the last seconds as encoded video in memory (`--history`), so nothing is written until a save, and it shrinks the picture on the GPU before encoding. At 60 frames a second and a longer side of 1280 pixels no cost to the stream was measured. At the stream's full size the cost is about 5 ms, so `gamer-replay` does not offer it. wl-screenrec is not packaged; the image builds version 0.3.3 with cargo.
+**wf-recorder is the choice.** At the stream's own size it does not move the median. Its 95th percentile was at or above the top of the range without a recorder in every run, so there is probably a cost of a few milliseconds on the slowest frames; these short runs cannot say how large. wl-screenrec costs about 5 ms at the median at this size, whatever its settings, and matches wf-recorder only when it shrinks the picture. Why the two differ was not found.
 
-A save makes wl-screenrec write what it holds and close the file, and `gamer-replay` then starts it again. A second save within 30 seconds of the first therefore holds less than 30 seconds.
+wf-recorder has no replay buffer of its own, so `gamer-replay` builds one. wf-recorder writes its encoded video into a pipe, and ffmpeg copies it, without encoding again, into a ring of 2-second files in memory. A save joins the newest files into one MP4, again without encoding. Recording does not stop for a save: two saves 2 seconds apart gave files of 16.9 and 18.6 seconds, both 2400x1504 HEVC with AAC sound. Thirty seconds at this size is about 27 MB of memory.
 
-**wf-recorder** has no replay buffer and was removed from the image, because wl-screenrec also records a plain clip.
+**wl-screenrec** has a replay buffer built in and was the first choice for that reason, with the picture shrunk to hide its cost. It was dropped on 2026-12-14 when the user asked for recording at the stream's own size.
 
-**GPU Screen Recorder** is packaged for both architectures and has a replay buffer, but it cannot name a headless output: it listed only "screen", which is its desktop-portal path. That path needs a picker program for xdg-desktop-portal-hyprland and goes through PipeWire. It was not pursued, because wl-screenrec measured no cost.
+**GPU Screen Recorder** is packaged for both architectures and has a replay buffer, but it cannot name a headless output: it listed only "screen", which is its desktop-portal path. That path needs a picker program for xdg-desktop-portal-hyprland and goes through PipeWire. It has not been tried, and it is the next thing to measure if wf-recorder's cost on the slowest frames turns out to matter.
 
-**OBS** has an x86-64 package only. It was not tried, for the same reason.
+**OBS** has an x86-64 package only and was not tried.
 
 ### A leak the recorders exposed
 
-Both recorders died after about 6 seconds with "Too many open files". Mesa's virgl driver leaked one `sync_file` descriptor on every flush of a VA-API surface. Patch `0006-virgl-release-fence-before-submit.patch` fixes it and joins the Mesa packages as build `26.3.2-g3`. With the patched driver the recorder held 25 descriptors after 6 seconds and after 18 seconds. Punktfunk's own processes held 64 to 80 `sync_file` descriptors across four streams on the unpatched driver; whether that number grows during one long stream has not been checked.
+wf-recorder and wl-screenrec both died after about 6 seconds with "Too many open files". Mesa's virgl driver leaked one `sync_file` descriptor on every flush of a VA-API surface. Patch `0006-virgl-release-fence-before-submit.patch` fixes it and joins the Mesa packages as build `26.3.2-g3`. With the patched driver the recorder held 25 descriptors after 6 seconds and after 18 seconds. Punktfunk's own processes held 64 to 80 `sync_file` descriptors across four streams on the unpatched driver; whether that number grows during one long stream has not been checked.
 
 ## MangoHud
 
@@ -77,4 +77,3 @@ Arch has a MangoHud package for x86-64, and Arch Linux ARM has none; the AUR has
 
 - Two sessions at once: each needs its own pad, audio sink and output. The broker keeps pads apart; nothing else is designed.
 - Bezels that are images and not shader presets.
-- Whether a user may choose a full-size replay and accept its cost.
