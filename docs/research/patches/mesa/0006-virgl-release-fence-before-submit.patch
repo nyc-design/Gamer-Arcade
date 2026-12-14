@@ -1,0 +1,14 @@
+--- a/src/gallium/drivers/virgl/virgl_context.c
++++ b/src/gallium/drivers/virgl/virgl_context.c
+@@ -1071,6 +1071,11 @@
+                              struct virgl_cmd_buf *cbuf,
+ 			     struct pipe_fence_handle **fence)
+ {
++   /* A caller may pass a fence it still holds, as the VA frontend does with a
++    * surface's fence. The submit overwrites it, so let go of it first. */
++   if (fence && *fence)
++      vws->fence_reference(vws, fence, NULL);
++
+    if (unlikely(virgl_debug & VIRGL_DEBUG_SYNC)) {
+       struct pipe_fence_handle *sync_fence = NULL;
+ 

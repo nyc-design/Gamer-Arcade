@@ -1,0 +1,90 @@
+#!/usr/bin/python3
+"""Gamer replay buffer: keeps the last seconds of the session's picture ready to be saved.
+
+Runs wl-screenrec on the output that Punktfunk made for the client. wl-screenrec encodes with the
+GPU and holds the encoded video in memory, so nothing is written until a save. SIGUSR1 saves:
+the held video goes into a new file in --saved, and the buffer starts again from empty.
+
+The recording is limited to 60 frames a second and its longer side to --longest-side pixels.
+At the stream's full size the second encode slows the stream; at this size no cost was measured
+(docs/session-tooling.md has the numbers).
+"""
+import argparse
+import json
+import os
+import signal
+import subprocess
+import time
+from pathlib import Path
+
+
+def stream_output():
+    """Returns (name, width, height) of Punktfunk's output, or None while no client is connected."""
+    listing = subprocess.run(["hyprctl", "-j", "monitors"], capture_output=True, text=True)
+    if listing.returncode != 0:
+        return None
+    for monitor in json.loads(listing.stdout):
+        if monitor["name"].startswith("PF-"):
+            return monitor["name"], monitor["width"], monitor["height"]
+    return None
+
+
+def encode_size(width, height, longest_side):
+    """Returns the recording's size: the output's size, shrunk so its longer side fits, with even numbers."""
+    scale = min(1.0, longest_side / max(width, height))
+    return f"{int(width * scale) // 2 * 2}x{int(height * scale) // 2 * 2}"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--saved", required=True, help="folder that receives a file for each save")
+    parser.add_argument("--seconds", type=int, default=30)
+    parser.add_argument("--longest-side", type=int, default=1280)
+    arguments = parser.parse_args()
+    saved = Path(arguments.saved)
+    saved.mkdir(parents=True, exist_ok=True)
+    recording = saved / ".recording.mp4"
+
+    save_requested = False
+
+    def request_save(*_):
+        nonlocal save_requested
+        save_requested = True
+
+    signal.signal(signal.SIGUSR1, request_save)
+    recorder = None
+    signal.signal(signal.SIGTERM, lambda *_: (recorder and recorder.kill(), os._exit(0)))
+
+    while True:
+        output = stream_output()
+        if output is None:
+            save_requested = False
+            time.sleep(1)
+            continue
+        name, width, height = output
+        recorder = subprocess.Popen(
+            ["wl-screenrec", "--output", name, "--max-fps", "60", "--history", str(arguments.seconds),
+             "--codec", "hevc", "--encode-resolution", encode_size(width, height, arguments.longest_side),
+             "--audio", "--filename", str(recording)],
+            stdout=subprocess.DEVNULL)
+        while recorder.poll() is None and not save_requested:
+            time.sleep(0.2)
+            # wl-screenrec does not end by itself when the client disconnects and the output goes.
+            if int(time.monotonic() * 5) % 10 == 0 and stream_output() != output:
+                recorder.terminate()
+        if save_requested and recorder.poll() is None:
+            # SIGUSR1 makes wl-screenrec write what it holds; SIGINT then closes the file properly.
+            recorder.send_signal(signal.SIGUSR1)
+            time.sleep(0.3)
+            recorder.send_signal(signal.SIGINT)
+        recorder.wait()
+        if save_requested and recording.exists() and recording.stat().st_size > 4096:
+            recording.rename(saved / f"replay-{time.strftime('%Y%m%d-%H%M%S')}.mp4")
+        else:
+            recording.unlink(missing_ok=True)
+            time.sleep(1)
+        save_requested = False
+
+
+if __name__ == "__main__":
+    main()

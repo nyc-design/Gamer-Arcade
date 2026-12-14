@@ -1,0 +1,293 @@
+#!/usr/bin/python3
+"""Gamer pad broker: controller mapping and pad hotkeys for every client of a session.
+
+Punktfunk gives each client's controller to the guest as a virtual pad. The broker takes each of
+those pads for itself, hides it from games, and presents one pad of the same type in its place.
+A game only ever sees the broker's pad. That pad stays in place when the mapping changes and when
+a client disconnects and comes back, so an emulator never sees a controller unplugged. Rumble a
+game plays on the broker's pad is passed back to Punktfunk's pad and so to the client.
+
+The mapping is the JSON file named by --config. SIGHUP makes the broker read it again:
+
+  {"buttons":  {"BTN_SOUTH": "BTN_EAST", "BTN_THUMBL": "KEY_F1"},
+   "axes":     {"ABS_X": "ABS_RX"},
+   "modifier": "BTN_MODE",
+   "hotkeys":  {"BTN_TR": {"keys": ["KEY_LEFTSHIFT", "KEY_F1"]},
+                "BTN_TL": {"run": ["/usr/bin/touch", "/tmp/example"]}}}
+
+A button mapped to a KEY_ name presses that key on the broker's keyboard. While the modifier
+button is held, a button listed in "hotkeys" starts its action and is not passed to the game.
+The modifier itself reaches the game only as a short press when it is let go unused. A "run"
+command runs as the user named by --user. A missing file means every pad passes through unchanged.
+"""
+import argparse
+import json
+import os
+import pwd
+import selectors
+import signal
+import subprocess
+import sys
+
+import evdev
+from evdev import UInput, ecodes
+
+# Written into the "phys" field of every device the broker creates, so it never takes its own.
+BROKER_MARK = "gamer-pad-broker"
+INPUT_DIRECTORY = "/dev/input"
+
+
+def code_of(name):
+    """Returns the event code for a name such as BTN_SOUTH, ABS_X or KEY_F1."""
+    if name not in ecodes.ecodes:
+        raise ValueError(f"unknown input name {name!r}")
+    return ecodes.ecodes[name]
+
+
+class Mapping:
+    """The parsed mapping file. An empty Mapping passes everything through."""
+
+    def __init__(self, document=None):
+        document = document or {}
+        self.buttons = {}
+        for source_name, target_name in document.get("buttons", {}).items():
+            self.buttons[code_of(source_name)] = (target_name.startswith("KEY_"), code_of(target_name))
+        self.axes = {code_of(s): code_of(t) for s, t in document.get("axes", {}).items()}
+        self.modifier = code_of(document["modifier"]) if document.get("modifier") else None
+        self.hotkeys = {}
+        for button_name, action in document.get("hotkeys", {}).items():
+            keys = [code_of(key_name) for key_name in action.get("keys", [])]
+            self.hotkeys[code_of(button_name)] = (keys, action.get("run"))
+
+
+class Pad:
+    """One pad a game sees, and the Punktfunk pad that currently feeds it (source, or None)."""
+
+    def __init__(self, source):
+        self.output = UInput.from_device(
+            source, filtered_types=(ecodes.EV_SYN,), name=source.name, phys=BROKER_MARK,
+            vendor=source.info.vendor, product=source.info.product,
+            version=source.info.version, bustype=source.info.bustype, max_effects=16)
+        self.source = None
+        self.identity = (source.name, source.info.vendor, source.info.product)
+        self.pressed = set()          # (is_key, code) the broker is holding down for the game
+        self.effect_ids = {}          # the game's rumble effect id -> the id on the source pad
+        self.modifier_held = False
+        self.modifier_used = False
+
+
+class Broker:
+    def __init__(self, config_path, run_as):
+        self.config_path = config_path
+        self.run_as = run_as
+        self.mapping = Mapping()
+        self.pads = []
+        self.selector = selectors.DefaultSelector()
+        self.keyboard = UInput(
+            {ecodes.EV_KEY: list(range(ecodes.KEY_ESC, ecodes.KEY_MICMUTE + 1))},
+            name="Gamer hotkey keyboard", phys=BROKER_MARK)
+        self.reload_requested = True
+        self.seen_directory_change = None
+
+    # --- mapping -------------------------------------------------------------------------------
+    def reload(self):
+        self.reload_requested = False
+        try:
+            with open(self.config_path) as config_file:
+                mapping = Mapping(json.load(config_file))
+        except FileNotFoundError:
+            mapping = Mapping()
+        except (ValueError, AttributeError, TypeError) as error:
+            print(f"keeping the previous mapping; {self.config_path} is not usable: {error}", flush=True)
+            return
+        # Let go of everything first: a button held across the change would otherwise stay down
+        # under its old meaning.
+        for pad in self.pads:
+            self.release_all(pad)
+        self.mapping = mapping
+        print(f"mapping loaded: {len(mapping.buttons)} buttons, {len(mapping.axes)} axes, "
+              f"{len(mapping.hotkeys)} hotkeys", flush=True)
+
+    def release_all(self, pad):
+        for is_key, code in pad.pressed:
+            self.emit(pad, is_key, code, 0)
+        pad.pressed.clear()
+        pad.modifier_held = pad.modifier_used = False
+        pad.output.syn()
+        self.keyboard.syn()
+
+    def emit(self, pad, is_key, code, value):
+        (self.keyboard if is_key else pad.output).write(ecodes.EV_KEY, code, value)
+        if is_key:
+            self.keyboard.syn()
+
+    # --- pads coming and going -----------------------------------------------------------------
+    def scan(self):
+        """Takes every gamepad that is not the broker's own and not already taken."""
+        change = os.stat(INPUT_DIRECTORY).st_mtime_ns
+        if change == self.seen_directory_change:
+            return
+        self.seen_directory_change = change
+        taken = {pad.source.path for pad in self.pads if pad.source}
+        for path in sorted(evdev.list_devices()):
+            if path in taken:
+                continue
+            try:
+                device = evdev.InputDevice(path)
+            except OSError:
+                continue
+            keys = device.capabilities().get(ecodes.EV_KEY, [])
+            if device.phys == BROKER_MARK or ecodes.BTN_GAMEPAD not in keys:
+                device.close()
+                continue
+            self.attach(device)
+
+    def attach(self, source):
+        source.grab()
+        # Games run as another user. Without access they do not list the source as a second pad.
+        os.chmod(source.path, 0o600)
+        subprocess.run(["setfacl", "-b", source.path], check=False)
+        # A pad that comes back takes the place it left, so the game keeps the same pad.
+        identity = (source.name, source.info.vendor, source.info.product)
+        pad = next((p for p in self.pads if p.source is None and p.identity == identity), None)
+        if pad is None:
+            pad = Pad(source)
+            self.pads.append(pad)
+            self.selector.register(pad.output.fd, selectors.EVENT_READ, (self.from_game, pad))
+        pad.source = source
+        pad.effect_ids.clear()
+        self.selector.register(source.fd, selectors.EVENT_READ, (self.from_source, pad))
+        print(f"pad {self.pads.index(pad)}: {source.name} at {source.path} -> {pad.output.device.path}",
+              flush=True)
+
+    def detach(self, pad):
+        print(f"pad {self.pads.index(pad)}: source gone; the game's pad stays", flush=True)
+        self.selector.unregister(pad.source.fd)
+        try:
+            pad.source.close()
+        except OSError:
+            pass
+        pad.source = None
+        self.release_all(pad)
+
+    # --- events from Punktfunk's pad to the game -------------------------------------------------
+    def from_source(self, pad):
+        if pad.source is None:
+            return
+        try:
+            events = list(pad.source.read())
+        except OSError:
+            self.detach(pad)
+            return
+        for event in events:
+            if event.type == ecodes.EV_KEY:
+                self.button(pad, event.code, event.value)
+            elif event.type == ecodes.EV_ABS:
+                pad.output.write(ecodes.EV_ABS, self.mapping.axes.get(event.code, event.code), event.value)
+            elif event.type == ecodes.EV_SYN:
+                pad.output.syn()
+
+    def button(self, pad, code, value):
+        mapping = self.mapping
+        if code == mapping.modifier:
+            if value == 1:
+                pad.modifier_held, pad.modifier_used = True, False
+            elif value == 0 and pad.modifier_held:
+                pad.modifier_held = False
+                if not pad.modifier_used:
+                    self.forward(pad, code, 1)
+                    pad.output.syn()
+                    self.forward(pad, code, 0)
+            return
+        if pad.modifier_held and code in mapping.hotkeys:
+            pad.modifier_used = True
+            if value == 1:
+                self.act(*mapping.hotkeys[code])
+            return
+        self.forward(pad, code, value)
+
+    def forward(self, pad, code, value):
+        is_key, target = self.mapping.buttons.get(code, (False, code))
+        if value == 1:
+            pad.pressed.add((is_key, target))
+        elif value == 0:
+            pad.pressed.discard((is_key, target))
+        self.emit(pad, is_key, target, value)
+
+    def act(self, keys, command):
+        for key in keys:
+            self.keyboard.write(ecodes.EV_KEY, key, 1)
+        self.keyboard.syn()
+        for key in reversed(keys):
+            self.keyboard.write(ecodes.EV_KEY, key, 0)
+        self.keyboard.syn()
+        if command:
+            user = pwd.getpwnam(self.run_as)
+            environment = {"HOME": user.pw_dir, "USER": user.pw_name, "PATH": "/usr/local/bin:/usr/bin",
+                           "XDG_RUNTIME_DIR": f"/run/user/{user.pw_uid}"}
+            try:
+                subprocess.Popen(command, user=user.pw_uid, group=user.pw_gid, extra_groups=[],
+                                 env=environment, stdin=subprocess.DEVNULL, start_new_session=True)
+            except OSError as error:
+                print(f"hotkey command {command} did not start: {error}", flush=True)
+
+    # --- rumble from the game back to Punktfunk's pad --------------------------------------------
+    def from_game(self, pad):
+        for event in pad.output.read():
+            if event.type == ecodes.EV_UINPUT and event.code == ecodes.UI_FF_UPLOAD:
+                upload = pad.output.begin_upload(event.value)
+                upload.retval = self.upload_to_source(pad, upload.effect)
+                pad.output.end_upload(upload)
+            elif event.type == ecodes.EV_UINPUT and event.code == ecodes.UI_FF_ERASE:
+                erase = pad.output.begin_erase(event.value)
+                source_id = pad.effect_ids.pop(erase.effect_id, None)
+                if pad.source and source_id is not None:
+                    try:
+                        pad.source.erase_effect(source_id)
+                    except OSError:
+                        pass
+                erase.retval = 0
+                pad.output.end_erase(erase)
+            elif event.type == ecodes.EV_FF and pad.source:
+                # Codes from FF_GAIN up are settings, not effect ids, and pass unchanged.
+                code = event.code if event.code >= ecodes.FF_GAIN else pad.effect_ids.get(event.code)
+                if code is not None:
+                    try:
+                        pad.source.write(ecodes.EV_FF, code, event.value)
+                    except OSError:
+                        pass
+
+    def upload_to_source(self, pad, effect):
+        """Uploads the game's effect to the source pad. Returns 0, or a negative errno for the game."""
+        if pad.source is None:
+            return 0
+        game_id = effect.id
+        effect.id = pad.effect_ids.get(game_id, -1)
+        try:
+            pad.effect_ids[game_id] = pad.source.upload_effect(effect)
+            return 0
+        except OSError as error:
+            return -(error.errno or 5)
+        finally:
+            effect.id = game_id
+
+    # --- main loop -------------------------------------------------------------------------------
+    def run(self):
+        signal.signal(signal.SIGHUP, lambda *_: setattr(self, "reload_requested", True))
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+        while True:
+            if self.reload_requested:
+                self.reload()
+            self.scan()
+            # The timeout is how quickly a newly connected client's pad is noticed.
+            for key, _ in self.selector.select(timeout=0.5):
+                handler, pad = key.data
+                handler(pad)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--config", default="/run/gamer/pad.json")
+    parser.add_argument("--user", default="gamer", help="the user that hotkey commands run as")
+    arguments = parser.parse_args()
+    Broker(arguments.config, arguments.user).run()

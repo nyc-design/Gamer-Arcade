@@ -11,8 +11,9 @@ On 2026-12-13 patches 0001–0004 applied in order to a clean Mesa 26.3.2 index 
 | `0003-d3d12-keep-default-layout-for-scanout-render-targets.patch` | d3d12 | Windows (WSL) | On Mesa 26.3.2 in the Arch WSL guest: GBM scanout buffers now allocate, and headless sway starts. See the Windows doc, section 3. |
 | `0004-vl-compositor-upload-constants.patch` | `vl_compositor` graphics path | Shared virgl guest | Windows guest Mesa 26.3.1 with 0001. See the [decoded color tests](../../gpu-substrate-checkpoint.md#green-output-and-native-parity-2026-12-13). |
 | `0005-virgl-video-encode-fence.patch` | virgl video | Shared virgl guest | On Mesa 26.3.2 on both hosts on 2026-12-14, as an injected VA-API driver. The driver returns the fence of an encode's submission, so `vaSyncBuffer` reports whether the host has finished the frame. On the Mac the stream is broken without the patch (Punktfunk logs "encode stall detected"). The host's fence ring builds on this patch. See "The Mac with the same two fixes" in [gpu-substrate-checkpoint.md](../../gpu-substrate-checkpoint.md) (PR 25). |
+| `0006-virgl-release-fence-before-submit.patch` | virgl | Shared virgl guest | Mac guest on 2026-12-14, as an injected VA-API driver. The VA frontend flushes into a surface's fence again and again, and virgl overwrote that fence without releasing it, so every flush leaked one `sync_file` descriptor. A recorder that encodes with VA-API (wf-recorder, wl-screenrec) ran out of descriptors after about 6 seconds. With the patch a recorder held 25 descriptors after 6 s and after 18 s. Not run on Windows. |
 
-The image built from `image` runs Mesa 26.3.2 with patches 0001–0004 on both hosts. Patch 0005 joins the packaged series with `MESA_BUILD=26.3.2-g2`.
+The image built from `image` runs Mesa 26.3.2 with patches 0001–0004 on both hosts. Patch 0005 joins the packaged series with `MESA_BUILD=26.3.2-g2`, and patch 0006 with `MESA_BUILD=26.3.2-g3`.
 
 Patch 0005 replaces the encode-feedback retry used in the first Mac tests. That retry was a stopgap and must not go into an image; it is kept only as a record in [../test-only/](../test-only/).
 

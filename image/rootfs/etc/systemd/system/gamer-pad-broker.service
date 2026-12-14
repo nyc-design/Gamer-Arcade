@@ -1,0 +1,12 @@
+[Unit]
+Description=Gamer pad broker: controller mapping and pad hotkeys for every client
+
+[Service]
+ExecStart=/usr/lib/gamer/gamer-pad-broker --config /run/gamer/pad.json --user gamer
+# The apply procedure writes a new mapping and reloads; the game's pad stays plugged in.
+ExecReload=/usr/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target

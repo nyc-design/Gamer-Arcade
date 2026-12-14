@@ -8,7 +8,7 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 |---|---|---|
 | Contract, version 1 | `contract/` | Written. The backend in `nyc-design/Gamer` does not implement it yet; its stubs (Gamer pull request 23) still describe the older shape. |
 | Arcade Agent | `agent/` | Enrols, subscribes, claims, verifies, runs host and environment commands, keeps a journal, recovers after a restart. |
-| Procedures | `procedures/` | boot, mount, cache, configure, stream, launch, flush, unmount, shutdown. `apply`, `action` and `stop` are not written; stopping a session is cancelling its launch command. |
+| Procedures | `procedures/` | boot, mount, cache, configure, stream, launch, apply, action, flush, unmount, shutdown. `apply` sets the pad mapping and the replay buffer; `action` takes a screenshot, saves the replay or presses a key. Both were run by hand in the Mac guest and not through the agent. `stop` is not written; stopping a session is cancelling its launch command. |
 | Mocks | `testing/mock_backend/`, `testing/mock_webdav/` | Follow the contract and the write rules of the session WebDAV, with fault switches. |
 | Image | `image/` | Adds Python, the `gamer` user's SSH key from a boot credential, and the data disk at `/var/lib/gamer`. |
 
@@ -24,6 +24,7 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 | Dolphin's own arm64 AppImage (development build 2609-380), served from the WebDAV, cached by SHA-256, launched by the agent with its user folder on the session's mount, streamed | Ran for the whole 30 s stream, 1,279 frames, none mismatched | Not run | Not run |
 | Boot downloads the image through a release manifest (`gamer-image-2`, arm64, two parts) and the whole session then passes | Passed 2026-12-14 | Not run | Not run |
 | Agent as a service, install on a clean machine | Not done | Not done | Not done |
+| Session tooling: pad broker test (17 checks), screenshot, replay buffer with no measured cost to the stream. Details in [session-tooling.md](session-tooling.md) | Passed 2026-12-14, with the tools installed into a running guest | Not run | Not run |
 
 The streamed program is `vkcube`, which starts about 6 seconds into each 30-second run, so the frame counts include 6 seconds of a still screen. The Mac used an image built on the Mac from this branch. The Windows PC used the CI build `gamer-image-2` and the agent binary from the CI release `agent-v0.1.0-rc1`.
 
@@ -62,4 +63,6 @@ On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from
 - **Service and installer.** The agent runs from a terminal. On Mac and Windows it must run in the signed-in desktop session, because the virtual machine needs the GPU.
 - **Fault cases not yet tested:** the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
 
-The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A8.
+The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A11.
+
+- **Image with the session tooling.** The image that holds the pad broker, wl-screenrec and Mesa build `26.3.2-g3` is built by CI after this change merges. No test has run on that image yet.
