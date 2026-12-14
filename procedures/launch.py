@@ -15,10 +15,8 @@ launched with one, because vkSlang opens its control socket only then. vkSlang s
 that draws with Vulkan. For an emulator that draws with OpenGL, such as mGBA or melonDS, add
 `opengl: true`: the emulator's OpenGL then runs on Mesa's Zink driver, which draws with Vulkan.
 
-The emulator's first window is made fullscreen on the screen it opens on. `fullscreen: false`
-leaves it alone, for an emulator that goes fullscreen by itself. Nothing here knows which window
-is which: a further window is placed by the image's `gamer-screens` service, or by the user with
-the `place_window` action.
+Nothing here places a window. The image's `gamer-screens` service makes a window that opens alone
+on a screen fullscreen, and the user places any other window with the `place_window` action.
 
 The emulator's process ID is written to `{work}/emulator.json`, where the `stop` procedure reads it.
 
@@ -51,18 +49,5 @@ except OSError as error:
 (current.work / "emulator.json").write_text(json.dumps({"pid": emulator.pid}))
 mark("progress", stage="running", pid=emulator.pid)
 
-# Make the emulator's first window fill the client's output. Without this it is tiled with gaps.
-if values.get("fullscreen", True):
-    deadline = time.monotonic() + 30
-    while emulator.poll() is None and time.monotonic() < deadline:
-        match = next((window for window in windows() if descends_from(window["pid"], emulator.pid)), None)
-        if match:
-            try:
-                hyprland(f"return hl.dispatch(hl.dsp.window.fullscreen({{window='address:{match['address']}', mode='fullscreen', action='set'}}))")
-                mark("progress", stage="placed", window=match["title"])
-            except RuntimeError as error:
-                mark("progress", stage="not_placed", detail=str(error))
-            break
-        time.sleep(0.5)
 exit_code = emulator.wait()
 mark("result", status="exited", exit_code=exit_code)

@@ -13,8 +13,8 @@ that is absent leaves that part as it is. Parameters:
   is a list of .slangp paths that replace the current ones (several are chained), and may hold
   the placeholders of `launch`; `parameters` sets preset parameters by name. It works only on an
   emulator that `launch` started with an appearance.
-- `audio`: the session's sound, which every connected device hears. `volume` is 0.0 to 1.0 and
-  `muted` is true or false.
+- `audio`: the session's sound, which every connected device hears. `volume` is 0.0 to 1.0 on the
+  scale of a desktop volume slider, where 0.5 is about 18 dB quieter, and `muted` is true or false.
 """
 
 from gamer_lib import *
