@@ -231,9 +231,9 @@ while time.monotonic() < deadline and qemu.poll() is None:
     if not window_hidden:
         # This runtime's QEMU has no working windowless display, so its window is hidden when it appears.
         window_hidden = hide_window(qemu.pid)
-    answer = guest(descriptor, "cat /proc/sys/kernel/random/boot_id && systemctl --user is-active punktfunk-host.service && test -w /var/lib/gamer")
+    answer = guest(descriptor, "systemctl --user is-active --quiet punktfunk-host.service && test -w /var/lib/gamer && cat /proc/sys/kernel/random/boot_id /etc/ssh/ssh_host_ed25519_key.pub")
     if answer.returncode == 0:
-        boot_id = answer.stdout.split()[0]
+        boot_id, key_type, key_data = answer.stdout.split()[:3]
         break
     time.sleep(0.5 if not window_hidden else 2)
 
@@ -244,9 +244,9 @@ if boot_id is None:
         fail("the Gamer environment did not become ready in time", detail=tail)
     fail("QEMU exited while starting", exit_code=qemu.returncode, detail=tail)
 
-# The first connection came through a port only this machine can reach, so its host key is taken as the guest's.
-scan = run("ssh-keyscan", "-p", ssh_port, "-t", "ed25519", "127.0.0.1", check=False, timeout=20).stdout.strip()
-(vm / "known_hosts").write_text(scan + "\n")
-descriptor.update(boot_id=boot_id, host_key=scan.split(" ", 1)[1] if " " in scan else "", image_version=guest(descriptor, "cat /etc/gamer-image-version 2>/dev/null").stdout.strip())
+# The first connection came through a port only this machine can reach, so the key the guest
+# reported there is taken as its host key, and every later connection is checked against it.
+(vm / "known_hosts").write_text(f"[127.0.0.1]:{ssh_port} {key_type} {key_data}\n")
+descriptor.update(boot_id=boot_id, host_key=f"{key_type} {key_data}", image_version=guest(descriptor, "cat /etc/gamer-image-version").stdout.strip())
 write_descriptor(descriptor)
 mark("result", status="ready", memory_mb=memory_mb, cpus=cpus, stream_address=address)
