@@ -31,6 +31,17 @@ jobs:
       RELEASE: gamer-image-${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
+      # A commit that raises MESA_BUILD starts this workflow and the Mesa workflow together, and
+      # Mesa takes about an hour. Wait for its packages and do not fail on the missing download.
+      - name: Wait for the Mesa packages of this MESA_BUILD
+        run: |
+          mesa_build=$(sed -n 's/^ARG MESA_BUILD=//p' image/Dockerfile)
+          url="https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-mesa-$mesa_build/gamer-mesa-${{ matrix.arch }}.tar"
+          for attempt in $(seq 1 150); do
+            curl -fsSLI -o /dev/null "$url" && exit 0
+            echo "gamer-mesa-$mesa_build is not published yet (attempt $attempt)"; sleep 60
+          done
+          echo "no Mesa packages after 150 minutes"; exit 1
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:

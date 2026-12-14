@@ -76,10 +76,23 @@ Run `testing/session/run.py --probe` on the Legion Go (access notes are in proje
 
 Add to `testing/session/run.py`, one at a time: the guest restarting during play (the launch command must end as `lost`, and the next boot must work); the WebDAV going away during `cache` (the command must fail cleanly and a retry must succeed); a command whose `expires_at` has passed (the agent must report `refused`); and two sessions at the same time.
 
-### A7. Procedures not written: `apply`, `action`, `stop`
+### A7. `apply` and `action` through the agent; `stop`
 
-Stopping a session is currently cancelling its launch command. `apply` (change a setting during play) and `action` (a tool action such as a screenshot, which writes to `/outputs/` and makes the upload due at once with `vfs/queue-set-expiry`) wait for the backend's tool model.
+`procedures/apply.py` and `procedures/action.py` exist and were run by hand in the Mac guest on 2026-12-14. Add them to `testing/session/run.py`: after `stream`, queue `apply` with a pad mapping and `replay_seconds: 30`, then `action` with `screenshot` and with `save_replay`, and check that both files reach the mock WebDAV under `/outputs/captures/`. The `shortcut` action has never run; test it against a window that shows key presses (`wev`). An action's file should upload at once, which needs `vfs/queue-set-expiry` on the file after it is moved into the mount. Stopping a session is still cancelling its launch command.
 
 ### A8. Tidy the Windows test PC
 
 Docker Desktop's engine did not start on 2026-12-14 (`docker info` fails while the app runs), so the x86-64 image came from CI. Old test folders under `C:\Users\neil\gamer-shader-test\winq` can go; keep `r31g13`, `arc2` and `pfprobe`.
+
+### A9. The session tooling on a built image, and on Windows
+
+Everything in [../session-tooling.md](../session-tooling.md) was tested with the tools installed into a running Mac guest. Once CI has published the image that contains them, boot it on the Mac and on the Windows PC and run, during a stream whose probe uses `--pad-soak 40 --pad-kind xbox360`: `sudo python3 testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker --client-pad` (17 checks, and the probe log must show a `rumble (0xCA)` line), then the replay test in that document's table (stream latency with and without `gamer-replay`). On the built image also check that a recorder's descriptor count stays flat for a minute (`ls /proc/<pid>/fd | wc -l`), and that Punktfunk's does over a 10-minute stream. Record the Windows numbers next to the Mac numbers.
+
+### A10. MangoHud
+
+Build MangoHud from the AUR source in an arm64 guest, run it over `vkcube` and one emulator on Venus, and check that the overlay shows in the stream and what it costs in stream latency. Add it to the image for both architectures only if it works; otherwise note what failed in `docs/session-tooling.md`.
+
+### A11. The pad broker with a real emulator and more pads
+
+Start Dolphin through the agent with the broker running and check that Dolphin lists one pad, that a mapping change during play does not make Dolphin lose the pad, and that Dolphin's rumble test reaches the client. Repeat with two clients connected, and with the client asking for a DualSense pad (`--gamepad dualsense`). The broker does not pass gyro or touchpad data; list what a DualSense loses.
+
