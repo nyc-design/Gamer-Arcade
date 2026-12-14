@@ -95,6 +95,11 @@ impl StateDir {
         self.root.join("known_hosts")
     }
 
+    /// The log of the `tray` subcommand. `run` logs to standard error instead.
+    pub fn log_file(&self) -> PathBuf {
+        self.root.join("agent.log")
+    }
+
     /// Folder of the journal files, one `<command_id>.json` per command.
     pub fn journal_dir(&self) -> PathBuf {
         self.root.join("commands")
@@ -114,6 +119,11 @@ impl StateDir {
     pub fn load_environment(&self) -> Option<EnvironmentDescriptor> {
         read_json(&self.environment_file()).ok().flatten()
     }
+}
+
+/// Returns the name that an arcade enrols with when the user gives none: the host name.
+pub fn default_arcade_name() -> String {
+    sysinfo::System::host_name().unwrap_or_else(|_| "arcade".to_string())
 }
 
 fn default_state_dir() -> PathBuf {

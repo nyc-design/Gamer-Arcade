@@ -58,6 +58,8 @@ async fn run_program(argv: &[String], stdin: Option<&[u8]>) -> io::Result<Output
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(crate::host::CREATE_NO_WINDOW);
         let mut child = command.spawn()?;
         if let (Some(bytes), Some(mut pipe)) = (stdin, child.stdin.take()) {
             pipe.write_all(bytes).await?;

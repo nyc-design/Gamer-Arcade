@@ -7,4 +7,6 @@ pub mod environment;
 pub mod host;
 pub mod journal;
 pub mod state;
+#[cfg(feature = "tray")]
+pub mod tray;
 pub mod verify;

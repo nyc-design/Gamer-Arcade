@@ -54,7 +54,7 @@ These tasks finish the arcade side. Read [../arcade-status.md](../arcade-status.
 
 ### A1. Run the three service install scripts
 
-`hosts/*/install.*` have never run. On each OS: enrol an agent against the mock backend (`testing/mock_backend/server.py`, see how `testing/session/run.py` does it), run the install script, sign out and in again (or reboot), and check that the arcade is online (`GET /admin/online/<arcade>`) and that a queued boot command succeeds. On Windows also check that the virtual machine reaches the GPU when the agent was started by the task, and what happens after the display sleeps: Modern Standby froze desktop-session processes on the Legion Go. Record the result in `hosts/README.md`.
+The tray packages built by `agent/packaging/package.sh`, which replaced `hosts/*/install.*`, have never been installed. On each OS: enrol an agent against the mock backend (`testing/mock_backend/server.py`, see how `testing/session/run.py` does it), install the package, sign out and in again (or reboot), and check that the arcade is online (`GET /admin/online/<arcade>`) and that a queued boot command succeeds. On Windows also check that the virtual machine reaches the GPU when the agent was started by the task, and what happens after the display sleeps: Modern Standby froze desktop-session processes on the Legion Go. Record the result in `hosts/README.md`.
 
 ### A2. A portable Dolphin package, and a real game through the agent
 
