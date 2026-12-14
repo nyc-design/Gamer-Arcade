@@ -98,3 +98,16 @@ def wait_until(condition, timeout_seconds: float, interval_seconds: float = 0.5)
             return True
         time.sleep(interval_seconds)
     return bool(condition())
+
+
+def display_environment() -> dict:
+    """Returns the process environment with the compositor's sockets named, because a systemd unit does not inherit them."""
+    environment = dict(os.environ)
+    runtime_folder = Path(environment.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+    displays = sorted(file.name for file in runtime_folder.glob("wayland-[0-9]*") if not file.name.endswith(".lock"))
+    if displays:
+        environment.setdefault("WAYLAND_DISPLAY", displays[0])
+    instances = sorted((runtime_folder / "hypr").glob("*"), key=lambda folder: folder.stat().st_mtime) if (runtime_folder / "hypr").is_dir() else []
+    if instances:
+        environment.setdefault("HYPRLAND_INSTANCE_SIGNATURE", instances[-1].name)
+    return environment

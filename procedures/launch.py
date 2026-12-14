@@ -34,15 +34,7 @@ def fill(text: str) -> str:
     return re.sub(r"\{package:([0-9a-f]{64})\}", package_path, text)
 
 
-environment = dict(os.environ)
-runtime_folder = Path(environment.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
-# The compositor's sockets are found here, because a systemd unit does not inherit them.
-displays = sorted(file.name for file in runtime_folder.glob("wayland-[0-9]*") if not file.name.endswith(".lock"))
-if displays:
-    environment.setdefault("WAYLAND_DISPLAY", displays[0])
-instances = sorted((runtime_folder / "hypr").glob("*"), key=lambda folder: folder.stat().st_mtime) if (runtime_folder / "hypr").is_dir() else []
-if instances:
-    environment.setdefault("HYPRLAND_INSTANCE_SIGNATURE", instances[-1].name)
+environment = display_environment()
 environment.update({name: fill(value) for name, value in values.get("environment", {}).items()})
 
 mark("progress", stage="launching")
