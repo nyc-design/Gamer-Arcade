@@ -163,7 +163,7 @@ def fill_empty_screens(preferred_address: str | None) -> None:
             place(present[0], all_screens[number], "fullscreen")
     if spare and all_screens:
         # A fullscreen window would cover the ones that arrive, so screen 0 goes back to tiling and shows them side by side.
-        for window in on_screen[0]:
+        for window in on_screen[0] + spare:
             if window.get("fullscreen"):
                 dispatch(f"window.fullscreen({{mode='fullscreen', action='unset', window='address:{window['address']}'}})")
         for window in spare:
