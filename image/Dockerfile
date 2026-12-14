@@ -121,12 +121,6 @@ RUN mkdir -p /home/builder/out \
  && cp target/release/libvkslang.so /home/builder/out/ \
  && sed 's|"library_path": "[^"]*"|"library_path": "/usr/lib/vkslang/libvkslang.so"|' layer/vkslang.json > /home/builder/out/vkslang.json
 
-# wl-screenrec, the recorder behind the replay buffer. It is not packaged for either architecture.
-FROM builder AS build-wl-screenrec
-ARG WL_SCREENREC_VERSION=0.3.3
-RUN sudo pacman -S --noconfirm --needed ffmpeg libdrm \
- && cargo install wl-screenrec --version "$WL_SCREENREC_VERSION" --root /home/builder/out
-
 # --- The image -------------------------------------------------------------------------------------
 FROM base AS image
 ARG TARGETARCH
@@ -137,7 +131,7 @@ RUN pacman -Syu --noconfirm --needed \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
       rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
-      python-evdev grim ffmpeg \
+      python-evdev grim wf-recorder ffmpeg \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 
@@ -167,7 +161,6 @@ RUN if [ "$TARGETARCH" = amd64 ]; then \
 COPY --from=punktfunk-files / /
 COPY --from=build-vkslang /home/builder/out/libvkslang.so /usr/lib/vkslang/libvkslang.so
 COPY --from=build-vkslang /home/builder/out/vkslang.json /usr/share/vulkan/implicit_layer.d/vkslang.json
-COPY --from=build-wl-screenrec /home/builder/out/bin/wl-screenrec /usr/bin/wl-screenrec
 
 RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \
  && echo 'gamer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/gamer && chmod 440 /etc/sudoers.d/gamer \
