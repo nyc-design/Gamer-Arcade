@@ -135,6 +135,8 @@ These are in the design and not built. Each needs a short design note agreed wit
 
 ### A17. Shaders on OpenGL emulators (added 2026-12-14)
 
+Update, 2026-12-14: the first run failed because Zink could not create a swapchain. `launch` now also sets `MESA_VK_WSI_DEBUG=buffer`; see `docs/session-tooling.md`. Repeat steps 1 to 4 with main's `launch.py`. Also run `es2gears_wayland` under Zink without that variable on the Windows guest and record whether the swapchain error appears there.
+
 `launch` with `appearance.opengl: true` runs the emulator's OpenGL on Zink so that vkSlang can see it. Only `eglinfo` has been run this way, in the Mac guest. `docs/session-tooling.md` describes the route.
 
 1. In the Mac guest, launch mGBA and then melonDS with `appearance` set to a scanline preset and `opengl: true`. Set each emulator's display to OpenGL in its configuration first. Take a screenshot with `action` and check for the scanlines; the user confirms the picture.
