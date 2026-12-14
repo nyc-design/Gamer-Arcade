@@ -1,0 +1,59 @@
+name: Arcade Agent
+
+# Builds the Arcade Agent for every arcade OS. The full tests run on Linux, where Docker provides
+# Redis; the other systems run the unit tests. A tag agent-v<version> publishes the binaries.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['agent/**', '.github/workflows/agent.yml']
+  push:
+    branches: ['main']
+    tags: ['agent-v*']
+    paths: ['agent/**', '.github/workflows/agent.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: linux-x86_64, runner: ubuntu-24.04, binary: gamer-arcade-agent}
+          - {name: linux-arm64, runner: ubuntu-24.04-arm, binary: gamer-arcade-agent}
+          - {name: macos-arm64, runner: macos-15, binary: gamer-arcade-agent}
+          - {name: windows-x86_64, runner: windows-2025, binary: gamer-arcade-agent.exe}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent
+      - name: Check formatting and lints
+        if: matrix.name == 'linux-x86_64'
+        run: cargo fmt --check && cargo clippy --all-targets -- -D warnings
+      - name: Test
+        shell: bash
+        run: if [ "$RUNNER_OS" = Linux ]; then cargo test; else cargo test --bins; fi
+      - name: Build
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gamer-arcade-agent-${{ matrix.name }}
+          path: agent/target/release/${{ matrix.binary }}
+      - name: Publish
+        if: startsWith(github.ref, 'refs/tags/agent-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          asset="gamer-arcade-agent-${{ matrix.name }}${{ runner.os == 'Windows' && '.exe' || '' }}"
+          cp "target/release/${{ matrix.binary }}" "$asset"
+          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --prerelease --title "$tag" --notes "Arcade Agent $tag" || true
+          gh release upload "$tag" "$asset" --clobber
