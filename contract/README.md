@@ -54,7 +54,7 @@ The agent subscribes with `SUBSCRIBE` to exactly `redis_channel`. The content of
 | `command_id` | Letters, digits, `-` and `_` only, at most 64 characters, because it becomes a systemd unit name. |
 | `arcade_id` | Must equal the agent's own arcade. |
 | `session_id` | The session the command belongs to, or `null`. Same character rule as `command_id`. |
-| `kind` | `boot`, `mount`, `cache`, `configure`, `stream`, `launch`, `apply`, `action`, `stop`, `flush`, `unmount` or `shutdown`. The agent only logs it. |
+| `kind` | `boot`, `network`, `mount`, `cache`, `configure`, `stream`, `launch`, `apply`, `action`, `stop`, `flush`, `unmount` or `shutdown`. The agent only logs it. |
 | `runs_on` | `host` or `environment`. |
 | `procedure` | Name and version of the script, such as `mount@1`. The agent only logs it. |
 | `script_sha256` | Hex SHA-256 of the UTF-8 bytes of `script`. |
