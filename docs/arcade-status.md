@@ -8,7 +8,7 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 |---|---|---|
 | Contract, version 1 | `contract/` | Written. The backend in `nyc-design/Gamer` does not implement it yet; its stubs (Gamer pull request 23) still describe the older shape. |
 | Arcade Agent | `agent/` | Enrols, subscribes, claims, verifies, runs host and environment commands, keeps a journal, recovers after a restart. |
-| Procedures | `procedures/` | boot, network, mount, cache, configure, stream, launch, apply, action, flush, unmount, shutdown. `apply` sets the pad mapping and the replay buffer; `action` takes a screenshot, saves the replay or presses a key. Both were run by hand in the Mac guest and not through the agent. `stop` is not written; stopping a session is cancelling its launch command. |
+| Procedures | `procedures/` | boot, network, mount, cache, configure, stream, launch, apply, action, flush, unmount, shutdown. `launch` also turns on the shader pass and makes the emulator's window fill the stream. `apply` sets the pad mapping, the replay buffer and the appearance; `action` takes a screenshot, saves the replay or presses a key. Both were run by hand in the Mac guest and not through the agent. `stop` is not written; stopping a session is cancelling its launch command. |
 | Mocks | `testing/mock_backend/`, `testing/mock_webdav/` | Follow the contract and the write rules of the session WebDAV, with fault switches. |
 | Image | `image/` | Adds Python, the `gamer` user's SSH key from a boot credential, and the data disk at `/var/lib/gamer`. |
 
@@ -63,7 +63,7 @@ On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from
 - **Service and installer.** The agent runs from a terminal. On Mac and Windows it must run in the signed-in desktop session, because the virtual machine needs the GPU.
 - **Fault cases not yet tested:** the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
 
-The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A14.
+The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A15.
 
 - **Reaching an arcade.** Tailscale in the image joins the user's tailnet; see [networking.md](networking.md). Tested only up to the approval link.
 
