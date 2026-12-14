@@ -96,3 +96,11 @@ Build MangoHud from the AUR source in an arm64 guest, run it over `vkcube` and o
 
 Start Dolphin through the agent with the broker running and check that Dolphin lists one pad, that a mapping change during play does not make Dolphin lose the pad, and that Dolphin's rumble test reaches the client. Repeat with two clients connected, and with the client asking for a DualSense pad (`--gamepad dualsense`). The broker does not pass gyro or touchpad data; list what a DualSense loses.
 
+
+### A12. What the replay buffer costs the stream, measured properly
+
+The runs behind [../session-tooling.md](../session-tooling.md) are 36 to 40 seconds each, with the recorder on for about 20 of them. They show that wf-recorder at the stream's own size does not move the median latency, but its 95th percentile was at or above the top of the no-recorder range in every run (29.3 to 34.8 ms against 22.7 to 28.9 ms). That is too short and too few to size the cost.
+
+On the built image, on the Mac and on the Windows PC, stream moving content for 10 minutes at the display's own mode, three times with `gamer-replay` running for the whole stream and three times without, alternating. Report median, 95th and 99th percentile latency and the frame count for each run, and save a replay once a minute in the recorder runs to see whether a save shows in the latency.
+
+If the recorder runs are worse at the 95th or 99th percentile by more than the spread between the runs without it, try GPU Screen Recorder next. It is packaged for both architectures and has its own replay buffer (`-r 30`), but it cannot name Punktfunk's headless output; it offers only `-w portal`. That path needs xdg-desktop-portal-hyprland to pick the output without asking: set `screencopy { custom_picker_binary = ... }` in `~/.config/hypr/xdph.conf` to a script that prints the selection for the `PF-` output. Measure it the same way, at the stream's own size, and keep whichever recorder costs less. Do not shrink the recording to hide a cost.
