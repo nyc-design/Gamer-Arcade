@@ -17,6 +17,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -135,8 +136,8 @@ package_sha256 = hashlib.sha256(archive.getvalue()).hexdigest()
 subprocess.run([sys.executable, str(repository / "procedures/build.py")], check=True, capture_output=True)
 agent_log = (state / "agent.log").open("wb")
 try:
-    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_backend/server.py"), "--redis", options.redis, "--port", str(options.backend_port)], stdout=subprocess.DEVNULL))
-    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_webdav/server.py"), "--root", str(tree), "--port", str(options.webdav_port), "--synced", "/users/dolphin/GC", "--synced", "/outputs"], stdout=subprocess.DEVNULL))
+    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_backend/server.py"), "--redis", options.redis, "--port", str(options.backend_port)], stdout=subprocess.DEVNULL, start_new_session=True))
+    processes.append(subprocess.Popen(["uv", "run", str(repository / "testing/mock_webdav/server.py"), "--root", str(tree), "--port", str(options.webdav_port), "--synced", "/users/dolphin/GC", "--synced", "/outputs"], stdout=subprocess.DEVNULL, start_new_session=True))
     for _ in range(120):
         try:
             code = call("/admin/codes", {"arcade_id": arcade})["code"]
@@ -220,7 +221,18 @@ try:
         finished_as("shutdown", queue("shutdown"), "succeeded", timeout=120)
 finally:
     for process in processes:
-        process.kill()
+        # `uv run` starts the server as a child, so the whole group is ended, not only uv.
+        try:
+            os.killpg(process.pid, signal.SIGKILL) if process.pid == os.getpgid(process.pid) else process.kill()
+        except OSError:
+            pass
+    descriptor = state / "environment.json"
+    if descriptor.exists() and not options.keep:
+        # A failed run leaves the virtual machine behind; end it so the next run starts clean.
+        try:
+            os.kill(json.loads(descriptor.read_text())["pid"], signal.SIGKILL)
+        except OSError:
+            pass
     agent_log.close()
     print(f"agent log: {state / 'agent.log'}")
     shutil.rmtree(tree, ignore_errors=True)
