@@ -81,6 +81,9 @@ pub fn process_alive(handle: &HostHandle) -> bool {
         .is_some_and(|start_time| start_time.abs_diff(handle.start_time) <= 1)
 }
 
+/// Ends the script's process tree. It is called only when the backend cancels the command: a
+/// script that exits, and an agent that exits, leave every process the script started alone.
+/// A process that the script put into its own session is outside the group and survives.
 #[cfg(unix)]
 fn kill_tree(_command_id: &str, handle: &HostHandle) {
     if process_alive(handle) {
@@ -93,7 +96,9 @@ fn kill_tree(_command_id: &str, handle: &HostHandle) {
 mod job {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, OpenJobObjectW, TerminateJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, OpenJobObjectW,
+        SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
@@ -104,13 +109,25 @@ mod job {
     }
 
     /// Puts the calling process, and so every process it starts, into the named job object.
+    /// The job allows breakaway, so a script can start a process that outlives it (the boot
+    /// procedure starts the virtual machine that way). The job does not end its processes when
+    /// its handle closes; only `terminate` ends them.
     /// The handle is left open on purpose: the job must exist for as long as the supervisor runs.
     pub fn join(name: &str) {
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), wide(name).as_ptr());
-            if !job.is_null() {
-                AssignProcessToJobObject(job, GetCurrentProcess());
+            if job.is_null() {
+                return;
             }
+            let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+            SetInformationJobObject(
+                job,
+                JobObjectExtendedLimitInformation,
+                std::ptr::from_ref(&limits).cast(),
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            AssignProcessToJobObject(job, GetCurrentProcess());
         }
     }
 

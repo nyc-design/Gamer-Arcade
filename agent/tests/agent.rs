@@ -407,6 +407,12 @@ fn process_ended(pid: u64) -> bool {
     state.is_empty() || state.starts_with('Z')
 }
 
+fn kill_process(pid: u64) {
+    let _ = Command::new("kill")
+        .args(["-KILL", &pid.to_string()])
+        .status();
+}
+
 fn files_under(folder: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for item in std::fs::read_dir(folder).unwrap().flatten() {
@@ -422,7 +428,8 @@ fn files_under(folder: &Path) -> Vec<PathBuf> {
 const LONG_SCRIPT: &str = r#"
 import json, os, subprocess, time
 child = subprocess.Popen(["sleep", "300"])
-print("::progress:: " + json.dumps({"pid": os.getpid(), "child": child.pid}))
+detached = subprocess.Popen(["sleep", "300"], start_new_session=True)
+print("::progress:: " + json.dumps({"pid": os.getpid(), "child": child.pid, "detached": detached.pid}))
 time.sleep(300)
 "#;
 
@@ -489,7 +496,7 @@ parameters = json.load(open(os.environ["GAMER_PARAMETERS"]))
 secrets = json.load(open(os.environ["GAMER_SECRETS"]))
 print("::progress:: " + json.dumps({"stage": parameters["stage"], "secret_length": len(secrets["webdav_token"])}))
 print("ids", os.environ["GAMER_COMMAND_ID"], os.environ["GAMER_ARCADE_ID"], os.environ["GAMER_SESSION_ID"])
-print("state dir exists", os.path.isdir(os.environ["GAMER_STATE_DIR"]))
+print("state dir", os.environ["GAMER_STATE_DIR"])
 print("on stderr", file=sys.stderr)
 print('::result:: {"ok": true}')
 sys.exit(3)
@@ -510,7 +517,8 @@ sys.exit(3)
     assert_eq!(report["reason"], "exited");
     assert_eq!(report["exit_code"], 3);
     let log_tail = report["log_tail"].as_str().unwrap();
-    for expected in ["ids c1 a1 s1", "state dir exists True", "on stderr"] {
+    let state_dir_line = format!("state dir {}\n", harness.state_dir().display());
+    for expected in ["ids c1 a1 s1", state_dir_line.as_str(), "on stderr"] {
         assert!(
             log_tail.contains(expected),
             "{expected:?} is missing in {log_tail:?}"
@@ -709,6 +717,14 @@ async fn cancel_kills_the_whole_process_tree() {
             })
             .await;
     }
+    // A process that the script started in its own session, as the boot procedure starts the
+    // virtual machine, is outside the script's process group and survives the cancellation.
+    let detached = marker["data"]["detached"].as_u64().unwrap();
+    assert!(
+        !process_ended(detached),
+        "the detached process must survive"
+    );
+    kill_process(detached);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -719,7 +735,9 @@ async fn a_host_command_that_dies_while_the_agent_is_down_is_lost() {
             .push(command("c1", "host", LONG_SCRIPT, json!({}), None))
     });
     harness.start_agent();
-    harness.wait_marker("c1").await;
+    let detached = harness.wait_marker("c1").await["data"]["detached"]
+        .as_u64()
+        .unwrap();
     harness.kill_agent();
     // The journal names the process group of the script. Kill it while no agent runs.
     let group = harness.journal("c1").unwrap()["host"]["pid"]
@@ -737,6 +755,12 @@ async fn a_host_command_that_dies_while_the_agent_is_down_is_lost() {
             process_ended(group).then_some(())
         })
         .await;
+    // Neither the agent's end nor the end of the script's group touches a detached process.
+    assert!(
+        !process_ended(detached),
+        "the detached process must survive"
+    );
+    kill_process(detached);
 
     harness.start_agent();
     let report = harness.wait_finished("c1").await;
