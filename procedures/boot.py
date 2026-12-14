@@ -180,7 +180,7 @@ public_key = base64.b64encode((key.with_suffix(".pub").read_text().strip() + "\n
 # systemd installs these credentials as authorized keys. The kernel command line carries them on
 # every host; a direct kernel boot on the Mac has no firmware for an SMBIOS string.
 kernel_arguments = (
-    "root=/dev/vda rw net.ifnames=0 loglevel=4 "
+    "root=LABEL=gamer-root rw net.ifnames=0 loglevel=4 "
     f"systemd.set_credential_binary=ssh.authorized_keys.root:{public_key} systemd.set_credential_binary=ssh.authorized_keys.gamer:{public_key}"
 )
 common = [
