@@ -11,3 +11,4 @@ This repository is the arcade side of Gamer: the Gamer image (`image/`), the Arc
 - **Builds during development** run on the user's machines (arm64 on the Mac, x86-64 on the Windows PC with Docker Desktop). CI builds are for published images.
 - **Say what is untested.** A host OS is not done until a second machine and a second GPU vendor have run the result.
 - `docs/research/deferred-tasks.md` lists tidy-up work that is deliberately left for later.
+- **Arcade Agent** (`agent/`, Rust): `contract/README.md` is its specification; do not change one without the other. Checks are `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `agent/`; the tests need `python3` and Docker (or `GAMER_TEST_REDIS_URL`). See [agent/README.md](agent/README.md).
