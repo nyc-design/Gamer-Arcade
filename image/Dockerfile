@@ -174,7 +174,7 @@ RUN chown -R gamer:gamer /home/gamer \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
  && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state gamer-pad-broker tailscaled \
  && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
- && systemctl --global enable punktfunk-host.service pipewire.socket pipewire-pulse.socket wireplumber.service \
+ && systemctl --global enable punktfunk-host.service gamer-screens.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \
  && mkinitcpio -k "$kernel" -g /boot/initramfs-gamer.img \
  && pacman -Q > /usr/share/gamer-image-packages.txt

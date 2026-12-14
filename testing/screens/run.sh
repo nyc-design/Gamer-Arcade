@@ -1,0 +1,81 @@
+#!/bin/sh
+# Checks gamer-screens and the stop procedure inside a running Gamer image.
+# Run it as the user "gamer" while no device is connected: it makes its own two headless screens,
+# named like Punktfunk's, and uses vkcube as the program with two windows.
+#   sh run.sh <folder holding gamer-screens, gamer_lib.py, launch.py and stop.py>
+tools=${1:-.}
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+export HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR/hypr" | head -1)
+export WAYLAND_DISPLAY=$(cd "$XDG_RUNTIME_DIR" && ls | grep -E '^wayland-[0-9]+$' | head -1)
+screens="python3 $tools/gamer-screens"
+failed=0
+
+check() { # check <description> <python expression over `state`, the output of gamer-screens list>
+    if $screens list | python3 -c "import json,sys; state=json.load(sys.stdin); sys.exit(0 if ($2) else 1)"; then
+        echo "PASS $1"
+    else
+        echo "FAIL $1: $($screens list)"; failed=1
+    fi
+}
+
+hyprctl output create headless PF-0 >/dev/null
+sleep 1
+$screens watch >/tmp/gamer-screens-watch.log 2>&1 &
+watcher=$!
+vkcube --wsi wayland >/dev/null 2>&1 &
+vkcube --wsi wayland >/dev/null 2>&1 &
+sleep 3
+check "both windows are open" "len(state['screens'])==1 and len(state['windows'])==2"
+
+hyprctl output create headless PF-1 >/dev/null
+sleep 2
+check "a second screen takes one spare window, fullscreen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1] and all(w['fullscreen'] for w in state['windows'] if w['screen']==1)"
+
+first=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][0]['window'])")
+geometry() { hyprctl -j clients | python3 -c "import json,sys; w=[w for w in json.load(sys.stdin) if w['address']=='$first'][0]; print(w['monitor'], *w['at'], *w['size'])"; }
+monitor() { hyprctl -j monitors | python3 -c "import json,sys; m=sorted([m for m in json.load(sys.stdin) if m['name'].startswith('PF-')], key=lambda m: m['name'])[$1]; print(m['id'], m['x'], m['y'], round(m['width']/m['scale']), round(m['height']/m['scale']))"; }
+expect() { # expect <description> <screen number> <layout>
+    $screens place --window "$first" --screen "$2" --layout "$3" >/dev/null; sleep 1
+    set -- "$1" "$3" $(monitor "$2") $(geometry)
+    # $3..$7 are the screen's id, x, y, width, height; $8..${12} the window's monitor, x, y, width, height.
+    case $2 in
+        fullscreen) want="$3 $4 $5 $6 $7" ;;
+        left) want="$3 $4 $5 $(($6 / 2)) $7" ;;
+        right) want="$3 $(($4 + $6 / 2)) $5 $(($6 / 2)) $7" ;;
+    esac
+    if [ "$want" = "$8 $9 ${10} ${11} ${12}" ]; then echo "PASS $1"; else echo "FAIL $1: wanted $want, got $8 $9 ${10} ${11} ${12}"; failed=1; fi
+}
+expect "left half of screen 1" 1 left
+expect "right half of screen 1" 1 right
+expect "fullscreen on screen 0" 0 fullscreen
+expect "right half of screen 0" 0 right
+expect "fullscreen on screen 1 from a half" 1 fullscreen
+
+before=$(geometry | cut -d' ' -f1)
+hyprctl repl "return hl.dispatch(hl.dsp.focus({window='address:$first'}))" >/dev/null
+$screens place --window active --screen next >/dev/null; sleep 0.5
+after=$(geometry | cut -d' ' -f1)
+if [ "$before" != "$after" ]; then echo "PASS the active window goes to the next screen"; else echo "FAIL the active window goes to the next screen: stayed on monitor $before"; failed=1; fi
+
+if $screens place --window 0xdead --screen 0 2>/dev/null; then echo "FAIL an unknown window is refused"; failed=1; else echo "PASS an unknown window is refused"; fi
+if $screens place --window "$first" --screen 7 2>/dev/null; then echo "FAIL an unknown screen is refused"; failed=1; else echo "PASS an unknown screen is refused"; fi
+
+pkill vkcube; kill $watcher
+echo "watch log:"; cat /tmp/gamer-screens-watch.log
+
+# stop: launch starts a program with a window, stop closes the window and reports that it exited.
+cd "$tools" && mkdir -p /tmp/gamer-screens-test
+echo '{"argv": ["vkcube", "--wsi", "wayland"]}' >/tmp/gamer-screens-test/launch.json
+echo '{"timeout_seconds": 10}' >/tmp/gamer-screens-test/stop.json
+export GAMER_SESSION_ID=screens GAMER_STATE_DIR=/tmp/gamer-screens-test/state
+GAMER_PARAMETERS=/tmp/gamer-screens-test/launch.json python3 launch.py >/tmp/gamer-screens-test/launch.log 2>&1 &
+sleep 4
+stopped=$(GAMER_PARAMETERS=/tmp/gamer-screens-test/stop.json python3 stop.py 2>&1 | tail -1)
+sleep 1
+case "$stopped" in *exited*) pgrep vkcube >/dev/null && { echo "FAIL stop: vkcube still runs"; failed=1; } || echo "PASS stop closes the window and the program exits" ;; *) echo "FAIL stop: $stopped; launch said: $(cat /tmp/gamer-screens-test/launch.log)"; failed=1 ;; esac
+pkill vkcube
+
+# The sound is not checked here: the session has a sink only while a device is connected.
+
+hyprctl output remove PF-1 >/dev/null; hyprctl output remove PF-0 >/dev/null
+exit $failed

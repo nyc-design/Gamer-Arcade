@@ -117,10 +117,18 @@ After A13. (1) GameStream is on in the image. Pair stock Moonlight to the tailne
 
 These are in the design and not built. Each needs a short design note agreed with the user before code.
 
-- **Two sessions on one arcade.** Each needs its own Punktfunk output, pad, audio sink and replay buffer. Read Punktfunk's seats and multi-seat documents first. `apply` talks to every vkSlang socket and `gamer-replay` records the first `PF-` output, so both assume one session.
-- **Audio.** No procedure sets volume or routing (`wpctl`).
+- **Two independent sessions on one arcade** (two games at once). Each needs its own Punktfunk output, pad, audio sink and replay buffer, which is what Punktfunk's seats give. Read Punktfunk's seats documents first, and ask the user whether they want this or only several devices on one session, which exists. `apply` talks to every vkSlang socket and `gamer-replay` records the first `PF-` output, so both assume one session.
 - **Linux arcades.** The agent has `transport = local`, but the image has no init of its own when it runs as a container, and Docker-in-Docker is ruled out.
 - **Runtime delivery.** Publish the Mac and Windows runtimes in the release manifest from a reproducible build, and write the check for a new version at sign-in.
-- **Browser play over the tailnet.** Decide how the Gamer web player reaches an arcade (Punktfunk's page with `tailscale serve` is the documented route).
-- **`stop`.** Stopping a session is cancelling its launch command; decide whether an emulator needs a gentler stop first.
+- **Browser play.** Decide with the user how the Gamer web player reaches an arcade. Punktfunk's browser client uses WebTransport on UDP 9778 and needs a certificate the browser trusts; `tailscale serve` gives one when the client is on the tailnet. For a client without Tailscale the only route that is not a Gamer relay is Tailscale Funnel to Punktfunk's WebSocket fallback, which is slower and limited in bandwidth. Punktfunk's client-web is deployed with Docker Compose, so check how it runs in the image without Docker.
 - **Pad broker.** It does not pass gyro or touchpad data.
+
+### A16. Screens, stop and sound with real devices (added 2026-12-14)
+
+`testing/screens/run.sh` passed in the Mac guest with headless screens it made itself. These need a run on an image that contains `gamer-screens`:
+
+1. Connect two devices to one session. Check that `gamer-screens list` shows two screens, that the second device gets a spare window, and that disconnecting a device leaves its window reachable on the other screen.
+2. Run melonDS or Azahar in its two-window mode with two devices, and place the windows with `action` `place_window` and with a pad hotkey.
+3. During a stream, run `apply` with `audio` and listen on the client. If Punktfunk's sound does not follow the default sink's volume, find the node it records from and set that instead.
+4. Run `stop` on an emulator that shows a "really quit?" dialog. The result should be `running`, and the backend then cancels `launch`.
+5. Run `action` and `stop` through the agent rather than by hand.

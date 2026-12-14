@@ -1,0 +1,201 @@
+#!/usr/bin/python3
+"""Gamer screens: puts windows on the screens of a session's devices.
+
+Punktfunk gives every connected device its own screen, a headless output named PF-<n>. Screen 0
+is the output with the lowest number, so screens are counted in the order the devices connected.
+
+  gamer-screens list
+      Prints the screens and the windows as JSON, for the web app's window picker.
+  gamer-screens place --window <address|active> --screen <number|next> --layout <fullscreen|left|right>
+      Puts one window on one screen. "active" is the window that has the keyboard, and "next" is
+      the screen after the one the window is on, so a pad hotkey can run this command.
+  gamer-screens watch
+      Runs as a service. When a screen has no window and another screen has more than one, it
+      moves one spare window to the empty screen and makes it fullscreen. It looks at this when
+      a device connects and when a window opens. It knows nothing about any emulator.
+"""
+
+import argparse
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+RUNTIME_FOLDER = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"))
+
+
+def compositor_folder() -> Path | None:
+    """Returns the socket folder of the newest Hyprland instance, or None when Hyprland is not running."""
+    folders = sorted((RUNTIME_FOLDER / "hypr").glob("*"), key=lambda folder: folder.stat().st_mtime) if (RUNTIME_FOLDER / "hypr").is_dir() else []
+    return folders[-1] if folders else None
+
+
+def hyprctl(*arguments: str) -> str:
+    """Runs hyprctl against the newest Hyprland instance and returns what it printed."""
+    folder = compositor_folder()
+    if folder is None:
+        raise RuntimeError("the compositor is not running")
+    environment = dict(os.environ, XDG_RUNTIME_DIR=str(RUNTIME_FOLDER), HYPRLAND_INSTANCE_SIGNATURE=folder.name)
+    answer = subprocess.run(["hyprctl", *arguments], env=environment, capture_output=True, text=True)
+    if answer.returncode != 0 or answer.stdout.startswith("error"):
+        raise RuntimeError((answer.stdout + answer.stderr).strip()[-500:])
+    return answer.stdout
+
+
+def dispatch(dispatcher: str) -> None:
+    """Calls one Hyprland dispatcher, written in Lua, such as "window.close({window='address:0x1'})"."""
+    hyprctl("repl", f"return hl.dispatch(hl.dsp.{dispatcher})")
+
+
+def screens() -> list[dict]:
+    """Returns the devices' screens in connection order, each a monitor from `hyprctl monitors`."""
+    monitors = [monitor for monitor in json.loads(hyprctl("-j", "monitors")) if monitor["name"].startswith("PF-")]
+    return sorted(monitors, key=lambda monitor: int(monitor["name"][3:]) if monitor["name"][3:].isdigit() else monitor["id"])
+
+
+def windows() -> list[dict]:
+    """Returns the windows that are shown, each a client from `hyprctl clients`."""
+    return [window for window in json.loads(hyprctl("-j", "clients")) if window.get("mapped", True) and not window.get("hidden")]
+
+
+def screen_of(window: dict, all_screens: list[dict]) -> int | None:
+    """Returns the number of the screen `window` is on, or None when it is on no device's screen."""
+    return next((number for number, screen in enumerate(all_screens) if screen["id"] == window["monitor"]), None)
+
+
+def state() -> dict:
+    """Returns the screens and windows in the form `list` prints."""
+    all_screens = screens()
+    return {
+        "screens": [{"screen": number, "output": screen["name"], "width": screen["width"], "height": screen["height"]}
+                    for number, screen in enumerate(all_screens)],
+        "windows": [{"window": window["address"], "title": window["title"], "class": window["class"], "pid": window["pid"],
+                     "screen": screen_of(window, all_screens), "fullscreen": bool(window.get("fullscreen"))}
+                    for window in windows()],
+    }
+
+
+def place(window: dict, screen: dict, layout: str) -> None:
+    """Puts `window` on `screen`. `layout` is "fullscreen", "left" or "right"; the last two fill that half."""
+    target = f"window='address:{window['address']}'"
+    # A window follows a workspace, and every screen shows one workspace, so move it to that one.
+    if window["workspace"]["id"] != screen["activeWorkspace"]["id"]:
+        dispatch(f"window.move({{workspace='{screen['activeWorkspace']['id']}', follow=false, {target}}})")
+    if layout == "fullscreen":
+        dispatch(f"window.fullscreen({{mode='fullscreen', action='set', {target}}})")
+        return
+    # A half is a floating window of an exact size, so it does not depend on what else is tiled there.
+    width, height = round(screen["width"] / screen["scale"]), round(screen["height"] / screen["scale"])
+    half = width // 2
+    dispatch(f"window.fullscreen({{mode='fullscreen', action='unset', {target}}})")
+    # The float dispatcher toggled a window that was already floating in a test, so it is called only when needed.
+    if not window["floating"]:
+        dispatch(f"window.float({{action='set', {target}}})")
+    dispatch(f"window.resize({{x={half}, y={height}, {target}}})")
+    dispatch(f"window.move({{x={screen['x'] + (half if layout == 'right' else 0)}, y={screen['y']}, {target}}})")
+
+
+def place_command(arguments: argparse.Namespace) -> None:
+    all_screens, all_windows = screens(), windows()
+    if arguments.window == "active":
+        window = json.loads(hyprctl("-j", "activewindow"))
+        if not window.get("address"):
+            sys.exit("no window has the keyboard")
+    else:
+        window = next((candidate for candidate in all_windows if candidate["address"] == arguments.window), None)
+        if window is None:
+            sys.exit(f"there is no window {arguments.window}")
+    if not all_screens:
+        sys.exit("no device is connected, so there is no screen")
+    if arguments.screen == "next":
+        current = screen_of(window, all_screens)
+        number = 0 if current is None else (current + 1) % len(all_screens)
+    elif arguments.screen.isdigit() and int(arguments.screen) < len(all_screens):
+        number = int(arguments.screen)
+    else:
+        sys.exit(f"there is no screen {arguments.screen}; {len(all_screens)} connected")
+    place(window, all_screens[number], arguments.layout)
+    print(json.dumps({"window": window["address"], "screen": number, "layout": arguments.layout}))
+
+
+def fill_empty_screens(preferred_address: str | None) -> None:
+    """Moves one spare window to every screen that has none. `preferred_address` is the window that just opened, taken first; None means no window just opened."""
+    all_screens, all_windows = screens(), windows()
+    on_screen = {number: [] for number in range(len(all_screens))}
+    spare = []
+    for window in all_windows:
+        number = screen_of(window, all_screens)
+        if number is None:
+            spare.append(window)
+        else:
+            on_screen[number].append(window)
+    for number, present in on_screen.items():
+        if present:
+            continue
+        # A screen keeps the window the user last used there; any other window on it is spare.
+        candidates = spare + [window for others in on_screen.values() if len(others) > 1
+                              for window in sorted(others, key=lambda window: window["focusHistoryID"])[1:]]
+        if not candidates:
+            return
+        chosen = next((window for window in candidates if window["address"] == preferred_address), candidates[-1])
+        place(chosen, all_screens[number], "fullscreen")
+        print(f"moved {chosen['class']!r} {chosen['title']!r} to screen {number}", flush=True)
+        if chosen in spare:
+            spare.remove(chosen)
+        for others in on_screen.values():
+            if chosen in others:
+                others.remove(chosen)
+        on_screen[number].append(chosen)
+
+
+def watch() -> None:
+    while True:
+        folder = compositor_folder()
+        events = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            events.connect(str(folder / ".socket2.sock"))
+        except (OSError, TypeError):
+            events.close()
+            time.sleep(2)
+            continue
+        print(f"watching {folder.name}", flush=True)
+        for line in events.makefile(encoding="utf-8", errors="replace"):
+            name, _, data = line.rstrip("\n").partition(">>")
+            if name not in ("monitoraddedv2", "openwindow"):
+                continue
+            # The compositor announces a screen or window slightly before `hyprctl` lists it.
+            time.sleep(0.3)
+            try:
+                fill_empty_screens("0x" + data.split(",")[0] if name == "openwindow" else None)
+            except (RuntimeError, ValueError, KeyError) as error:
+                print(f"could not fill the empty screens: {error}", flush=True)
+        events.close()
+        time.sleep(2)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("list")
+    commands.add_parser("watch")
+    placing = commands.add_parser("place")
+    placing.add_argument("--window", required=True)
+    placing.add_argument("--screen", required=True)
+    placing.add_argument("--layout", choices=("fullscreen", "left", "right"), default="fullscreen")
+    arguments = parser.parse_args()
+    try:
+        if arguments.command == "list":
+            print(json.dumps(state()))
+        elif arguments.command == "place":
+            place_command(arguments)
+        else:
+            watch()
+    except RuntimeError as error:
+        sys.exit(str(error))
+
+
+if __name__ == "__main__":
+    main()
