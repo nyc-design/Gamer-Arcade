@@ -38,7 +38,8 @@ if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then
 fi
 mkdir "$work/uv"
 case "$uv_archive" in
-  *.zip) unzip -q "$work/$uv_archive" -d "$work/uv" ;;
+  # Git Bash on the Windows runner has no unzip; 7z is installed there.
+  *.zip) 7z x -y "-o$work/uv" "$work/$uv_archive" > /dev/null ;;
   *) tar -xzf "$work/$uv_archive" -C "$work/uv" ;;
 esac
 uv=$(find "$work/uv" -type f \( -name uv -o -name uv.exe \) | head -n 1)
