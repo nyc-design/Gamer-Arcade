@@ -9,6 +9,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/chown gamer:gamer /var/lib/gamer
 ExecStart=/usr/bin/install -d -o gamer -g gamer /var/lib/gamer/punktfunk
+ExecStart=/usr/bin/install -d -m 700 /var/lib/gamer/tailscale
 
 [Install]
 WantedBy=multi-user.target
