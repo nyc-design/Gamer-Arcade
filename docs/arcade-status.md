@@ -14,15 +14,20 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 
 ## Evidence
 
-| What | Mac (M4, arm64) | Windows | Linux |
+| What | Mac (M4, arm64) | Windows PC (Ryzen 5800H, AMD GPU) | Linux |
 |---|---|---|---|
 | Agent builds, unit tests | CI | CI | CI, plus the full agent tests with Redis |
 | Storage test, 21 cases on a real rclone mount | Passed 2026-12-14 | Not run | Not run |
-| Whole session through the mock backend | Passed 2026-12-14 | Not run | Not run |
-| Real emulator, streamed, through the agent | Not run | Not run | Not run |
+| Whole session through the mock backend, 26 steps | Passed 2026-12-14 | Passed 2026-12-14 | Not run |
+| A program launched by the agent, streamed to a Punktfunk client at 2400x1504 and 165 Hz | 4,038 frames in 30 s, none mismatched, latency 18.5 ms median | 3,324 frames in 30 s, none mismatched, latency 28.2 ms median | Not run |
+| Real emulator through the agent | Not run | Not run | Not run |
 | Agent as a service, install on a clean machine | Not done | Not done | Not done |
 
-The Windows runner of the agent (job objects) and the Windows branch of `boot.py` are type-checked and have never run. The agent's `transport = local` path, which a Linux arcade uses, has only run against a fake.
+The streamed program is `vkcube`, which starts about 6 seconds into each 30-second run, so the frame counts include 6 seconds of a still screen. The Mac used an image built on the Mac from this branch. The Windows PC used the CI build `gamer-image-2` and the agent binary from the CI release `agent-v0.1.0-rc1`.
+
+Three faults that only Windows showed are fixed in `boot.py`: `ssh-keyscan` returned no host key, so the key now comes from the guest itself; growing the data disk file with `truncate()` wrote 64 GB of zeros; and the boot now refuses when under 10 GB of disk is free.
+
+Not tested anywhere: a second Windows machine and a non-AMD Windows GPU through the agent, and the agent's `transport = local` path, which a Linux arcade uses.
 
 ## Running the tests
 
