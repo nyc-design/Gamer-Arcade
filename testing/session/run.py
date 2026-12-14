@@ -29,8 +29,9 @@ from pathlib import Path
 arguments = argparse.ArgumentParser()
 arguments.add_argument("--agent", required=True)
 arguments.add_argument("--redis", default="redis://127.0.0.1:6379")
-arguments.add_argument("--runtime-dir", required=True)
-arguments.add_argument("--image-dir", required=True)
+arguments.add_argument("--runtime-dir")
+arguments.add_argument("--image-dir")
+arguments.add_argument("--manifest", help="a release manifest file; boot downloads what it lists in place of --image-dir or --runtime-dir")
 arguments.add_argument("--guest-host", default="10.0.2.2", help="how the environment reaches this machine")
 arguments.add_argument("--backend-port", type=int, default=8780)
 arguments.add_argument("--webdav-port", type=int, default=8791)
@@ -175,9 +176,13 @@ try:
         time.sleep(0.5)
     step("the arcade is online once the agent subscribed", online)
 
-    boot = queue("boot", parameters={"runtime_dir": options.runtime_dir, "image_dir": options.image_dir})
+    boot_parameters = {name: value for name, value in (("runtime_dir", options.runtime_dir), ("image_dir", options.image_dir)) if value}
+    if options.manifest:
+        manifest = Path(options.manifest).resolve()
+        boot_parameters.update(manifest_url=manifest.as_uri(), manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest())
+    boot = queue("boot", parameters=boot_parameters)
     first = start_session("s1", [boot], ["first"])
-    finished_as("boot", boot, "succeeded", timeout=300)
+    finished_as("boot", boot, "succeeded", timeout=1800 if options.manifest else 300)
     for kind in ("mount", "cache", "configure", "stream"):
         finished_as(kind, first[kind], "succeeded", timeout=180)
     running = wait_for(first["launch"], 60, until=lambda record: any(marker["data"].get("stage") == "running" for marker in record["markers"]))
