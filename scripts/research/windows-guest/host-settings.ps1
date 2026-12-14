@@ -25,12 +25,14 @@ function Test-GamerHost {
   }
 }
 
-# Returns the guest memory in MB that fits this host now. Windows commits all guest memory at
-# start, so the guest takes what is available minus a reserve: about 0.5 GB that QEMU uses beyond
+# Returns the guest memory in MB that fits this host now. Windows charges a guest's whole size to
+# its commit limit at start and supplies physical memory as the guest uses it, so the guest takes
+# the smaller of available memory and available commit, minus a reserve: about 0.5 GB that QEMU uses beyond
 # the guest's memory (measured on the Legion Go) and 1 GB left to Windows.
 # Returns 0 when less than $minimumMb would be left for the guest.
 function Get-GamerGuestMemoryMb([int]$maximumMb = 6144, [int]$minimumMb = 3072, [int]$reserveMb = 1536) {
   $availableMb = [int](Get-Counter '\Memory\Available MBytes').CounterSamples[0].CookedValue
+  $availableMb = [Math]::Min($availableMb, [int]((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1024))
   $guestMb = [Math]::Min($maximumMb, [Math]::Floor(($availableMb - $reserveMb) / 512) * 512)
   if ($guestMb -lt $minimumMb) { return 0 }
   [int]$guestMb

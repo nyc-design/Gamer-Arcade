@@ -27,6 +27,7 @@ nohup "$runtime/bin/OmacVM" -name "Gamer image $tag" \
   -device virtio-gpu-gl-pci,xres=1920,yres=1080,romfile=,blob=true,venus=true,hostmem=4096M \
   -display cocoa,gl=on \
   -device virtio-keyboard-pci,romfile= -device virtio-tablet-pci,romfile= \
+  -device virtio-balloon-pci,free-page-reporting=on \
   -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:2224-:22,hostfwd=udp:127.0.0.1:9777-:9777" -device virtio-net-pci,netdev=net0,romfile= \
   -serial "file:$image_dir/serial-$tag.log" -monitor none \
   > "$image_dir/qemu-$tag.log" 2>&1 &

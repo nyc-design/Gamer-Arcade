@@ -44,6 +44,7 @@ $qemuArgs = @('-machine','q35,accel=whpx','-cpu','host','-m',$Memory,'-smp',"$Cp
   '-append',('"root=/dev/vda rw net.ifnames=0 console=tty0 console=ttyS0 loglevel=6 systemd.set_credential_binary=ssh.authorized_keys.root:' + $key + '"'),
   '-drive',"file=$ImageDir\overlay.qcow2,format=qcow2,if=virtio",
   '-device','virtio-vga-gl,blob=on,hostmem=4G,venus=on','-display','sdl,gl=on',
+  '-device','virtio-balloon-pci,free-page-reporting=on',
   '-usb','-device','usb-tablet','-device','virtio-net-pci,netdev=net0',
   '-netdev',"user,id=net0,hostfwd=tcp:127.0.0.1:2224-:22,hostfwd=udp:${BindIp}:9777-:9777",'-no-reboot',
   '-serial',"file:$root\serial-$Tag.log",'-D',"$root\qemu-$Tag.log")

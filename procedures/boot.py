@@ -67,28 +67,39 @@ def powershell(command: str) -> str:
 
 
 def host_facts() -> dict:
-    """Returns what the launcher derives from this machine: {"problems": [...], "memory_mb": available for the guest, "cpus": physical cores}."""
+    """Returns what the launcher derives from this machine: {"problems": [...], "memory_mb": the largest guest that fits now, "cpus": physical cores}.
+
+    "memory_mb" is measured now and not reserved, so a second environment gets what the first one is not using.
+    """
     problems = []
     if host_os == "Windows":
         facts = json.loads(powershell(
             "$s = Get-CimInstance Win32_ComputerSystem; @{hypervisor = [bool]$s.HypervisorPresent; "
             "cores = [int](Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum; "
             "available = [int](Get-Counter '\\Memory\\Available MBytes').CounterSamples[0].CookedValue; "
+            "commit = [int]((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1024); "
             "session = (Get-Process -Id $PID).SessionId} | ConvertTo-Json"
         ))
         if not facts["hypervisor"]:
             problems.append('The Windows hypervisor is not running. Enable the Windows feature "Windows Hypervisor Platform" and CPU virtualization (AMD SVM or Intel VT-x) in the BIOS, then restart.')
         if facts["session"] == 0:
             problems.append("The agent is not running in a signed-in desktop session, so the virtual machine cannot reach the GPU.")
-        # Windows commits all guest memory at start. About 0.5 GB goes to QEMU beyond the guest's
-        # memory and 1 GB is left to Windows (measured on a 16 GB handheld).
-        return {"problems": problems, "memory_mb": facts["available"] - 1536, "cpus": facts["cores"]}
+        # Windows charges a guest's whole size to its commit limit at start, and supplies physical
+        # memory as the guest uses it, so both must fit. About 0.5 GB goes to QEMU beyond the
+        # guest's memory and 1 GB is left to Windows (measured on a 16 GB handheld).
+        return {"problems": problems, "memory_mb": min(facts["available"], facts["commit"]) - RESERVE_MB, "cpus": facts["cores"]}
     total_mb = int(run("sysctl", "-n", "hw.memsize").stdout) // 2**20
     performance_cores = run("sysctl", "-n", "hw.perflevel0.physicalcpu", check=False).stdout.strip() or run("sysctl", "-n", "hw.physicalcpu").stdout.strip()
     if platform.machine() != "arm64":
         problems.append("Only Apple silicon Macs can run the Gamer environment.")
-    # macOS gives guest memory on demand, so the guest may take up to half of the machine.
-    return {"problems": problems, "memory_mb": total_mb // 2, "cpus": int(performance_cores)}
+    # macOS gives guest memory on demand, so the guest may take up to half of the machine, but no
+    # more than is available now. kern.memorystatus_level is the percentage that macOS's own
+    # memory_pressure tool reports as free.
+    available_mb = total_mb * int(run("sysctl", "-n", "kern.memorystatus_level").stdout) // 100
+    return {"problems": problems, "memory_mb": min(total_mb // 2, available_mb - RESERVE_MB), "cpus": int(performance_cores)}
+
+
+RESERVE_MB = 1536  # left to the host and to QEMU's own use when a guest is sized
 
 
 def stream_address() -> str | None:
@@ -230,7 +241,7 @@ if facts["problems"]:
     fail(" ".join(facts["problems"]))
 memory_mb = min(values.get("maximum_memory_mb", 6144), facts["memory_mb"] // 512 * 512)
 if memory_mb < 3072:
-    fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. Close other programs.")
+    fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. Close other programs, or end another session on this arcade.")
 cpus = min(8, facts["cpus"])  # the guest gains nothing beyond 8 today
 address = stream_address()
 if address is None:
@@ -273,6 +284,9 @@ common = [
     "-drive", f"if=none,id=data,file={data_disk},format=raw", "-device", "virtio-blk-pci,drive=data,serial=gamer-data",
     "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22,hostfwd=udp:{address}:9777-:9777",
     "-no-reboot", "-monitor", "none", "-serial", f"file:{vm / 'serial.log'}",
+    # The guest hands memory back to the host when a program frees it, so the memory size above is
+    # a ceiling and what one session does not use is free for another environment.
+    "-device", "virtio-balloon-pci,free-page-reporting=on",
 ]
 environment = dict(os.environ)
 if host_os == "Darwin":
