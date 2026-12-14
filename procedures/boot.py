@@ -188,7 +188,7 @@ common = [
     "-kernel", image / "vmlinuz", "-initrd", image / "initramfs.img",
     # snapshot=on discards changes to the system disk at shutdown, so every boot is the published image.
     "-drive", f"if=virtio,file={image / 'rootfs.qcow2'},format=qcow2,snapshot=on",
-    "-drive", f"if=virtio,file={data_disk},format=raw,serial=gamer-data",
+    "-drive", f"if=none,id=data,file={data_disk},format=raw", "-device", "virtio-blk-pci,drive=data,serial=gamer-data",
     "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22,hostfwd=udp:{address}:9777-:9777",
     "-no-reboot", "-monitor", "none", "-serial", f"file:{vm / 'serial.log'}",
 ]

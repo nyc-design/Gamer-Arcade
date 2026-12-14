@@ -77,7 +77,8 @@ def result_of(record: dict) -> dict:
 def finished_as(name: str, command_id: str, status: str, timeout: float = 120) -> dict:
     record = wait_for(command_id, timeout)
     detail = json.dumps(result_of(record)) if record["status"] == status else json.dumps({"status": record["status"], "finished": record["finished"], "result": result_of(record)})[:900]
-    step(name, record["status"] == status and record["finished_reports"] == 1, detail)
+    if not step(name, record["status"] == status and record["finished_reports"] == 1, detail):
+        raise SystemExit(1)  # the later steps depend on this one
     return record
 
 
