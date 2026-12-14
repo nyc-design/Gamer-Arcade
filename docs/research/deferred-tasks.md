@@ -133,6 +133,8 @@ These are in the design and not built. Each needs a short design note agreed wit
 4. Run `stop` on an emulator that shows a "really quit?" dialog. The result should be `running`, and the backend then cancels `launch`.
 5. Run `action` and `stop` through the agent rather than by hand.
 
+Steps 1 to 5 ran on the Mac on 2026-12-14 with `gamer-image-8`; results and findings are in [test-results-2026-12-14.md](test-results-2026-12-14.md). Still open: a pad hotkey pressed on a real device's pad, Azahar (x86-64 only), listening to the sound, and the whole task on the Windows PC.
+
 ### A17. Shaders on OpenGL emulators (added 2026-12-14)
 
 `launch` with `appearance.opengl: true` runs the emulator's OpenGL on Zink so that vkSlang can see it. Only `eglinfo` has been run this way, in the Mac guest. `docs/session-tooling.md` describes the route.
