@@ -131,6 +131,7 @@ RUN pacman -Syu --noconfirm --needed \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
       rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
+      inputplumber grim wf-recorder \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 

@@ -14,6 +14,7 @@ This folder defines the one Linux userspace that every Gamer runtime machine run
 | vkSlang | `github.com/Ataraxsys/vkSlang` at `061ebe2f`, installed as an implicit Vulkan layer that stays off until `ENABLE_VKSLANG=1` | Shaders. |
 | Hyprland, XWayland, PipeWire, WirePlumber | Distribution packages | The compositor Punktfunk adds its outputs to, and audio. |
 | rclone, FUSE, uv, libfaketime | Distribution packages | The session WebDAV mount, the script runner, and in-game clocks. |
+| InputPlumber, grim, wf-recorder | Distribution packages, on both architectures | Controller mapping and hotkeys, screenshots, and video clips. See [docs/session-tooling.md](../docs/session-tooling.md). InputPlumber's service is installed but not enabled, because it has not been tested with Punktfunk's virtual pad. |
 | OpenSSH server, QEMU guest agent | Distribution packages | How a VM host reaches into the guest. No key is baked in (see "Booting as a VM"). |
 | A kernel and an initramfs | Distribution kernel; `/boot/initramfs-gamer.img` built with the virtio disk modules | Used only when the image boots as a VM. |
 
