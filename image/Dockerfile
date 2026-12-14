@@ -130,7 +130,7 @@ RUN pacman -Syu --noconfirm --needed \
       hyprland xdg-desktop-portal-hyprland xorg-xwayland \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
-      rclone fuse3 uv openssh qemu-guest-agent sudo libfaketime \
+      rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 
@@ -165,11 +165,14 @@ RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \
  && echo 'gamer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/gamer && chmod 440 /etc/sudoers.d/gamer \
  && mkdir -p /var/lib/systemd/linger && touch /var/lib/systemd/linger/gamer
 COPY image/rootfs/ /
+# CI passes the release name; a local build is "dev".
+ARG GAMER_IMAGE_VERSION=dev
 RUN chown -R gamer:gamer /home/gamer \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
- && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent \
+ && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state \
+ && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
  && systemctl --global enable punktfunk-host.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \
  && mkinitcpio -k "$kernel" -g /boot/initramfs-gamer.img \

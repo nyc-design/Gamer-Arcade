@@ -1,0 +1,11 @@
+[Unit]
+Description=Give the gamer user its state folder, after the data disk is mounted
+After=var-lib-gamer.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/chown gamer:gamer /var/lib/gamer
+
+[Install]
+WantedBy=multi-user.target
