@@ -55,7 +55,30 @@ The same check on the Windows PC (Ryzen 5800H, 13.2 GB visible, WHPX, runtime r3
 
 So the memory comes back on Windows as well. One difference: QEMU's private bytes stayed at about 6800 MB throughout. Windows counts a guest's whole size against its commit limit (physical memory plus the page file) from the start, so a second environment also needs that much commit to be available, even though it needs little physical memory. The launcher's check on Windows must look at both.
 
-No run without the balloon device was made on either host, so the return of memory is attributed to it by reasoning, not by a control. The launchers do not add the device yet, and its effect on stream latency has not been measured. The user agreed on 2026-12-14 that a second session is refused when the first is using the memory. Not checked: memory the guest uses as file cache, which is not free and so is not handed back; and what happens when two environments together grow past the host's memory after both have started.
+## What the launcher does now (2026-12-14)
+
+`procedures/boot.py` starts every environment with the balloon device, and sizes a guest from what the host has free at that moment:
+
+- **Mac:** the smaller of half the machine and the available memory minus 1536 MB. Available memory is the machine's size times `kern.memorystatus_level`, the percentage that macOS's `memory_pressure` tool reports as free. Before this change the Mac launcher did not look at free memory at all.
+- **Windows:** the smaller of available physical memory and available commit, minus 1536 MB.
+- On both, `maximum_memory_mb` (default 6144) caps the size, and below 3072 MB boot refuses with a message that names closing programs or ending another session.
+
+Nothing is reserved for a second environment, and a running environment is never shrunk. The research boot scripts have the device too.
+
+Stream latency on the Mac with and without the device, vkcube at 2400x1504 for 30 seconds, runs alternated:
+
+| Run | Frames | Median | 95th percentile | 99th percentile |
+|---|---|---|---|---|
+| Without, first | 3696 | 18.6 ms | 33.4 ms | 38.6 ms |
+| With, first | 3676 | 18.5 ms | 35.1 ms | 40.0 ms |
+| Without, second | 3744 | 18.5 ms | 33.0 ms | 38.1 ms |
+| With, second | 3747 | 18.6 ms | 33.1 ms | 39.2 ms |
+
+The median and frame count do not move. The 99th percentile was about 1 ms higher with the device in both pairs, which two short pairs cannot separate from run-to-run variation. `boot.py` itself was run on the Mac: it started a 6144 MB guest at 73% free memory, the guest loaded the balloon driver, and `shutdown.py` stopped it.
+
+Not tested: `boot.py` on Windows after this change (only its memory query was run there, and returned 7241 MB available and 7269 MB of commit); stream latency with the device on Windows; a refusal caused by a real first session; memory the guest uses as file cache, which is not handed back; two environments that both grow after they have started.
+
+**`boot.py` still starts only one environment.** It has one `environment.json`, one data disk and UDP port 9777. A second environment needs a name for each of these and a way for the agent to address it, which is item 3 below.
 
 ## Still to check before building
 

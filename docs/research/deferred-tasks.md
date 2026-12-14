@@ -146,4 +146,9 @@ These are in the design and not built. Each needs a short design note agreed wit
 
 ### A18. Memory for a second environment (added 2026-12-14)
 
-`docs/research/separate-sessions.md` holds the measurements. To do: add `virtio-balloon-pci,free-page-reporting=on` to the Mac and Windows launchers; measure stream latency with and without it; boot once without it as a control; write the launcher's check for a second environment (free physical memory on both hosts, and available commit on Windows), which refuses with a reason.
+`procedures/boot.py` has the balloon device and sizes a guest from the memory that is free at that moment; `docs/research/separate-sessions.md` holds the measurements. Left to do:
+
+1. Run `boot` and `shutdown` on the Windows PC through `testing/session/run.py`, and measure stream latency there with and without the balloon device (alternate the runs, at least three pairs).
+2. Three more pairs on the Mac of 60 seconds each, to settle whether the device costs about 1 ms at the 99th percentile.
+3. Fill the host's memory with another program and check that `boot` refuses with its message, on both hosts.
+4. Run a guest for 30 minutes with an emulator and record how much of its memory is file cache. If that is large, report it; do not add a cache-dropping step without asking.
