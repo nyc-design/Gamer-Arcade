@@ -26,7 +26,9 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
     env:
-      IMAGE: ghcr.io/nyc-design/gamer-image:draft-${{ github.run_number }}-${{ matrix.arch }}
+      IMAGE: ghcr.io/nyc-design/gamer-arcade-image:${{ github.run_number }}-${{ matrix.arch }}
+      # Releases gamer-image-draft-1 to 16 were built in nyc-design/Gamer, so numbers here start above them.
+      RELEASE: gamer-image-${{ github.run_number }}
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v3
@@ -41,6 +43,7 @@ jobs:
           context: .
           file: image/Dockerfile
           platforms: linux/${{ matrix.arch }}
+          build-args: GAMER_IMAGE_VERSION=${{ env.RELEASE }}
           tags: ${{ env.IMAGE }}
           push: true
           cache-from: type=gha,scope=gamer-image-${{ matrix.arch }}
@@ -59,6 +62,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="gamer-image-draft-${{ github.run_number }}"
+          tag="$RELEASE"
           gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --prerelease --target "${{ github.sha }}" --title "$tag" --notes "Gamer guest image draft build (image)" || true
           gh release upload "$tag" vm-${{ matrix.arch }}/* --clobber
