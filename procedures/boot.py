@@ -7,13 +7,18 @@ environment.json, which tells the Arcade Agent how to reach it.
 On a Mac or a Windows PC the environment is a virtual machine that runs the Gamer image. On a
 Linux machine that runs the image itself, boot only checks that the environment is ready.
 
-Parameters: `runtime_dir` (the VM runtime; its `bin` holds QEMU) and `image_dir` (vmlinuz,
-initramfs.img, rootfs.qcow2). Optional: `maximum_memory_mb` (default 6144), `data_disk_gb`
+Parameters: `manifest_url` and `manifest_sha256` name a release manifest (see
+docs/release-manifest.md); boot downloads the image and the VM runtime it lists for this machine,
+checks every SHA-256, and keeps them in the agent's state folder. `runtime_dir` (the VM runtime;
+its `bin` holds QEMU) and `image_dir` (vmlinuz, initramfs.img, rootfs.qcow2) name folders that are
+already on the machine and take the place of the manifest's entry. Optional: `maximum_memory_mb` (default 6144), `data_disk_gb`
 (default 64), `show_window`.
 """
 
 import base64
+import hashlib
 import platform
+import urllib.request
 import shutil
 import socket
 
@@ -145,9 +150,78 @@ if descriptor_file.exists():
         fail("the virtual machine runs but does not answer; run the shutdown procedure first")
     descriptor_file.unlink()
 
+def download(url: str, target: Path, sha256: str) -> None:
+    """Downloads `url` to `target` and fails the command unless the bytes hash to `sha256`."""
+    digest = hashlib.sha256()
+    partial = target.with_name(target.name + ".partial")
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "gamer-arcade"}), timeout=60) as response, partial.open("wb") as file:
+        while chunk := response.read(4 * 2**20):
+            digest.update(chunk)
+            file.write(chunk)
+    if digest.hexdigest() != sha256:
+        partial.unlink()
+        fail(f"{url} does not match its SHA-256", expected=sha256, got=digest.hexdigest())
+    partial.replace(target)
+
+
+def fetch_artifact(kind: str, entry: dict) -> Path:
+    """Returns the folder that holds version `entry["version"]` of `kind` ("image" or "runtime"), downloading it first when it is missing."""
+    folder = state / "artifacts" / kind / entry["version"]
+    if (folder / ".complete").exists():
+        return folder
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for number, file in enumerate(entry["files"], start=1):
+        mark("progress", stage="downloading", artifact=kind, version=entry["version"], file=file["name"], number=number, of=len(entry["files"]))
+        target = folder / file["name"]
+        # A file over GitHub's 2 GiB asset limit is published in parts, each with its own hash.
+        parts = file.get("parts") or [file]
+        for index, part in enumerate(parts):
+            download(part["url"], target.with_name(f"{target.name}.{index}"), part["sha256"])
+        with target.open("wb") as joined:
+            for index in range(len(parts)):
+                piece = target.with_name(f"{target.name}.{index}")
+                with piece.open("rb") as source:
+                    shutil.copyfileobj(source, joined, 4 * 2**20)
+                piece.unlink()
+        if file.get("extract"):
+            # tar is bsdtar on macOS and on Windows, and reads zip, 7z and tar archives.
+            run("tar", "-xf", target, "-C", folder)
+            target.unlink()
+    (folder / ".complete").touch()
+    return folder
+
+
+def prune_artifacts(kind: str, booted: str) -> None:
+    """Keeps the version that just booted and the one that booted before it, so a bad update can be undone, and removes the rest."""
+    record = state / "artifacts" / kind / "booted.json"
+    if not record.parent.exists():
+        return
+    history = json.loads(record.read_text()) if record.exists() else []
+    history = ([booted] + [version for version in history if version != booted])[:2]
+    record.write_text(json.dumps(history))
+    for folder in record.parent.iterdir():
+        if folder.is_dir() and folder.name not in history:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 # --- check the host and derive the guest's size from it ---
 mark("progress", stage="checking")
-runtime, image = Path(values["runtime_dir"]), Path(values["image_dir"])
+target = {}
+if values.get("manifest_url"):
+    with urllib.request.urlopen(urllib.request.Request(values["manifest_url"], headers={"User-Agent": "gamer-arcade"}), timeout=60) as response:
+        manifest_bytes = response.read()
+    if hashlib.sha256(manifest_bytes).hexdigest() != values["manifest_sha256"]:
+        fail("the release manifest does not match the SHA-256 the backend signed")
+    machine = {"AMD64": "x86_64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+    target = json.loads(manifest_bytes)["targets"].get(f"{host_os.lower()}-{machine}", {})
+for kind in ("runtime", "image"):
+    if f"{kind}_dir" not in values and kind not in target:
+        fail(f"the boot command names no {kind} for this machine ({host_os} {platform.machine()})")
+runtime = Path(values["runtime_dir"]) if "runtime_dir" in values else fetch_artifact("runtime", target["runtime"])
+image = Path(values["image_dir"]) if "image_dir" in values else fetch_artifact("image", target["image"])
+if "runtime_dir" not in values and target["runtime"].get("folder"):
+    runtime = runtime / target["runtime"]["folder"]
 for needed in (image / "vmlinuz", image / "initramfs.img", image / "rootfs.qcow2", runtime / "bin"):
     if not needed.exists():
         fail(f"{needed} is missing")
@@ -257,4 +331,7 @@ if boot_id is None:
 (vm / "known_hosts").write_text(f"[127.0.0.1]:{ssh_port} {key_type} {key_data}\n")
 descriptor.update(boot_id=boot_id, host_key=f"{key_type} {key_data}", image_version=guest(descriptor, "cat /etc/gamer-image-version").stdout.strip())
 write_descriptor(descriptor)
+for kind in ("runtime", "image"):
+    if f"{kind}_dir" not in values:
+        prune_artifacts(kind, target[kind]["version"])
 mark("result", status="ready", memory_mb=memory_mb, cpus=cpus, stream_address=address)

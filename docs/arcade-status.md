@@ -21,7 +21,8 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 | Whole session through the mock backend, 26 steps | Passed 2026-12-14 | Passed 2026-12-14 | Not run |
 | A program launched by the agent, streamed to a Punktfunk client at 2400x1504 and 165 Hz | 4,038 frames in 30 s, none mismatched, latency 18.5 ms median | 3,324 frames in 30 s, none mismatched, latency 28.2 ms median | Not run |
 | The agent's connections into the guest cut during play; the program keeps running and is still cancelled afterwards | Passed 2026-12-14 | Not run (added after the Windows run) | Not run |
-| Real emulator through the agent | Not run | Not run | Not run |
+| Dolphin's own arm64 AppImage (development build 2609-380), served from the WebDAV, cached by SHA-256, launched by the agent with its user folder on the session's mount, streamed | Ran for the whole 30 s stream, 1,279 frames, none mismatched | Not run | Not run |
+| Boot downloads the image through a release manifest (`gamer-image-2`, arm64, two parts) and the whole session then passes | Passed 2026-12-14 | Not run | Not run |
 | Agent as a service, install on a clean machine | Not done | Not done | Not done |
 
 The streamed program is `vkcube`, which starts about 6 seconds into each 30-second run, so the frame counts include 6 seconds of a still screen. The Mac used an image built on the Mac from this branch. The Windows PC used the CI build `gamer-image-2` and the agent binary from the CI release `agent-v0.1.0-rc1`.
@@ -55,9 +56,9 @@ On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from
 
 ## Known gaps
 
-- **Packages for real emulators.** The cache procedure stores any archive by its SHA-256, and the test uses a shell script as the emulator. Nobody has built a portable Dolphin package yet.
+- **A real game and its save.** Dolphin ran the homebrew program Swiss, which writes no save, so no Dolphin save has gone through the mount to the server yet. Dolphin was started with `--user {mount}/users/dolphin` and `APPIMAGE_EXTRACT_AND_RUN=1`; whether the folders it created there stayed local was not checked. The shader layer was not turned on in this run.
 - **The session's display.** `stream` arms Punktfunk pairing and returns the PIN. Placing an emulator's window on a session's own Punktfunk output, and two sessions at once, are not done.
-- **Where the runtime and the image come from.** `boot` takes `runtime_dir` and `image_dir` as given. Downloading them from a release with a checked manifest is not written.
+- **Runtime in the manifest.** The manifest download is tested for the image only. No runtime is published in a manifest yet: the Windows runtime is a release on the fork, and the Mac runtime is a hand-built folder. See [release-manifest.md](release-manifest.md).
 - **Service and installer.** The agent runs from a terminal. On Mac and Windows it must run in the signed-in desktop session, because the virtual machine needs the GPU.
 - **Fault cases not yet tested:** the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
 
