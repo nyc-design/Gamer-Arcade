@@ -91,7 +91,9 @@ def place(window: dict, screen: dict, layout: str) -> None:
     width, height = round(screen["width"] / screen["scale"]), round(screen["height"] / screen["scale"])
     half = width // 2
     dispatch(f"window.fullscreen({{mode='fullscreen', action='unset', {target}}})")
-    dispatch(f"window.float({{action='set', {target}}})")
+    # The float dispatcher toggled a window that was already floating in a test, so it is called only when needed.
+    if not window["floating"]:
+        dispatch(f"window.float({{action='set', {target}}})")
     dispatch(f"window.resize({{x={half}, y={height}, {target}}})")
     dispatch(f"window.move({{x={screen['x'] + (half if layout == 'right' else 0)}, y={screen['y']}, {target}}})")
 
