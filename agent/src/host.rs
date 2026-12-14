@@ -148,6 +148,29 @@ fn kill_tree(command_id: &str, _handle: &HostHandle) {
     job::terminate(&job_name(command_id));
 }
 
+/// Windows process creation flag: the child gets no console window. The tray build has no
+/// console of its own, so without the flag every console program it starts would open one.
+#[cfg(windows)]
+pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// Returns the `uv` program for host commands. That is the `uv` beside the agent's own
+/// executable when a package put one there, otherwise `uv` from `PATH`.
+pub fn default_uv() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|executable| bundled_uv(executable.parent()?))
+        .map_or_else(
+            || "uv".to_string(),
+            |path| path.to_string_lossy().into_owned(),
+        )
+}
+
+/// Returns the path of the `uv` program in `folder`, or `None` when `folder` has none.
+fn bundled_uv(folder: &Path) -> Option<PathBuf> {
+    let path = folder.join(if cfg!(windows) { "uv.exe" } else { "uv" });
+    path.is_file().then_some(path)
+}
+
 /// Body of the hidden `supervise` subcommand. Runs `command`, waits for it, and writes its exit
 /// code to `exit_file`. `job` names the Windows job object to join; it is unused on Unix.
 /// Returns the exit code, which is 127 when `command` cannot be started.
@@ -159,7 +182,11 @@ pub fn supervise(exit_file: &Path, job: &str, command: &[OsString]) -> i32 {
     let Some((program, arguments)) = command.split_first() else {
         return 2;
     };
-    let code = match std::process::Command::new(program).args(arguments).status() {
+    let mut script = std::process::Command::new(program);
+    script.args(arguments);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut script, CREATE_NO_WINDOW);
+    let code = match script.status() {
         Ok(status) => exit_code_of(status),
         Err(error) => {
             eprintln!("cannot run {}: {error}", program.to_string_lossy());
@@ -329,5 +356,21 @@ pub async fn run_host(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_uv_is_found_only_beside_the_executable() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(bundled_uv(folder.path()), None);
+        let uv = folder
+            .path()
+            .join(if cfg!(windows) { "uv.exe" } else { "uv" });
+        fs::write(&uv, b"").unwrap();
+        assert_eq!(bundled_uv(folder.path()), Some(uv));
     }
 }

@@ -1,7 +1,8 @@
 //! The agent's loop: subscribe for nudges, claim commands, start runners, send stored reports.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::Context as _;
@@ -28,7 +29,41 @@ enum Event {
     RunnerDone { command_id: String, reported: bool },
 }
 
+/// What the loop is doing right now. The loop writes it and the tray shows it as one line.
+#[derive(Default)]
+pub struct Status {
+    /// True while the Redis subscription is established.
+    subscribed: AtomicBool,
+    /// Number of commands that a runner follows.
+    running_commands: AtomicUsize,
+    error: Mutex<Option<String>>,
+}
+
+impl Status {
+    /// Sets the error that the status line shows. `None` removes the error.
+    pub fn set_error(&self, error: Option<String>) {
+        *self.error.lock().unwrap_or_else(PoisonError::into_inner) = error;
+    }
+
+    /// Returns the status line. `enrolled` says whether the enrolment file exists.
+    pub fn line(&self, enrolled: bool) -> String {
+        let error = self.error.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(error) = &*error {
+            format!("Error: {error}")
+        } else if !enrolled {
+            "Not enrolled".to_string()
+        } else if self.running_commands.load(Ordering::Relaxed) > 0 {
+            "Running a session".to_string()
+        } else if self.subscribed.load(Ordering::Relaxed) {
+            "Online".to_string()
+        } else {
+            "Offline".to_string()
+        }
+    }
+}
+
 struct Agent {
+    status: Arc<Status>,
     state_dir: StateDir,
     arcade_id: String,
     journal: Journal,
@@ -45,6 +80,11 @@ struct Agent {
 
 /// Runs the agent until Ctrl-C or SIGTERM. Scripts that still run are left running.
 pub async fn run(state_dir: StateDir) -> anyhow::Result<()> {
+    run_with_status(state_dir, Arc::default()).await
+}
+
+/// Does what `run` does and keeps `status` up to date while it runs.
+pub async fn run_with_status(state_dir: StateDir, status: Arc<Status>) -> anyhow::Result<()> {
     let enrolment: Enrolment = read_json(&state_dir.enrolment_file())?
         .context("this arcade is not enrolled: run the `enrol` subcommand first")?;
     let config = state_dir
@@ -68,7 +108,7 @@ pub async fn run(state_dir: StateDir) -> anyhow::Result<()> {
         context: Arc::new(RunContext {
             state_dir: state_dir.clone(),
             arcade_id: enrolment.arcade_id.clone(),
-            uv: config.uv.unwrap_or_else(|| "uv".to_string()),
+            uv: config.uv.unwrap_or_else(host::default_uv),
         }),
         keys,
         make_exec: Arc::new(environment::real_exec),
@@ -76,12 +116,16 @@ pub async fn run(state_dir: StateDir) -> anyhow::Result<()> {
         events: events.clone(),
         revoked: false,
         state_dir,
+        status: status.clone(),
     };
+    status.set_error(None);
     agent.recover().await;
+    agent.publish_running();
     tokio::spawn(subscribe_forever(
         enrolment.redis_url.clone(),
         enrolment.redis_channel.clone(),
         events,
+        status,
     ));
 
     let shutdown = shutdown_signal();
@@ -96,6 +140,7 @@ pub async fn run(state_dir: StateDir) -> anyhow::Result<()> {
                 _ = &mut shutdown => break,
                 _ = agent.claim() => {}
             }
+            agent.publish_running();
         }
         tokio::select! {
             _ = &mut shutdown => break,
@@ -104,6 +149,7 @@ pub async fn run(state_dir: StateDir) -> anyhow::Result<()> {
         while let Ok(event) = events_receiver.try_recv() {
             claim_due |= agent.handle(event);
         }
+        agent.publish_running();
     }
     tracing::info!("stopping; scripts that still run are followed again at the next start");
     Ok(())
@@ -127,10 +173,17 @@ async fn shutdown_signal() {
 
 /// Keeps a subscription to `channel` and sends `ClaimDue` each time the subscription is
 /// established and each time a message arrives. Reconnects with a growing pause.
-async fn subscribe_forever(url: String, channel: String, events: mpsc::UnboundedSender<Event>) {
+async fn subscribe_forever(
+    url: String,
+    channel: String,
+    events: mpsc::UnboundedSender<Event>,
+    status: Arc<Status>,
+) {
     let mut pause = RECONNECT_START;
     loop {
-        match subscribe_once(&url, &channel, &events, &mut pause).await {
+        let result = subscribe_once(&url, &channel, &events, &mut pause, &status).await;
+        status.subscribed.store(false, Ordering::Relaxed);
+        match result {
             Ok(()) => tracing::warn!("the Redis subscription ended, connecting again"),
             Err(error) => tracing::warn!(%error, "the Redis subscription failed, connecting again"),
         }
@@ -144,6 +197,7 @@ async fn subscribe_once(
     channel: &str,
     events: &mpsc::UnboundedSender<Event>,
     pause: &mut Duration,
+    status: &Status,
 ) -> anyhow::Result<()> {
     let client = redis::Client::open(url)?;
     let connection = tokio::time::timeout(REDIS_CONNECT_TIMEOUT, client.get_async_pubsub())
@@ -152,6 +206,7 @@ async fn subscribe_once(
     let (mut sink, mut messages) = connection.split();
     sink.subscribe(channel).await?;
     tracing::info!(channel, "subscribed");
+    status.subscribed.store(true, Ordering::Relaxed);
     *pause = RECONNECT_START;
     let _ = events.send(Event::ClaimDue);
     // The ping only finds a connection that died without a word. It never causes a claim.
@@ -188,6 +243,13 @@ fn unverified_command_id(command: &Command) -> Option<String> {
 }
 
 impl Agent {
+    /// Copies the number of followed commands into the status.
+    fn publish_running(&self) {
+        self.status
+            .running_commands
+            .store(self.active.len(), Ordering::Relaxed);
+    }
+
     /// Returns true when the event is one of the contract's moments to claim.
     fn handle(&mut self, event: Event) -> bool {
         match event {
@@ -305,6 +367,8 @@ impl Agent {
                     "the backend answered 401: this arcade was revoked and must be enrolled again"
                 );
                 self.revoked = true;
+                self.status
+                    .set_error(Some("this arcade was revoked, enrol it again".to_string()));
                 return;
             }
             Err(ClaimError::Other(error)) => {
@@ -404,5 +468,25 @@ impl Agent {
                 self.journal.forget(command_id);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_line_names_the_most_specific_state() {
+        let status = Status::default();
+        assert_eq!(status.line(false), "Not enrolled");
+        assert_eq!(status.line(true), "Offline");
+        status.subscribed.store(true, Ordering::Relaxed);
+        assert_eq!(status.line(true), "Online");
+        status.running_commands.store(1, Ordering::Relaxed);
+        assert_eq!(status.line(true), "Running a session");
+        status.set_error(Some("no disk".to_string()));
+        assert_eq!(status.line(true), "Error: no disk");
+        status.set_error(None);
+        assert_eq!(status.line(true), "Running a session");
     }
 }

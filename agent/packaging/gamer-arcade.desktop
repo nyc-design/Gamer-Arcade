@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Gamer Arcade
+Comment=Runs Gamer sessions on this computer
+Exec=gamer-arcade-agent tray
+Icon=gamer-arcade
+Terminal=false
+Categories=Game;

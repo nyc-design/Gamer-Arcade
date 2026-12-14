@@ -1,7 +1,8 @@
 name: Arcade Agent
 
 # Builds the Arcade Agent for every arcade OS. The full tests run on Linux, where Docker provides
-# Redis; the other systems run the unit tests. A tag agent-v<version> publishes the binaries.
+# Redis; the other systems run the unit tests. A tag agent-v<version> publishes the plain binaries
+# and the installers. A manual run builds the installers too and keeps them as artifacts.
 
 on:
   workflow_dispatch:
@@ -21,10 +22,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: linux-x86_64, runner: ubuntu-24.04, binary: gamer-arcade-agent}
-          - {name: linux-arm64, runner: ubuntu-24.04-arm, binary: gamer-arcade-agent}
-          - {name: macos-arm64, runner: macos-15, binary: gamer-arcade-agent}
-          - {name: windows-x86_64, runner: windows-2025, binary: gamer-arcade-agent.exe}
+          # plain_features are the features of the plain binary. On Linux and Windows the plain
+          # binary is the headless console program; the installers always carry the tray build.
+          - {name: linux-x86_64, runner: ubuntu-24.04, binary: gamer-arcade-agent, plain_features: ''}
+          - {name: linux-arm64, runner: ubuntu-24.04-arm, binary: gamer-arcade-agent, plain_features: ''}
+          - {name: macos-arm64, runner: macos-15, binary: gamer-arcade-agent, plain_features: '--features tray'}
+          - {name: windows-x86_64, runner: windows-2025, binary: gamer-arcade-agent.exe, plain_features: ''}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -34,18 +37,48 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: agent
+      - name: Install the libraries that the tray needs on Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev
       - name: Check formatting and lints
         if: matrix.name == 'linux-x86_64'
-        run: cargo fmt --check && cargo clippy --all-targets -- -D warnings
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets --features tray -- -D warnings
       - name: Test
         shell: bash
-        run: if [ "$RUNNER_OS" = Linux ]; then cargo test; else cargo test --bins; fi
-      - name: Build
-        run: cargo build --release
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo test && cargo test --features tray --lib
+          else
+            cargo test --bins --features tray
+          fi
+      - name: Build the plain binary
+        shell: bash
+        run: |
+          cargo build --release ${{ matrix.plain_features }}
+          mkdir -p plain
+          cp "target/release/${{ matrix.binary }}" "plain/gamer-arcade-agent-${{ matrix.name }}${{ runner.os == 'Windows' && '.exe' || '' }}"
       - uses: actions/upload-artifact@v4
         with:
           name: gamer-arcade-agent-${{ matrix.name }}
-          path: agent/target/release/${{ matrix.binary }}
+          path: agent/plain/*
+      - name: Build the tray binary
+        env:
+          # The backend address that the enrol dialog starts with. Empty when the variable is not set.
+          GAMER_BACKEND_URL: ${{ vars.GAMER_BACKEND_URL }}
+        run: cargo build --release --features tray
+      - name: Package
+        if: startsWith(github.ref, 'refs/tags/agent-v') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: bash packaging/package.sh ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/agent-v') || github.event_name == 'workflow_dispatch'
+        with:
+          name: gamer-arcade-packages-${{ matrix.name }}
+          path: agent/dist/*
+          if-no-files-found: error
       - name: Publish
         if: startsWith(github.ref, 'refs/tags/agent-v')
         shell: bash
@@ -53,7 +86,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${GITHUB_REF_NAME}"
-          asset="gamer-arcade-agent-${{ matrix.name }}${{ runner.os == 'Windows' && '.exe' || '' }}"
-          cp "target/release/${{ matrix.binary }}" "$asset"
           gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --prerelease --title "$tag" --notes "Arcade Agent $tag" || true
-          gh release upload "$tag" "$asset" --clobber
+          gh release upload "$tag" plain/* dist/* --clobber
