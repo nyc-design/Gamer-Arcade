@@ -102,8 +102,8 @@ Two ways of starting the program were used. In the first, `scripts/research/mac-
 | vkcube, 165 Hz, before connect | 1865 | 32.6 / 38.9 / 40.5 ms | 0 / 30.5 / 0.13 / 0.90 ms |
 | vkcube, 120 Hz, before connect | 1434 | 44.2 / 50.2 / 51.9 ms | 0 / 40.0 / 0.14 / 1.23 ms |
 | vkcube, 60 Hz, before connect | 777 | 75.5 / 81.1 / 82.2 ms | 0 / 72.9 / 0.14 / 1.01 ms |
-| Dolphin 240p Test Suite, 165 Hz, before connect, three runs | 1372 to 1406 | 35.3 to 36.9 / 38.5 to 41.0 / 40.3 to 41.5 ms | 0 / 32.5 to 33.8 / 0.12 to 0.14 / 1.1 to 1.4 ms |
-| Dolphin 240p Test Suite, 165 Hz, after connect | 1375 | 36.1 / 40.6 / 41.6 ms | 0 / 33.3 / 0.13 / 1.20 ms |
+| (Invalid, see below) "Dolphin" 240p Test Suite, before connect, three runs | 1372 to 1406 | 35.3 to 36.9 / 38.5 to 41.0 / 40.3 to 41.5 ms | 0 / 32.5 to 33.8 / 0.12 to 0.14 / 1.1 to 1.4 ms |
+| (Invalid, see below) "Dolphin" 240p Test Suite, after connect | 1375 | 36.1 / 40.6 / 41.6 ms | 0 / 33.3 / 0.13 / 1.20 ms |
 | mGBA 240p Test Suite, 165 Hz, before connect, three runs | 1508 to 1527 | 32.8 to 33.1 / 34.0 to 35.6 / 35.3 to 36.9 ms | 0 / 30.2 to 30.4 / 0.11 / 1.1 to 1.2 ms |
 | mGBA 240p Test Suite, 165 Hz, after connect | 2230 | 16.0 / 37.0 / 42.1 ms | 2.0 / 12.0 / 0.05 / 0.05 ms |
 
@@ -112,7 +112,37 @@ What this shows:
 - **The image has not regressed.** vkcube started after the device connects gives 18.6 to 18.9 ms, the same as the earlier 18.5 ms, at about 157 frames a second once it draws.
 - **Content at 60 frames a second is not slow in itself.** mGBA started after the device connects streamed about 60 frames a second at a median of 16.0 ms. Its 95th percentile (37.0 ms) is high and was seen in one run only.
 - **A program whose window exists before the device connects streams slowly.** vkcube at 165 Hz started that way delivered about 47 frames a second at 32.6 ms, and mGBA about 38 at 33 ms. Neither fullscreen nor the probe identity causes it (rows 4 and 5). This is the normal case for a second device, and for a device that reconnects.
-- **Dolphin is slow either way**, about 35 frames a second at 35 to 37 ms, whether it starts before or after the device connects. The 33.8 ms of A16 step 5 is this.
+- **Correction: the two "Dolphin" rows are not Dolphin.** Dolphin's AppImage contains only Qt's X11 plugin, and those runs gave it `QT_QPA_PLATFORM=wayland;xcb` without `DISPLAY`, so it exited at once ("could not connect to display") and the stream carried an empty screen. An empty screen streams at about 33 to 35 frames a second with a median near 35 ms and almost no data (12 MB in 40 s). The real Dolphin figures are in the next section. The A16 step 5 run did start Dolphin (its windows were listed), but most of its 150 s stream was an empty screen too.
 - In every slow run the whole extra time is in the encode stage, and the queue stage is 0. The encode time is roughly one to one and a half intervals of the frame rate the probe received (for example 72.9 ms at about 19 frames a second). That fits an encoder that hands a frame back only when a later frame arrives, so a low delivered frame rate becomes latency. This was not checked further.
 
-Why the delivered frame rate drops for a window that was moved onto the device's screen, and why Dolphin delivers about 35 frames a second, were not investigated. The user's alternative explanation, that the encoder drops to a slower power state at light load, does not fit mGBA's 16.0 ms at 60 frames a second, but it was not tested directly. Nothing here has run on the Windows PC.
+The cause of the before-connect slowdown was found afterwards and is tested in the next section: such a window stays on a workspace that the device's screen does not show. Nothing here has run on the Windows PC.
+
+## Pull request 17 and Dolphin, measured properly (Mac)
+
+Same Mac, a fresh guest from `gamer-image-8`. Pull request 17 (branch `arcade/screens-fixes`, commit c6fe8e2) was installed by hand: its `gamer-screens` copied over `/usr/lib/gamer/gamer-screens` with the service restarted, and its procedures used in place of main's.
+
+### Pull request 17
+
+- `testing/screens/run.sh` from the pull request: 13 of 14 checks pass. The failing check is "after a device disconnects, its window is shown beside the other on screen 0": both windows are on screen 0, but the window that came back is still fullscreen, so it covers the other.
+- The before-connect case is fixed. vkcube started before the device connected, three runs of 40 s at 2400x1504 and 165 Hz: 6,232, 6,232 and 6,234 frames (about 156 a second), median 18.9 ms, 95th percentile 21.6 to 21.8 ms, 99th 22.2 to 22.4 ms, encode median 13.5 ms. Before the pull request the same case gave about 47 frames a second at 32.6 ms.
+- Two real devices with melonDS's two windows, launched without `DISPLAY` in the parameters: melonDS started, so `launch` now sets `DISPLAY` itself. With one device, both windows were tiled side by side on screen 0 and neither was fullscreen. When device 1 connected, the top-screen window `[w1]` moved to its screen, fullscreen, and `[w2]` filled screen 0 as its only tiled window. When device 1 disconnected, the service brought `[w1]` back to the workspace screen 0 shows ("which no screen showed, to screen 0"), but `[w1]` stayed fullscreen and covered `[w2]`. This is the same failure as the `run.sh` check. A screenshot of screen 0 after the disconnect was given to the user.
+
+### Dolphin four ways
+
+Every Dolphin run started after the device connected, with `--batch` so only the game's window opens (Hyprland listed exactly one Dolphin window each time), `QT_QPA_PLATFORM=xcb`, `DISPLAY=:0`, the Vulkan backend, and `LogRenderTimeToFile = True`, so Dolphin's own frame rate comes from its `render_times.txt`. Stream: 40 s at 2400x1504 and 165 Hz; Dolphin starts about 8 s in and needs a few seconds to boot, so the first part of each stream is an empty screen.
+
+| Case | Dolphin's own frame rate (last 20 s) | Frames received | p50 / p95 / p99 latency | Queue / encode p50 |
+|---|---|---|---|---|
+| 240p Test Suite, game window only, three runs | 59.8 fps, every frame 16.72 ms | 2325 to 2328 | 13.1 to 13.2 / 36.6 to 37.6 / 43.2 to 43.3 ms | 3.9 / 7.9 ms |
+| Pokémon Colosseum, emulation speed uncapped, three runs | 264 to 268 fps, median frame 3.67 ms | 5295 to 5412 | 19.0 / 22.8 to 24.7 / 40.6 to 41.3 ms | 4.2 / 13.3 ms |
+| 240p Test Suite, pad broker stopped, two runs | 59.8 fps | 2326, 2330 | 13.2 to 13.4 / 36.7 to 37.5 / 43.4 ms | 3.9 / 7.9 to 8.2 ms |
+| Pokémon Colosseum at normal speed with Dolphin's frame counter on screen, one run | 59.9 fps, p99 frame 18.2 ms | 2358 | 13.7 / 36.2 / 41.8 ms | 3.9 / 8.4 ms |
+
+What this shows:
+
+- **Dolphin renders at full speed and the stream keeps up.** At 60 frames a second the median is 13.1 to 13.7 ms; uncapped, Colosseum renders about 265 frames a second and the stream runs at its 165 Hz ceiling at 19.0 ms, the same as vkcube.
+- **The pad broker and the frame counter change nothing measurable.** The game list was not compared, because no run with it open had Dolphin started properly.
+- The 95th percentile of about 37 ms in the 60-frame runs probably comes from the empty screen streamed before Dolphin was up, which encodes slowly (see the correction above). This was not separated out.
+- A screenshot with Dolphin's frame counter was given to the user.
+
+Not tested: the game list open during a measured run (the A16 step 5 setup) with Dolphin started properly, and any of this on the Windows PC.
