@@ -1,0 +1,13 @@
+{
+  "name": "Gamer-Arcade",
+  "image": "ghcr.io/nyc-design/workspace-images/rust-dev:latest",
+  "customizations": {
+    "vscode": {
+      "settings": {
+        "workbench.colorTheme": "Solarized Moon"
+      }
+    }
+  },
+  "forwardPorts": [],
+  "postCreateCommand": ""
+}
