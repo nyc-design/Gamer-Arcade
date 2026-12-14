@@ -63,6 +63,6 @@ On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from
 - **Service and installer.** The agent runs from a terminal. On Mac and Windows it must run in the signed-in desktop session, because the virtual machine needs the GPU.
 - **Fault cases not yet tested:** the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
 
-The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A11.
+The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A12.
 
 - **Image with the session tooling.** The image that holds the pad broker, the replay buffer and Mesa build `26.3.2-g3` is built by CI after this change merges. No test has run on that image yet.
