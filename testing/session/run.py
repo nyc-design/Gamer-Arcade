@@ -34,6 +34,9 @@ arguments.add_argument("--guest-host", default="10.0.2.2", help="how the environ
 arguments.add_argument("--backend-port", type=int, default=8780)
 arguments.add_argument("--webdav-port", type=int, default=8791)
 arguments.add_argument("--keep", action="store_true", help="leave the environment running at the end")
+arguments.add_argument("--probe", help="path of punktfunk-probe; adds a session that streams vkcube to it and reports the frames received")
+arguments.add_argument("--probe-mode", default="2400x1504x165")
+arguments.add_argument("--probe-seconds", type=int, default=30)
 options = arguments.parse_args()
 
 repository = Path(__file__).resolve().parents[2]
@@ -192,6 +195,27 @@ try:
     ending = end_session("s2", [])
     finished_as("second flush", ending["flush"], "succeeded", timeout=180)
     finished_as("second unmount", ending["unmount"], "succeeded")
+    if options.probe:
+        # A real client: pair with the PIN that the stream procedure returned, connect, and only
+        # then launch, as a player would. vkcube draws a new frame for every refresh.
+        third = {"mount": queue("mount", "s3", [], {"webdav_url": f"http://{options.guest_host}:{options.webdav_port}", "synced_folders": ["/users/dolphin/GC"]}, secrets={"webdav_token": "test-token"})}
+        third["stream"] = queue("stream", "s3", [third["mount"]])
+        stream = finished_as("stream for a real client", third["stream"], "succeeded", timeout=120)
+        address = f"{result_of(wait_for(boot, 1))['stream_address']}:{result_of(stream)['port']}"
+        paired = subprocess.run([options.probe, "--connect", address, "--pair", "-"], input=result_of(stream)["pin"], capture_output=True, text=True, timeout=60)
+        fingerprint = next((word for word in (paired.stdout + paired.stderr).split() if len(word) == 64 and all(character in "0123456789abcdef" for character in word)), None)
+        if step("the client pairs with the PIN from the stream procedure", fingerprint is not None, (paired.stdout + paired.stderr)[-300:]):
+            probe_log = (state / "probe.log").open("w")
+            probe = subprocess.Popen([options.probe, "--connect", address, "--pin", fingerprint, "--mode", options.probe_mode, "--codec", "hevc", "--seconds", str(options.probe_seconds), "--out", str(state / "probe.hevc")], stdout=probe_log, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1"})
+            time.sleep(6)
+            third["launch"] = queue("launch", "s3", [], {"argv": ["vkcube", "--wsi", "wayland"]})
+            probe.wait(timeout=options.probe_seconds + 60)
+            summary = [line.split(") ", 1)[-1].strip() for line in (state / "probe.log").read_text(errors="replace").splitlines() if "stream complete" in line or "latency split" in line]
+            frames = next((int(word.split("=")[1]) for line in summary for word in line.split() if word.startswith("frames=")), 0)
+            step("vkcube launched by the agent streams to the client", frames > options.probe_seconds * 30, f"{frames / options.probe_seconds:.0f} frames a second over the whole run; " + " | ".join(summary)[:500])
+            call(f"/admin/commands/{third['launch']}/cancel", {})
+            finished_as("the streamed program stops", third["launch"], "cancelled", timeout=60)
+        finished_as("third unmount", queue("unmount", "s3", [], {"discard_pending": True}), "succeeded")
     if not options.keep:
         finished_as("shutdown", queue("shutdown"), "succeeded", timeout=120)
 finally:
