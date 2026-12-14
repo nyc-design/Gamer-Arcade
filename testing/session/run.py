@@ -242,6 +242,7 @@ finally:
     if descriptor.exists() and not options.keep:
         # A failed run leaves the virtual machine behind; end it so the next run starts clean.
         end_tree(json.loads(descriptor.read_text())["pid"])
+    (state / "data.img").unlink(missing_ok=True)
     agent_log.close()
     print(f"agent log: {state / 'agent.log'}")
     shutil.rmtree(tree, ignore_errors=True)

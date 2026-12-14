@@ -14,6 +14,7 @@ initramfs.img, rootfs.qcow2). Optional: `maximum_memory_mb` (default 6144), `dat
 
 import base64
 import platform
+import shutil
 import socket
 
 from gamer_lib import *
@@ -161,6 +162,10 @@ address = stream_address()
 if address is None:
     fail("This machine has no network connection with a default route.")
 
+free_gb = shutil.disk_usage(state).free / 2**30
+if free_gb < 10:
+    fail(f"Too little free disk space for the Gamer environment: {free_gb:.0f} GB free where the agent keeps its data, and it needs 10 GB.")
+
 # --- the things that outlive one boot ---
 if not key.exists():
     run("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "gamer-arcade", "-f", key)
@@ -170,8 +175,11 @@ if not data_disk.exists():
     data_disk.touch()
     if host_os == "Windows":
         run("fsutil", "sparse", "setflag", data_disk)
+    # One byte at the end gives the file its size and leaves the rest a hole. Growing the file
+    # with truncate() writes zeros on Windows, which fills the disk.
     with data_disk.open("r+b") as file:
-        file.truncate(values.get("data_disk_gb", 64) * 2**30)
+        file.seek(values.get("data_disk_gb", 64) * 2**30 - 1)
+        file.write(b"\0")
 
 # --- start QEMU ---
 mark("progress", stage="starting", memory_mb=memory_mb, cpus=cpus)
