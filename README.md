@@ -14,7 +14,7 @@ The Gamer application (web app and backend) lives in `nyc-design/Gamer`. The bac
 | `scripts/research/` | Test launchers and measurement scripts used on the Windows and Mac test machines. They are not the production host side. |
 | `.github/workflows/` | Builds of the image and of its patched Mesa packages. |
 
-The Arcade Agent and the production host launchers are not written yet.
+The Arcade Agent is in `agent/`, the command procedures in `procedures/`, the contract with the backend in `contract/`, and the mocks and tests in `testing/`. [docs/arcade-status.md](docs/arcade-status.md) says what has been tested on which host.
 
 ## History
 

@@ -1,0 +1,64 @@
+# Arcade status
+
+Updated 2026-12-14. This page says what exists, what has been run where, and how to run it again. The plan behind it is [production-testing-plan.md](production-testing-plan.md), and the wire contract is [../contract/README.md](../contract/README.md).
+
+## What exists
+
+| Part | Where | State |
+|---|---|---|
+| Contract, version 1 | `contract/` | Written. The backend in `nyc-design/Gamer` does not implement it yet; its stubs (Gamer pull request 23) still describe the older shape. |
+| Arcade Agent | `agent/` | Enrols, subscribes, claims, verifies, runs host and environment commands, keeps a journal, recovers after a restart. |
+| Procedures | `procedures/` | boot, mount, cache, configure, stream, launch, flush, unmount, shutdown. `apply`, `action` and `stop` are not written; stopping a session is cancelling its launch command. |
+| Mocks | `testing/mock_backend/`, `testing/mock_webdav/` | Follow the contract and the write rules of the session WebDAV, with fault switches. |
+| Image | `image/` | Adds Python, the `gamer` user's SSH key from a boot credential, and the data disk at `/var/lib/gamer`. |
+
+## Evidence
+
+| What | Mac (M4, arm64) | Windows PC (Ryzen 5800H, AMD GPU) | Linux |
+|---|---|---|---|
+| Agent builds, unit tests | CI | CI | CI, plus the full agent tests with Redis |
+| Storage test, 21 cases on a real rclone mount | Passed 2026-12-14 | Not run | Not run |
+| Whole session through the mock backend, 26 steps | Passed 2026-12-14 | Passed 2026-12-14 | Not run |
+| A program launched by the agent, streamed to a Punktfunk client at 2400x1504 and 165 Hz | 4,038 frames in 30 s, none mismatched, latency 18.5 ms median | 3,324 frames in 30 s, none mismatched, latency 28.2 ms median | Not run |
+| The agent's connections into the guest cut during play; the program keeps running and is still cancelled afterwards | Passed 2026-12-14 | Not run (added after the Windows run) | Not run |
+| Real emulator through the agent | Not run | Not run | Not run |
+| Agent as a service, install on a clean machine | Not done | Not done | Not done |
+
+The streamed program is `vkcube`, which starts about 6 seconds into each 30-second run, so the frame counts include 6 seconds of a still screen. The Mac used an image built on the Mac from this branch. The Windows PC used the CI build `gamer-image-2` and the agent binary from the CI release `agent-v0.1.0-rc1`.
+
+Three faults that only Windows showed are fixed in `boot.py`: `ssh-keyscan` returned no host key, so the key now comes from the guest itself; growing the data disk file with `truncate()` wrote 64 GB of zeros; and the boot now refuses when under 10 GB of disk is free.
+
+Not tested anywhere: a second Windows machine and a non-AMD Windows GPU through the agent, and the agent's `transport = local` path, which a Linux arcade uses.
+
+## Running the tests
+
+Both tests need a machine that can boot the image: a VM runtime folder and an image folder (`vmlinuz`, `initramfs.img`, `rootfs.qcow2` from `image/build-disk.sh` or a `gamer-image-<n>` release).
+
+```sh
+# Storage: against an environment that is already running. g1 is an ssh wrapper that runs its arguments as root in the guest.
+python3 testing/storage/run.py --guest ~/gamer-build/g1
+
+# Whole session: starts the mocks, enrols a fresh agent, boots the environment itself.
+docker run -d --name gamer-test-redis -p 127.0.0.1:6399:6379 redis:7-alpine
+(cd agent && cargo build --release)
+python3 testing/session/run.py --agent agent/target/release/gamer-arcade-agent \
+  --redis redis://127.0.0.1:6399 --runtime-dir <runtime> --image-dir <image>
+```
+
+On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from this repository is `~/gamer-build/arc2`.
+
+## Decided on 2026-12-14
+
+- A machine becomes an arcade with a one-time code from the web app, exchanged for its own credential.
+- When the backend or the WebDAV is unreachable, the game keeps running and saves wait on the arcade's data disk until they can upload.
+- A command is a fixed, tested procedure plus its values as signed JSON.
+
+## Known gaps
+
+- **Packages for real emulators.** The cache procedure stores any archive by its SHA-256, and the test uses a shell script as the emulator. Nobody has built a portable Dolphin package yet.
+- **The session's display.** `stream` arms Punktfunk pairing and returns the PIN. Placing an emulator's window on a session's own Punktfunk output, and two sessions at once, are not done.
+- **Where the runtime and the image come from.** `boot` takes `runtime_dir` and `image_dir` as given. Downloading them from a release with a checked manifest is not written.
+- **Service and installer.** The agent runs from a terminal. On Mac and Windows it must run in the signed-in desktop session, because the virtual machine needs the GPU.
+- **Fault cases not yet tested:** the guest restarting during play, the WebDAV going away during `cache`, and an expired command.
+
+The remaining work is listed with instructions in [research/deferred-tasks.md](research/deferred-tasks.md), tasks A1 to A8.

@@ -10,4 +10,9 @@ This repository is the arcade side of Gamer: the Gamer image (`image/`), the Arc
 - **Mesa patches:** adding a patch under `docs/research/patches/mesa/` requires raising `MESA_BUILD` in `image/Dockerfile` in the same commit, then running the `Gamer guest Mesa packages` workflow before an image build.
 - **Builds during development** run on the user's machines (arm64 on the Mac, x86-64 on the Windows PC with Docker Desktop). CI builds are for published images.
 - **Say what is untested.** A host OS is not done until a second machine and a second GPU vendor have run the result.
+- **Where things stand:** [docs/arcade-status.md](docs/arcade-status.md) lists what exists, what was tested on which host, and the test commands. Update it after every test run.
+- **The contract** between the agent and the backend is [contract/README.md](contract/README.md). The agent stays generic: it must not learn what a mount, a session or an emulator is; that belongs in `procedures/`.
+- **Procedures** are single Python files run with `uv run --script`, standard library only. `procedures/build.py` inlines `gamer_lib.py` into `procedures/dist/`, which is what gets signed and tested.
+- **Rust checks:** `cd agent && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (the tests need Docker for Redis).
 - `docs/research/deferred-tasks.md` lists tidy-up work that is deliberately left for later.
+- **Arcade Agent** (`agent/`, Rust): `contract/README.md` is its specification; do not change one without the other. Checks are `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `agent/`; the tests need `python3` and Docker (or `GAMER_TEST_REDIS_URL`). See [agent/README.md](agent/README.md).

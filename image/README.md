@@ -29,7 +29,7 @@ The user is `gamer` (uid 1000) with passwordless sudo. In a VM, `gamer` is logge
 | `rootfs/` | Files copied over the root filesystem: the tty1 login, DHCP, the initramfs module list and the Hyprland config. |
 | `build-disk.sh` | Converts a built image into `rootfs.qcow2`, `vmlinuz` and `initramfs.img` for VM hosts. |
 | `../.github/workflows/gamer-mesa.yml` | Builds the patched Mesa packages for both architectures and publishes them as release `gamer-mesa-<MESA_BUILD>`. |
-| `../.github/workflows/gamer-image.yml` | Builds both architectures on native runners, pushes `ghcr.io/nyc-design/gamer-image:draft-<run>-<arch>`, and publishes the VM files as prerelease `gamer-image-draft-<run>`. |
+| `../.github/workflows/gamer-image.yml` | Builds both architectures on native runners, pushes `ghcr.io/nyc-design/gamer-arcade-image:<run>-<arch>`, and publishes the VM files as prerelease `gamer-image-<run>`. |
 
 ## Building
 

@@ -1,0 +1,4 @@
+# The arcade's data disk, which outlives the image: session folders with saves that are not
+# uploaded yet, cached packages and Punktfunk's identity. A blank disk is formatted at first boot.
+# A machine without the disk (a Linux arcade) keeps /var/lib/gamer on its own disk.
+/dev/disk/by-id/virtio-gamer-data /var/lib/gamer ext4 defaults,nofail,x-systemd.makefs,x-systemd.device-timeout=3s 0 2

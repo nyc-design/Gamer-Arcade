@@ -47,3 +47,39 @@ The renderer's encode sequence number is shared by all encoders, on Windows and 
 ### 7. Upstreaming
 
 When the user says Gamer has settled, prepare the Mesa series, the renderer patches and the QEMU fence patch for their upstream projects. Do not send anything before then.
+
+## Arcade build: what is left (added 2026-12-14)
+
+These tasks finish the arcade side. Read [../arcade-status.md](../arcade-status.md) first, and update its evidence table after each one. Each task is independent.
+
+### A1. Run the three service install scripts
+
+`hosts/*/install.*` have never run. On each OS: enrol an agent against the mock backend (`testing/mock_backend/server.py`, see how `testing/session/run.py` does it), run the install script, sign out and in again (or reboot), and check that the arcade is online (`GET /admin/online/<arcade>`) and that a queued boot command succeeds. On Windows also check that the virtual machine reaches the GPU when the agent was started by the task, and what happens after the display sleeps: Modern Standby froze desktop-session processes on the Legion Go. Record the result in `hosts/README.md`.
+
+### A2. A portable Dolphin package, and a real game through the agent
+
+The cache procedure stores any archive by SHA-256 and the launch procedure runs any command from it, but the tests use `vkcube`. Build an archive per architecture that holds Dolphin and every library the image lacks (start from the distribution's `dolphin-emu` package and the output of `ldd`), put it on the mock WebDAV, and launch it with a freely distributable homebrew `.dol` through `testing/session/run.py --probe`. Then add the shader variables to the launch parameters (`ENABLE_VKSLANG=1`, `VKSLANG_PRESET`; the layer is already in the image) and check that Dolphin's save reaches the server after `flush`. Check that Dolphin closes its save file, because rclone uploads on close.
+
+### A3. The Linux arcade path
+
+`boot.py` on Linux only checks that Punktfunk runs and writes a descriptor with `transport = local`. The agent's local transport has run only against a fake. First run `testing/session/run.py` inside the image started as a privileged systemd container (no GPU is needed for everything except `stream`). Then, when the GCP GPU quota exists, write one script that creates a GPU VM, runs the image, runs the session test with `--probe`, and deletes the VM. Show the user the script and its cost before running it.
+
+### A4. Second Windows machine and another GPU vendor
+
+Run `testing/session/run.py --probe` on the Legion Go (access notes are in project memory `gamer-legion-go-and-windows-portability-2026-12-14`), and on any Intel or NVIDIA Windows machine that becomes available. The Legion Go has about 4.5 GB of free memory, so this also tests the boot procedure's memory refusal.
+
+### A5. Fetch the runtime and the image from a release
+
+`boot.py` takes `runtime_dir` and `image_dir` as given. Add parameters for a release manifest (file names, sizes, SHA-256) and download what is missing into the agent's state folder, checking every hash before use. The Windows runtime is published on the fork `nyc-design/try-omarchy-windows` (`gamer-runtime-r31-g13`); the Mac runtime is still a hand-built folder, so its reproducible build (task 2 above) comes first.
+
+### A6. More fault cases
+
+Add to `testing/session/run.py`, one at a time: the guest restarting during play (the launch command must end as `lost`, and the next boot must work); the WebDAV going away during `cache` (the command must fail cleanly and a retry must succeed); a command whose `expires_at` has passed (the agent must report `refused`); and two sessions at the same time.
+
+### A7. Procedures not written: `apply`, `action`, `stop`
+
+Stopping a session is currently cancelling its launch command. `apply` (change a setting during play) and `action` (a tool action such as a screenshot, which writes to `/outputs/` and makes the upload due at once with `vfs/queue-set-expiry`) wait for the backend's tool model.
+
+### A8. Tidy the Windows test PC
+
+Docker Desktop's engine did not start on 2026-12-14 (`docker info` fails while the app runs), so the x86-64 image came from CI. Old test folders under `C:\Users\neil\gamer-shader-test\winq` can go; keep `r31g13`, `arc2` and `pfprobe`.
