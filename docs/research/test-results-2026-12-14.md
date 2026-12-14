@@ -146,3 +146,23 @@ What this shows:
 - A screenshot with Dolphin's frame counter was given to the user.
 
 Not tested: the game list open during a measured run (the A16 step 5 setup) with Dolphin started properly, and any of this on the Windows PC.
+
+### Pull request 17 retested at commit 6129506
+
+Pull request 17 was updated after the run above, so it was tested again at commit 6129506, installed by hand the same way on a fresh `gamer-image-8` guest.
+
+- `testing/screens/run.sh`: 14 of 14 checks pass.
+- Two real devices with melonDS's two windows, launched without `DISPLAY`: when device 1 disconnected, `[w1]` came back to screen 0 and the two windows were tiled side by side, each 1173x1462, with neither fullscreen. A screenshot of screen 0 after the disconnect (`pr17-6129506-screen0-after-disconnect.jpg`) was given to the user.
+
+## A17. Shaders on mGBA and melonDS through Zink (Mac, in progress)
+
+A fresh guest from `gamer-image-8` with main's procedures (not pull request 17). Each emulator was started after a device connected, through main's `launch.py`, with `QT_QPA_PLATFORM=xcb` and `DISPLAY=:0` in the parameters because both AppImages only carry Qt's X11 plugin and main's `launch` does not set `DISPLAY`. The shader case used the appearance preset `scanlines/scanline.slangp` with `appearance.opengl: true`. melonDS was configured to draw with OpenGL (`[Screen] UseGL = true`, `[3D] Renderer = 1`). The window was confirmed in Hyprland's client list before each screenshot.
+
+| Case | What loaded | Result |
+|---|---|---|
+| mGBA 0.10.5, plain | `libEGL_mesa` (virgl) | Window 2400x1504, fullscreen. Screenshot `a17-mgba-plain.jpg` given to the user. |
+| mGBA 0.10.5, shader with `opengl: true` | Zink and the vkSlang layer (its control socket was created) | **Failed.** Qt printed "Cannot find EGLConfig, returning null config" and "Unable to find an X11 visual which matches EGL config 0", and mGBA exited with code 127 before a window opened. Retrying with `QT_XCB_GL_INTEGRATION=xcb_glx` gave the same failure. Stopped here as the rules require; no workaround tried. |
+| melonDS, plain | `libGLX_mesa` (gallium, virgl) | Window fullscreen. Screenshot `a17-melonds-plain.jpg` given to the user. |
+| melonDS, shader with `opengl: true` | `libvkslang` and `libvulkan_virtio` | Window opened. The log shows "vkSlang info: compiled scanline.slangp in 371.63ms" and "running scanline.slangp", a Zink warning that `have_EXT_custom_border_color` is missing, and "MESA: error: zink: could not create swapchain" twice. Screenshot `a17-melonds-shader.jpg` given to the user, who judges whether the scanlines show. |
+
+Still untested in A17: frame rate and latency with and without `opengl: true` (step 3), the Windows PC (step 4), and a Vulkan emulator with an appearance (step 5). Whether the melonDS shader screenshot shows scanlines is the user's call.
