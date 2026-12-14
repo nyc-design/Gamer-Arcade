@@ -84,11 +84,11 @@ Arch has a MangoHud package for x86-64, and Arch Linux ARM has none; the AUR has
 
 Gamer does not know which window of an emulator is which, and it has no rule for any emulator. Punktfunk gives every connected device its own screen. `gamer-screens` adds two things on top.
 
-**A spare window fills an empty screen.** The `gamer-screens` service listens to Hyprland's events. When a device connects or a window opens, and a screen has no window while another screen has more than one, it moves one spare window to the empty screen and makes it fullscreen. A screen keeps the window that was used last on it.
+**One best effort, then the user decides.** The `gamer-screens` service listens to Hyprland's events and acts only when a device connects or a window opens. A screen with no window gets one spare window from a screen that has several, fullscreen. A window that opens alone on a screen is made fullscreen; `launch` places nothing itself. After that the service leaves every window where the user puts it, with the mouse, a hotkey or the web app. It does nothing when a device disconnects: that device's window stays open, `list_windows` reports it with `screen: null`, and it goes to the device's screen when the device connects again, or wherever the user places it.
 
 **The user places any window on any screen.** `gamer-screens place --window <address|active> --screen <number|next> --layout <fullscreen|left|right>` does it. The web app uses the `action` procedure: `list_windows` returns the screens and windows for a picker, and `place_window` takes the user's choice. A pad hotkey runs the same command through the pad broker, for example `"hotkeys": {"BTN_TL": {"run": ["/usr/lib/gamer/gamer-screens", "place", "--window", "active", "--screen", "next"]}}`.
 
-Screens are numbered in the order the devices connected, because Punktfunk names its outputs `PF-0`, `PF-1` and so on. Whether Punktfunk's management API can say which device has which screen has not been checked.
+Screens are numbered in the order the devices connected, by the compositor's own output number. Punktfunk's output names start with `PF-` but are not a simple count: a second device's output was named `PF-394-1` in a test. Whether Punktfunk's management API can say which device has which screen has not been checked.
 
 For a game with two screens, the user connects a second device, switches the emulator to its two-window mode, and the second window arrives on the second device. If the wrong window arrives, the user swaps them from the web app or with a hotkey.
 
