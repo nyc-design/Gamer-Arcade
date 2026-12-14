@@ -149,3 +149,32 @@ def shader_request(control_socket: Path, **request) -> dict:
         answer = connection.makefile().readline()
     return json.loads(answer or "{}")
 
+
+def hyprland(lua: str) -> str:
+    """Runs one line of Lua in the compositor and returns what it printed. Raises RuntimeError when the compositor reports an error.
+
+    The image configures Hyprland in Lua, where a dispatcher is called as hl.dispatch(hl.dsp.<name>({...})).
+    """
+    answer = subprocess.run(["hyprctl", "repl", lua], env=display_environment(), capture_output=True, text=True)
+    if answer.returncode != 0 or answer.stdout.startswith("error"):
+        raise RuntimeError((answer.stdout + answer.stderr).strip()[-500:])
+    return answer.stdout
+
+
+def windows() -> list[dict]:
+    """Returns the compositor's windows, each with its "pid", "address", "class" and "title"."""
+    listing = subprocess.run(["hyprctl", "-j", "clients"], env=display_environment(), capture_output=True, text=True)
+    return json.loads(listing.stdout) if listing.returncode == 0 and listing.stdout.strip() else []
+
+
+def descends_from(process_id: int, ancestor_id: int) -> bool:
+    """Returns whether `process_id` is `ancestor_id` or was started, directly or not, by it."""
+    while process_id > 1:
+        if process_id == ancestor_id:
+            return True
+        try:
+            # The fourth field of /proc/<pid>/stat is the parent; the name before it may hold spaces.
+            process_id = int(Path(f"/proc/{process_id}/stat").read_text().rsplit(")", 1)[1].split()[1])
+        except (OSError, IndexError, ValueError):
+            return False
+    return False

@@ -13,6 +13,10 @@ extracted folder, or the file itself.
 picture. The `apply` procedure can change the appearance during play only when the emulator was
 launched with one, because vkSlang opens its control socket only then.
 
+`window` says which of the emulator's windows fills the stream's picture: a regular expression
+matched against the window's class and title (default: the emulator's first window). `false`
+leaves the windows alone, for an emulator that goes fullscreen by itself.
+
 The script keeps running while the emulator runs. Stopping the session cancels this command, and
 systemd then ends the emulator with the script, because both are in the command's unit.
 """
@@ -37,5 +41,21 @@ try:
 except OSError as error:
     fail(f"the emulator could not be started: {error}")
 mark("progress", stage="running", pid=emulator.pid)
+
+# Make the emulator's window fill the client's output. Without this it is tiled with gaps.
+wanted = values.get("window", "")
+if wanted is not False:
+    deadline = time.monotonic() + 30
+    while emulator.poll() is None and time.monotonic() < deadline:
+        match = next((window for window in windows() if descends_from(window["pid"], emulator.pid)
+                      and re.search(wanted, f"{window['class']} {window['title']}")), None)
+        if match:
+            try:
+                hyprland(f"return hl.dispatch(hl.dsp.window.fullscreen({{window='address:{match['address']}', mode='fullscreen', action='set'}}))")
+                mark("progress", stage="placed", window=match["title"])
+            except RuntimeError as error:
+                mark("progress", stage="not_placed", detail=str(error))
+            break
+        time.sleep(0.5)
 exit_code = emulator.wait()
 mark("result", status="exited", exit_code=exit_code)
