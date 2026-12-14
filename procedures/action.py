@@ -10,6 +10,11 @@ Parameters: `action`, and for some actions more:
 - `shortcut`: presses a key in the emulator's window. `key` is the key, such as `"F1"`; `mods`
   the modifiers held with it, such as `"SHIFT"` (default none); `window` selects the window in
   Hyprland's form, such as `"class:dolphin-emu"`.
+- `list_windows`: reports the devices' screens and the open windows, as `screens` and `windows`
+  in the result. Every connected device has its own screen; screen 0 connected first.
+- `place_window`: puts one window on one screen. `window` is a window's `window` value from
+  `list_windows`; `screen` is a screen number; `layout` is `"fullscreen"` (the default),
+  `"left"` or `"right"`, where the last two fill that half of the screen.
 
 A file an action makes goes into `/outputs/captures/` on the session mount, which uploads it. The
 result names it as `file`, relative to the mount.
@@ -69,5 +74,13 @@ elif action == "shortcut":
     except RuntimeError as error:
         fail("the key was not pressed", detail=str(error))
     mark("result", status="done")
+elif action in ("list_windows", "place_window"):
+    # The image's gamer-screens does the work, so that a pad hotkey can run the same command.
+    command = ["list"] if action == "list_windows" else [
+        "place", "--window", str(values["window"]), "--screen", str(values["screen"]), "--layout", values.get("layout", "fullscreen")]
+    answer = desktop("/usr/lib/gamer/gamer-screens", *command)
+    if answer.returncode != 0:
+        fail("the window was not placed" if action == "place_window" else "the windows could not be listed", detail=answer.stderr[-500:])
+    mark("result", status="done", **json.loads(answer.stdout))
 else:
     fail(f"unknown action {action!r}")

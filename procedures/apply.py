@@ -13,6 +13,8 @@ that is absent leaves that part as it is. Parameters:
   is a list of .slangp paths that replace the current ones (several are chained), and may hold
   the placeholders of `launch`; `parameters` sets preset parameters by name. It works only on an
   emulator that `launch` started with an appearance.
+- `audio`: the session's sound, which every connected device hears. `volume` is 0.0 to 1.0 and
+  `muted` is true or false.
 """
 
 from gamer_lib import *
@@ -56,5 +58,16 @@ if "appearance" in values:
                 shader_request(layer, cmd="set_enabled", enabled=appearance["enabled"])
         except OSError as error:
             fail("the shader pass did not take the change", detail=str(error))
+
+if "audio" in values:
+    audio, changes = values["audio"], []
+    if "volume" in audio:
+        changes.append(("set-volume", f"{min(max(float(audio['volume']), 0.0), 1.0):.2f}"))
+    if "muted" in audio:
+        changes.append(("set-mute", "1" if audio["muted"] else "0"))
+    for command, value in changes:
+        changed = run("wpctl", command, "@DEFAULT_AUDIO_SINK@", value, check=False)
+        if changed.returncode != 0:
+            fail("the sound did not take the change", detail=changed.stderr[-500:])
 
 mark("result", status="applied")

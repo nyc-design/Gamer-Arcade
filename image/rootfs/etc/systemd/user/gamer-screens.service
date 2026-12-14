@@ -1,0 +1,10 @@
+[Unit]
+Description=Gamer screens: moves a spare window to a newly connected device's screen
+
+[Service]
+ExecStart=/usr/lib/gamer/gamer-screens watch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
