@@ -70,7 +70,7 @@ COPY --from=build-mesa /home/builder/out/ /
 FROM alpine:3.22 AS mesa-packages-fetch
 ARG TARGETARCH
 # Raise MESA_BUILD, then run gamer-mesa.yml, whenever the Mesa version or the patch series changes.
-ARG MESA_BUILD=26.3.2-g2
+ARG MESA_BUILD=26.3.2-g3
 RUN apk add --no-cache curl && mkdir /out \
  && curl -fsSL "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-mesa-$MESA_BUILD/gamer-mesa-$TARGETARCH.tar" | tar -xf - -C /out
 
@@ -121,6 +121,12 @@ RUN mkdir -p /home/builder/out \
  && cp target/release/libvkslang.so /home/builder/out/ \
  && sed 's|"library_path": "[^"]*"|"library_path": "/usr/lib/vkslang/libvkslang.so"|' layer/vkslang.json > /home/builder/out/vkslang.json
 
+# wl-screenrec, the recorder behind the replay buffer. It is not packaged for either architecture.
+FROM builder AS build-wl-screenrec
+ARG WL_SCREENREC_VERSION=0.3.3
+RUN sudo pacman -S --noconfirm --needed ffmpeg libdrm \
+ && cargo install wl-screenrec --version "$WL_SCREENREC_VERSION" --root /home/builder/out
+
 # --- The image -------------------------------------------------------------------------------------
 FROM base AS image
 ARG TARGETARCH
@@ -131,7 +137,7 @@ RUN pacman -Syu --noconfirm --needed \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
       rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
-      inputplumber grim wf-recorder \
+      python-evdev grim ffmpeg \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 
@@ -161,6 +167,7 @@ RUN if [ "$TARGETARCH" = amd64 ]; then \
 COPY --from=punktfunk-files / /
 COPY --from=build-vkslang /home/builder/out/libvkslang.so /usr/lib/vkslang/libvkslang.so
 COPY --from=build-vkslang /home/builder/out/vkslang.json /usr/share/vulkan/implicit_layer.d/vkslang.json
+COPY --from=build-wl-screenrec /home/builder/out/bin/wl-screenrec /usr/bin/wl-screenrec
 
 RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \
  && echo 'gamer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/gamer && chmod 440 /etc/sudoers.d/gamer \
@@ -172,7 +179,7 @@ RUN chown -R gamer:gamer /home/gamer \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
- && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state \
+ && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state gamer-pad-broker \
  && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
  && systemctl --global enable punktfunk-host.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \
