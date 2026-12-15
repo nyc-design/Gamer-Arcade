@@ -1090,6 +1090,16 @@ impl Device {
             let Some(shaded) = picture.shaded.as_mut() else {
                 continue;
             };
+            // The presets run again only over a picture that the program has drawn anew. A
+            // program that keeps several pictures and shows them in turn, as Dolphin does,
+            // would otherwise pay for all of them in every frame.
+            let drawn_anew = image.frame_written >= picture.shaded_frame;
+            let changed = !current || shaded.parameters_applied != settings.parameters.len();
+            if !drawn_anew && !changed {
+                ready.insert(*view, shaded.view);
+                continue;
+            }
+            picture.shaded_frame = state.frame;
             let new =
                 &settings.parameters[shaded.parameters_applied.min(settings.parameters.len())..];
             for (parameter, value) in new {

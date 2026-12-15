@@ -50,7 +50,7 @@ pub struct Image {
     written: Option<(u64, usize, &'static str)>,
     /// The number of frames in which the program wrote this image, and the last such frame.
     frames_written: u32,
-    frame_written: u64,
+    pub frame_written: u64,
 }
 
 /// One image descriptor that the program wrote into a descriptor set.
@@ -105,6 +105,8 @@ pub struct Picture {
     /// The version of the presets with which the layer failed to shade the picture, so that it
     /// does not retry every frame.
     pub failed: Option<u64>,
+    /// The frame in which the presets last ran over the picture.
+    pub shaded_frame: u64,
     /// How the screens lie in the picture, once a measurement has shown it.
     pub turn: Option<Turn>,
     /// Where the program shows each screen of the picture; nothing for a screen until that is measured.
@@ -298,7 +300,7 @@ pub struct Recording {
     sampled: Vec<vk::DescriptorImageInfo>,
     pub pass: Pass,
     /// The picture and the screen of it that this pass is to measure, when a measurement is due.
-    pub probing: Option<(vk::ImageView, usize)>,
+    pub probing: bool,
     /// The pictures that this command buffer has shaded for the current pass, each with the
     /// image view to show in its place.
     pub ready: HashMap<vk::ImageView, vk::ImageView>,
@@ -584,7 +586,7 @@ impl State {
         recording.composing = output.is_some() && !recording.secondary;
         recording.sampled.clear();
         recording.ready.clear();
-        recording.probing = None;
+        recording.probing = false;
         recording.pass = Pass {
             render_pass,
             area,
@@ -612,7 +614,7 @@ impl State {
         {
             return false;
         }
-        let probe = recording.probing.is_some();
+        let probe = recording.probing;
         for info in std::mem::take(&mut recording.sampled) {
             self.sampled_in_composition(info);
         }
@@ -651,6 +653,7 @@ impl State {
             used: self.frame,
             shaded: None,
             failed: None,
+            shaded_frame: 0,
             turn: None,
             placements: Vec::new(),
             version: 0,
@@ -669,7 +672,7 @@ impl State {
             return;
         }
         recording.pass.draw_count += 1;
-        if recording.probing.is_some() && recording.pass.draw_count <= COMPOSITION_DRAWS {
+        if recording.probing && recording.pass.draw_count <= COMPOSITION_DRAWS {
             recording.pass.draws.push(DrawCall {
                 pipeline: recording.pipeline,
                 sets: recording.sets.clone(),

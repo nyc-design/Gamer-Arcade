@@ -290,28 +290,48 @@ impl Device {
             }
             return;
         }
-        recording.probing = recording.ready.keys().find_map(|view| {
-            let picture = state.pictures.get(view)?;
-            (picture.probe_due <= state.frame).then_some((*view, picture.probe_next))
-        });
+        // Which picture is measured is decided when the pass has ended, because only then is
+        // it known which pictures the pass showed.
+        let due = |view: &vk::ImageView| {
+            let picture = state.pictures.get(view);
+            picture.is_some_and(|picture| picture.probe_due <= state.frame)
+        };
+        recording.probing = recording.ready.keys().any(due);
     }
 
     /// Records a measurement. Call it just after the program ended, in `command`, a composition
-    /// pass for which `choose_probe` chose a screen.
+    /// pass that `choose_probe` marked. It measures a picture that the pass showed and that is due.
     pub unsafe fn probe(&self, state: &mut State, command: vk::CommandBuffer) {
         let core = &self.core;
         let frame = state.frame;
         let Some(recording) = state.recordings.get_mut(&command) else {
             return;
         };
-        let Some((view, screen)) = recording.probing.take() else {
+        if !std::mem::take(&mut recording.probing) {
             return;
-        };
+        }
         let pass = std::mem::take(&mut recording.pass);
         let shaded: Vec<_> = recording.ready.keys().copied().collect();
+        let samples = |draw: &DrawCall, view: vk::ImageView| {
+            let sets = draw
+                .sets
+                .iter()
+                .filter_map(|bound| state.sets.get(&bound.set));
+            sets.flat_map(|set| &set.entries)
+                .any(|entry| entry.info.image_view == view)
+        };
+        let due_and_shown = |view: &vk::ImageView| {
+            let picture = state.pictures.get(view);
+            picture.is_some_and(|picture| picture.probe_due <= frame)
+                && pass.draws.iter().any(|draw| samples(draw, *view))
+        };
+        let Some(view) = shaded.iter().copied().find(due_and_shown) else {
+            return;
+        };
         let Some(picture) = state.pictures.get_mut(&view) else {
             return;
         };
+        let screen = picture.probe_next;
         // Whatever comes of this measurement, the next one waits its turn.
         picture.probe_due = frame + PROBE_INTERVAL;
         let Some(extent) = state.images.get(&picture.image).map(|image| image.extent) else {
@@ -322,14 +342,7 @@ impl Device {
             picture.probe_next = 0;
             return;
         };
-        let samples_picture = |draw: &&DrawCall| {
-            let sets = draw
-                .sets
-                .iter()
-                .filter_map(|bound| state.sets.get(&bound.set));
-            sets.flat_map(|set| &set.entries)
-                .any(|entry| entry.info.image_view == view)
-        };
+        let samples_picture = |draw: &&DrawCall| samples(draw, view);
         let draws: Vec<_> = pass.draws.iter().filter(samples_picture).collect();
         let repeatable = draws
             .iter()
@@ -337,29 +350,7 @@ impl Device {
         let Some(shape) = state.passes.get(&pass.render_pass) else {
             return;
         };
-        if draws.is_empty() || !repeatable || pass.output >= shape.attachments.len() {
-            if state.debug {
-                eprintln!(
-                    "gamer-vulkan-shader: no measurement of {view:?}: {} of {} draws sample it",
-                    draws.len(),
-                    pass.draws.len()
-                );
-                for draw in &pass.draws {
-                    let sets: Vec<_> = draw
-                        .sets
-                        .iter()
-                        .filter(|bound| bound.sequence > 0)
-                        .map(|bound| {
-                            let views = state.sets.get(&bound.set).map(|set| {
-                                let views = set.entries.iter().map(|entry| entry.info.image_view);
-                                views.collect::<Vec<_>>()
-                            });
-                            (bound.set, views)
-                        })
-                        .collect();
-                    eprintln!("gamer-vulkan-shader:   draw with sets {sets:?}");
-                }
-            }
+        if !repeatable || pass.output >= shape.attachments.len() {
             return;
         }
         let layouts: Vec<_> = shape
