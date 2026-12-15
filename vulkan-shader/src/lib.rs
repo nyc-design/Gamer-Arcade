@@ -1,6 +1,7 @@
 //! Vulkan layer that follows the game's picture from the image the emulator renders it into
 //! to the draw that puts it in the window. This stage only records what it sees (`trace`).
 
+mod probe;
 mod shade;
 mod track;
 
@@ -679,12 +680,14 @@ unsafe extern "system" fn begin_command_buffer(
 unsafe fn pass_begun(
     device: &Device,
     command: vk::CommandBuffer,
+    render_pass: vk::RenderPass,
     framebuffer: Option<vk::Framebuffer>,
     views: &[vk::ImageView],
     area: vk::Rect2D,
+    clears: &[vk::ClearValue],
 ) {
     let mut state = device.state();
-    if state.pass_begun(command, framebuffer, views, area) {
+    if state.pass_begun(command, render_pass, framebuffer, views, area, clears) {
         // A panic must not cross into the program; the layer stops shading instead.
         let state = &mut *state;
         let shaded = catch_unwind(AssertUnwindSafe(|| device.before_pass(state, command)));
@@ -695,18 +698,110 @@ unsafe fn pass_begun(
     }
 }
 
+/// Ends a render pass of the program for the layer. Call it after the program's own end of the
+/// pass went to the driver, because a measurement is recorded behind the pass.
+unsafe fn pass_ended(device: &Device, command: vk::CommandBuffer, probe: bool) {
+    if !probe {
+        return;
+    }
+    let mut state = device.state();
+    let state = &mut *state;
+    if catch_unwind(AssertUnwindSafe(|| device.probe(state, command))).is_err() {
+        state.gpu_failed = true;
+        state.status = Some("error: the shader layer failed and is switched off".into());
+    }
+}
+
+/// Remembers the attachments of a render pass that the program made.
+fn pass_created(
+    device: &Device,
+    pass: vk::RenderPass,
+    attachments: impl Iterator<
+        Item = (
+            vk::Format,
+            vk::SampleCountFlags,
+            vk::ImageLayout,
+            vk::ImageLayout,
+        ),
+    >,
+    subpasses: u32,
+) {
+    let shape = track::PassShape {
+        attachments: attachments.collect(),
+        subpasses,
+    };
+    device.state().passes.insert(pass, shape);
+}
+
+unsafe extern "system" fn create_render_pass(
+    handle: vk::Device,
+    info: *const vk::RenderPassCreateInfo,
+    allocator: *const vk::AllocationCallbacks,
+    out: *mut vk::RenderPass,
+) -> vk::Result {
+    let device = device_of(handle);
+    let result = (device.core.fp_v1_0().create_render_pass)(handle, info, allocator, out);
+    if result == vk::Result::SUCCESS {
+        let attachments = slice((*info).p_attachments, (*info).attachment_count).iter();
+        let attachments =
+            attachments.map(|a| (a.format, a.samples, a.initial_layout, a.final_layout));
+        pass_created(&device, *out, attachments, (*info).subpass_count);
+    }
+    result
+}
+
+unsafe extern "system" fn create_render_pass2(
+    handle: vk::Device,
+    info: *const vk::RenderPassCreateInfo2,
+    allocator: *const vk::AllocationCallbacks,
+    out: *mut vk::RenderPass,
+) -> vk::Result {
+    let device = device_of(handle);
+    let result = (device.core.fp_v1_2().create_render_pass2)(handle, info, allocator, out);
+    if result == vk::Result::SUCCESS {
+        let attachments = slice((*info).p_attachments, (*info).attachment_count).iter();
+        let attachments =
+            attachments.map(|a| (a.format, a.samples, a.initial_layout, a.final_layout));
+        pass_created(&device, *out, attachments, (*info).subpass_count);
+    }
+    result
+}
+
+unsafe extern "system" fn destroy_render_pass(
+    handle: vk::Device,
+    pass: vk::RenderPass,
+    allocator: *const vk::AllocationCallbacks,
+) {
+    let device = device_of(handle);
+    {
+        // A new render pass can get this handle, so the images made for this one are void.
+        let mut state = device.state();
+        state.passes.remove(&pass);
+        let frame = state.frame;
+        if let Some(kit) = state.kit.take_if(|kit| kit.render_pass == pass) {
+            state.retired_kits.push((frame, kit));
+        }
+    }
+    (device.core.fp_v1_0().destroy_render_pass)(handle, pass, allocator);
+}
+
 unsafe extern "system" fn cmd_begin_render_pass(
     command: vk::CommandBuffer,
     info: *const vk::RenderPassBeginInfo,
     contents: vk::SubpassContents,
 ) {
     let device = device_of(command);
+    let info_ref = &*info;
+    let clears = slice(info_ref.p_clear_values, info_ref.clear_value_count);
+    let framebuffer = Some(info_ref.framebuffer);
     pass_begun(
         &device,
         command,
-        Some((*info).framebuffer),
+        info_ref.render_pass,
+        framebuffer,
         &[],
-        (*info).render_area,
+        info_ref.render_area,
+        clears,
     );
     (device.core.fp_v1_0().cmd_begin_render_pass)(command, info, contents);
 }
@@ -717,12 +812,17 @@ unsafe extern "system" fn cmd_begin_render_pass2(
     subpass: *const vk::SubpassBeginInfo,
 ) {
     let device = device_of(command);
+    let info_ref = &*info;
+    let clears = slice(info_ref.p_clear_values, info_ref.clear_value_count);
+    let framebuffer = Some(info_ref.framebuffer);
     pass_begun(
         &device,
         command,
-        Some((*info).framebuffer),
+        info_ref.render_pass,
+        framebuffer,
         &[],
-        (*info).render_area,
+        info_ref.render_area,
+        clears,
     );
     (device.core.fp_v1_2().cmd_begin_render_pass2)(command, info, subpass);
 }
@@ -737,14 +837,24 @@ unsafe extern "system" fn cmd_begin_rendering(
         .iter()
         .map(|attachment| attachment.image_view)
         .collect();
-    pass_begun(&device, command, None, &views, (*info).render_area);
+    let none = vk::RenderPass::null();
+    pass_begun(
+        &device,
+        command,
+        none,
+        None,
+        &views,
+        (*info).render_area,
+        &[],
+    );
     (device.core.fp_v1_3().cmd_begin_rendering)(command, info);
 }
 
 unsafe extern "system" fn cmd_end_render_pass(command: vk::CommandBuffer) {
     let device = device_of(command);
-    device.state().pass_ended(command);
+    let probe = device.state().pass_ended(command);
     (device.core.fp_v1_0().cmd_end_render_pass)(command);
+    pass_ended(&device, command, probe);
 }
 
 unsafe extern "system" fn cmd_end_render_pass2(
@@ -752,8 +862,9 @@ unsafe extern "system" fn cmd_end_render_pass2(
     info: *const vk::SubpassEndInfo,
 ) {
     let device = device_of(command);
-    device.state().pass_ended(command);
+    let probe = device.state().pass_ended(command);
     (device.core.fp_v1_2().cmd_end_render_pass2)(command, info);
+    pass_ended(&device, command, probe);
 }
 
 unsafe extern "system" fn cmd_end_rendering(command: vk::CommandBuffer) {
@@ -823,8 +934,12 @@ unsafe extern "system" fn cmd_bind_descriptor_sets(
                     None => track::BoundSet::default(),
                 };
             }
-            if recording.composing {
-                replaced = device.substitute(state, command, layout, first, sets);
+            if recording.composing && !recording.ready.is_empty() {
+                let ready = std::mem::take(&mut recording.ready);
+                replaced = device.substitute(state, command, layout, first, sets, &ready);
+                if let Some(recording) = state.recordings.get_mut(&command) {
+                    recording.ready = ready;
+                }
             }
         }
     }
@@ -864,12 +979,30 @@ unsafe extern "system" fn cmd_bind_vertex_buffers(
     offsets: *const vk::DeviceSize,
 ) {
     let device = device_of(command);
-    if first == 0 && count > 0 {
-        if let Some(recording) = device.state().recordings.get_mut(&command) {
-            recording.vertex_buffer = Some((*buffers, *offsets));
+    if let Some(recording) = device.state().recordings.get_mut(&command) {
+        let bound = slice(buffers, count).iter().zip(slice(offsets, count));
+        for (index, (buffer, offset)) in bound.enumerate() {
+            let binding = first as usize + index;
+            if recording.vertex_buffers.len() <= binding {
+                recording.vertex_buffers.resize(binding + 1, None);
+            }
+            recording.vertex_buffers[binding] = Some((*buffer, *offset));
         }
     }
     (device.core.fp_v1_0().cmd_bind_vertex_buffers)(command, first, count, buffers, offsets);
+}
+
+unsafe extern "system" fn cmd_bind_index_buffer(
+    command: vk::CommandBuffer,
+    buffer: vk::Buffer,
+    offset: vk::DeviceSize,
+    kind: vk::IndexType,
+) {
+    let device = device_of(command);
+    if let Some(recording) = device.state().recordings.get_mut(&command) {
+        recording.index_buffer = Some((buffer, offset, kind));
+    }
+    (device.core.fp_v1_0().cmd_bind_index_buffer)(command, buffer, offset, kind);
 }
 
 unsafe extern "system" fn cmd_push_descriptor_set(
@@ -916,6 +1049,17 @@ unsafe extern "system" fn cmd_set_viewport(
         }
     }
     (device.core.fp_v1_0().cmd_set_viewport)(command, first, count, viewports);
+}
+
+unsafe extern "system" fn cmd_set_blend_constants(
+    command: vk::CommandBuffer,
+    blend_constants: *const [f32; 4],
+) {
+    let device = device_of(command);
+    if let Some(recording) = device.state().recordings.get_mut(&command) {
+        recording.blend_constants = Some(*blend_constants);
+    }
+    (device.core.fp_v1_0().cmd_set_blend_constants)(command, blend_constants);
 }
 
 unsafe extern "system" fn cmd_set_scissor(
@@ -965,25 +1109,45 @@ unsafe extern "system" fn cmd_draw(
     command: vk::CommandBuffer,
     vertices: u32,
     instances: u32,
-    first: u32,
-    base: u32,
+    first_vertex: u32,
+    first_instance: u32,
 ) {
     let device = device_of(command);
-    device.state().drawn(command, vertices);
-    (device.core.fp_v1_0().cmd_draw)(command, vertices, instances, first, base);
+    let kind = track::DrawKind::Plain {
+        vertices,
+        instances,
+        first_vertex,
+        first_instance,
+    };
+    device.state().drawn(command, kind);
+    (device.core.fp_v1_0().cmd_draw)(command, vertices, instances, first_vertex, first_instance);
 }
 
 unsafe extern "system" fn cmd_draw_indexed(
     command: vk::CommandBuffer,
     indices: u32,
     instances: u32,
-    first: u32,
+    first_index: u32,
     offset: i32,
-    base: u32,
+    first_instance: u32,
 ) {
     let device = device_of(command);
-    device.state().drawn(command, indices);
-    (device.core.fp_v1_0().cmd_draw_indexed)(command, indices, instances, first, offset, base);
+    let kind = track::DrawKind::Indexed {
+        indices,
+        instances,
+        first_index,
+        offset,
+        first_instance,
+    };
+    device.state().drawn(command, kind);
+    (device.core.fp_v1_0().cmd_draw_indexed)(
+        command,
+        indices,
+        instances,
+        first_index,
+        offset,
+        first_instance,
+    );
 }
 
 unsafe extern "system" fn cmd_draw_indirect(
@@ -994,7 +1158,7 @@ unsafe extern "system" fn cmd_draw_indirect(
     stride: u32,
 ) {
     let device = device_of(command);
-    device.state().drawn(command, 0);
+    device.state().drawn(command, track::DrawKind::Indirect);
     (device.core.fp_v1_0().cmd_draw_indirect)(command, buffer, offset, count, stride);
 }
 
@@ -1006,7 +1170,7 @@ unsafe extern "system" fn cmd_draw_indexed_indirect(
     stride: u32,
 ) {
     let device = device_of(command);
-    device.state().drawn(command, 0);
+    device.state().drawn(command, track::DrawKind::Indirect);
     (device.core.fp_v1_0().cmd_draw_indexed_indirect)(command, buffer, offset, count, stride);
 }
 
@@ -1203,6 +1367,7 @@ unsafe extern "system" fn queue_present(
         state.queue = queue;
         state.settings = settings;
         control::applied(version, state.status.take());
+        device.read_probe(&mut state);
         let unused = state.presented();
         device.retire(&mut state, unused);
         device.collect(&mut state, false);
@@ -1235,6 +1400,10 @@ fn device_hook(name: &[u8]) -> Option<*const ()> {
         b"vkDestroyCommandPool" => destroy_command_pool as *const (),
         b"vkCmdPushConstants" => cmd_push_constants as *const (),
         b"vkCmdBindVertexBuffers" => cmd_bind_vertex_buffers as *const (),
+        b"vkCmdBindIndexBuffer" => cmd_bind_index_buffer as *const (),
+        b"vkCreateRenderPass" => create_render_pass as *const (),
+        b"vkCreateRenderPass2" | b"vkCreateRenderPass2KHR" => create_render_pass2 as *const (),
+        b"vkDestroyRenderPass" => destroy_render_pass as *const (),
         b"vkUpdateDescriptorSets" => update_descriptor_sets as *const (),
         b"vkUpdateDescriptorSetWithTemplate" | b"vkUpdateDescriptorSetWithTemplateKHR" => {
             update_descriptor_set_with_template as *const ()
@@ -1256,6 +1425,7 @@ fn device_hook(name: &[u8]) -> Option<*const ()> {
         }
         b"vkCmdSetViewport" => cmd_set_viewport as *const (),
         b"vkCmdSetScissor" => cmd_set_scissor as *const (),
+        b"vkCmdSetBlendConstants" => cmd_set_blend_constants as *const (),
         b"vkCmdSetViewportWithCount" | b"vkCmdSetViewportWithCountEXT" => {
             cmd_set_viewport_with_count as *const ()
         }

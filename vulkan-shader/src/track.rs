@@ -7,8 +7,10 @@
 //!
 //! `GAMER_VULKAN_TRACE` names a file that gets one report for each new frame shape.
 
-use crate::shade::{Clone, Gpu, Placement, Shaded};
+use crate::probe::{Kit, Pending};
+use crate::shade::{areas_of, upright, Clone, Gpu, Placement, Shaded, Turn};
 use ash::vk;
+use gamer_shader_common::areas::Area;
 use gamer_shader_common::control::{native_size, Settings};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -103,8 +105,127 @@ pub struct Picture {
     /// The version of the presets with which the layer failed to shade the picture, so that it
     /// does not retry every frame.
     pub failed: Option<u64>,
-    /// Where the program shows each screen of the picture; empty until that is measured.
-    pub placements: Vec<Placement>,
+    /// How the screens lie in the picture, once a measurement has shown it.
+    pub turn: Option<Turn>,
+    /// Where the program shows each screen of the picture; nothing for a screen until that is measured.
+    pub placements: Vec<Option<Placement>>,
+    /// Raised by every change to `turn` or `placements`.
+    pub version: u64,
+    /// The screen to measure next, and the frame from which the next measurement is due.
+    pub probe_next: usize,
+    pub probe_due: u64,
+}
+
+impl Picture {
+    /// Divides the picture of `extent` into screens. Returns the multiple by which the emulator
+    /// enlarged the picture, the area of each screen, and where the program shows each screen.
+    /// A screen that is not measured yet is taken to be shown at its own size.
+    pub fn screens(
+        &self,
+        extent: vk::Extent2D,
+        native: Option<(u32, u32)>,
+    ) -> (u32, Vec<Area>, Vec<Placement>) {
+        let turn = self.turn.unwrap_or(Turn::UPRIGHT);
+        let (multiple, areas) = areas_of(extent, native, turn);
+        let placements = areas
+            .iter()
+            .enumerate()
+            .map(|(index, area)| {
+                let measured = self.placements.get(index).copied().flatten();
+                measured.unwrap_or(Placement {
+                    size: upright(area, turn),
+                    turn,
+                })
+            })
+            .collect();
+        (multiple, areas, placements)
+    }
+
+    /// Takes over a measurement of screen `index`. `extent` and `native` are as for `screens`.
+    pub fn measured(
+        &mut self,
+        index: usize,
+        placement: Placement,
+        extent: vk::Extent2D,
+        native: Option<(u32, u32)>,
+    ) {
+        if self.turn != Some(placement.turn) {
+            // The turn decides how the picture is divided, so earlier measurements are void.
+            self.turn = Some(placement.turn);
+            self.placements.clear();
+            self.version += 1;
+        }
+        let count = areas_of(extent, native, placement.turn).1.len();
+        self.placements.resize(count, None);
+        if let Some(slot) = self.placements.get_mut(index) {
+            if *slot != Some(placement) {
+                *slot = Some(placement);
+                self.version += 1;
+            }
+        }
+        self.probe_next = (index + 1) % count.max(1);
+    }
+}
+
+/// What the layer needs to know of a render pass object, to draw with it into its own images.
+pub struct PassShape {
+    /// The format, sample count, first layout and last layout of each attachment.
+    pub attachments: Vec<(
+        vk::Format,
+        vk::SampleCountFlags,
+        vk::ImageLayout,
+        vk::ImageLayout,
+    )>,
+    pub subpasses: u32,
+}
+
+/// The arguments of a draw call that the layer can repeat.
+#[derive(Clone, Copy)]
+pub enum DrawKind {
+    Plain {
+        vertices: u32,
+        instances: u32,
+        first_vertex: u32,
+        first_instance: u32,
+    },
+    Indexed {
+        indices: u32,
+        instances: u32,
+        first_index: u32,
+        offset: i32,
+        first_instance: u32,
+    },
+    /// A draw whose arguments are in a buffer.
+    Indirect,
+}
+
+/// One draw of a composition pass with the state it was made with, kept to repeat it in a measurement.
+pub struct DrawCall {
+    pub pipeline: vk::Pipeline,
+    pub sets: [BoundSet; 8],
+    pub constants: Vec<Constants>,
+    pub vertex_buffers: Vec<Option<(vk::Buffer, vk::DeviceSize)>>,
+    pub index_buffer: Option<(vk::Buffer, vk::DeviceSize, vk::IndexType)>,
+    pub viewport: Option<vk::Viewport>,
+    pub scissor: Option<vk::Rect2D>,
+    pub blend_constants: Option<[f32; 4]>,
+    pub kind: DrawKind,
+}
+
+/// The composition pass that a command buffer is in or was last in.
+#[derive(Default)]
+pub struct Pass {
+    /// Null for dynamic rendering.
+    pub render_pass: vk::RenderPass,
+    pub area: vk::Rect2D,
+    pub clears: Vec<vk::ClearValue>,
+    /// The size of the pass's targets, and which attachment is the composition target.
+    pub extent: vk::Extent2D,
+    pub output: usize,
+    /// The draws of the pass, kept only while a measurement is wanted.
+    pub draws: Vec<DrawCall>,
+    /// The number of draws in the pass, whether kept or not.
+    pub draw_count: usize,
 }
 
 /// What the layer needs to know of a graphics pipeline.
@@ -157,6 +278,7 @@ enum Event {
 }
 
 /// One `vkCmdPushConstants` call.
+#[derive(Clone)]
 pub struct Constants {
     pub layout: vk::PipelineLayout,
     pub stages: vk::ShaderStageFlags,
@@ -172,11 +294,14 @@ pub struct Recording {
     in_pass: bool,
     /// True inside a render pass into a composition target.
     pub composing: bool,
-    /// Draws in the current composition pass, and the image descriptors they sampled.
-    draws: usize,
+    /// The image descriptors that the draws of the current composition pass sampled.
     sampled: Vec<vk::DescriptorImageInfo>,
-    /// Pictures whose shaded copy this command buffer has drawn for the current pass.
-    pub ready: Vec<vk::ImageView>,
+    pub pass: Pass,
+    /// The picture and the screen of it that this pass is to measure, when a measurement is due.
+    pub probing: Option<(vk::ImageView, usize)>,
+    /// The pictures that this command buffer has shaded for the current pass, each with the
+    /// image view to show in its place.
+    pub ready: HashMap<vk::ImageView, vk::ImageView>,
     /// Descriptor sets of the layer that this command buffer uses; free when it is reset.
     pub clones: Vec<(u64, Clone)>,
     pub pipeline: vk::Pipeline,
@@ -185,8 +310,11 @@ pub struct Recording {
     pub constants: Vec<Constants>,
     pub viewport: Option<vk::Viewport>,
     pub scissor: Option<vk::Rect2D>,
-    /// The buffer and offset at vertex binding 0.
-    pub vertex_buffer: Option<(vk::Buffer, vk::DeviceSize)>,
+    /// The constants of `vkCmdSetBlendConstants`, which a pipeline can multiply its colour by.
+    pub blend_constants: Option<[f32; 4]>,
+    /// The buffer and offset at each vertex binding, as far as the program bound them.
+    pub vertex_buffers: Vec<Option<(vk::Buffer, vk::DeviceSize)>>,
+    pub index_buffer: Option<(vk::Buffer, vk::DeviceSize, vk::IndexType)>,
 }
 
 impl Recording {
@@ -206,6 +334,7 @@ pub struct State {
     pub images: HashMap<vk::Image, Image>,
     pub views: HashMap<vk::ImageView, vk::Image>,
     pub framebuffers: HashMap<vk::Framebuffer, Vec<vk::ImageView>>,
+    pub passes: HashMap<vk::RenderPass, PassShape>,
     pub pipelines: HashMap<vk::Pipeline, Pipeline>,
     pub set_layouts: HashMap<vk::DescriptorSetLayout, SetLayout>,
     pub pipeline_layouts: HashMap<vk::PipelineLayout, Vec<vk::DescriptorSetLayout>>,
@@ -229,6 +358,10 @@ pub struct State {
     pub clones: HashMap<u64, Vec<Clone>>,
     /// Objects of the layer that are no longer used, with the frame in which they were retired.
     pub retired: Vec<(u64, Shaded)>,
+    /// The images for measuring where a screen is shown, and the measurement that is under way.
+    pub kit: Option<Kit>,
+    pub pending: Option<Pending>,
+    pub retired_kits: Vec<(u64, Kit)>,
     pub retired_clones: Vec<(u64, Clone)>,
     events: Vec<Event>,
     shapes: HashSet<u64>,
@@ -249,6 +382,7 @@ impl State {
             images: HashMap::new(),
             views: HashMap::new(),
             framebuffers: HashMap::new(),
+            passes: HashMap::new(),
             pipelines: HashMap::new(),
             set_layouts: HashMap::new(),
             pipeline_layouts: HashMap::new(),
@@ -261,6 +395,9 @@ impl State {
             gpu_failed: false,
             clones: HashMap::new(),
             retired: Vec::new(),
+            kit: None,
+            pending: None,
+            retired_kits: Vec::new(),
             settings: Settings::default(),
             status: None,
             queue: vk::Queue::null(),
@@ -392,13 +529,16 @@ impl State {
     }
 
     /// Starts a render pass and returns whether it draws into a composition target.
-    /// `framebuffer` gives the targets of a classic pass and `views` those of dynamic rendering.
+    /// `render_pass` and `framebuffer` are those of a classic pass, and `views` are the colour
+    /// targets of dynamic rendering. `area` and `clears` are the pass's own.
     pub fn pass_begun(
         &mut self,
         command: vk::CommandBuffer,
+        render_pass: vk::RenderPass,
         framebuffer: Option<vk::Framebuffer>,
         views: &[vk::ImageView],
         area: vk::Rect2D,
+        clears: &[vk::ClearValue],
     ) -> bool {
         let views = framebuffer
             .and_then(|framebuffer| self.framebuffers.get(&framebuffer))
@@ -410,9 +550,12 @@ impl State {
         for target in &targets {
             self.touch(*target);
         }
-        let composing = targets
+        let output = targets
             .iter()
-            .any(|target| self.composition.contains(target));
+            .position(|target| self.composition.contains(target));
+        let extent = output
+            .and_then(|output| self.images.get(&targets[output]))
+            .map_or(vk::Extent2D::default(), |image| image.extent);
         let tracing = self.tracing();
         let Some(recording) = self.recordings.get_mut(&command) else {
             return false;
@@ -425,24 +568,42 @@ impl State {
             });
         }
         recording.in_pass = true;
-        recording.composing = composing && !recording.secondary;
-        recording.draws = 0;
+        recording.composing = output.is_some() && !recording.secondary;
         recording.sampled.clear();
         recording.ready.clear();
+        recording.probing = None;
+        recording.pass = Pass {
+            render_pass,
+            area,
+            clears: if recording.composing {
+                clears.to_vec()
+            } else {
+                Vec::new()
+            },
+            extent,
+            output: output.unwrap_or(0),
+            draws: Vec::new(),
+            draw_count: 0,
+        };
         recording.composing
     }
 
-    pub fn pass_ended(&mut self, command: vk::CommandBuffer) {
+    /// Ends a render pass and returns whether the layer is to measure a screen with its draws.
+    pub fn pass_ended(&mut self, command: vk::CommandBuffer) -> bool {
         let Some(recording) = self.recordings.get_mut(&command) else {
-            return;
+            return false;
         };
         recording.in_pass = false;
-        if !std::mem::take(&mut recording.composing) || recording.draws > COMPOSITION_DRAWS {
-            return;
+        if !std::mem::take(&mut recording.composing)
+            || recording.pass.draw_count > COMPOSITION_DRAWS
+        {
+            return false;
         }
+        let probe = recording.probing.is_some();
         for info in std::mem::take(&mut recording.sampled) {
             self.sampled_in_composition(info);
         }
+        probe
     }
 
     /// Decides whether a texture that a composition pass sampled is one of the game's pictures.
@@ -477,12 +638,16 @@ impl State {
             used: self.frame,
             shaded: None,
             failed: None,
+            turn: None,
             placements: Vec::new(),
+            version: 0,
+            probe_next: 0,
+            probe_due: 0,
         };
         self.pictures.insert(info.image_view, picture);
     }
 
-    pub fn drawn(&mut self, command: vk::CommandBuffer, vertices: u32) {
+    pub fn drawn(&mut self, command: vk::CommandBuffer, kind: DrawKind) {
         let tracing = self.tracing();
         let Some(recording) = self.recordings.get_mut(&command) else {
             return;
@@ -490,7 +655,20 @@ impl State {
         if !recording.composing && !tracing {
             return;
         }
-        recording.draws += 1;
+        recording.pass.draw_count += 1;
+        if recording.probing.is_some() && recording.pass.draw_count <= COMPOSITION_DRAWS {
+            recording.pass.draws.push(DrawCall {
+                pipeline: recording.pipeline,
+                sets: recording.sets.clone(),
+                constants: recording.constants.clone(),
+                vertex_buffers: recording.vertex_buffers.clone(),
+                index_buffer: recording.index_buffer,
+                viewport: recording.viewport,
+                scissor: recording.scissor,
+                blend_constants: recording.blend_constants,
+                kind,
+            });
+        }
         let pipeline = self
             .pipelines
             .get(&recording.pipeline)
@@ -507,7 +685,7 @@ impl State {
                 continue;
             };
             for entry in &set.entries {
-                if recording.composing && recording.draws <= COMPOSITION_DRAWS {
+                if recording.composing && recording.pass.draw_count <= COMPOSITION_DRAWS {
                     recording.sampled.push(entry.info);
                 }
                 textures.push(Texture {
@@ -521,6 +699,11 @@ impl State {
         if !tracing {
             return;
         }
+        let vertices = match kind {
+            DrawKind::Plain { vertices, .. } => vertices,
+            DrawKind::Indexed { indices, .. } => indices,
+            DrawKind::Indirect => 0,
+        };
         let draw = Draw {
             vertices,
             viewport: pipeline.viewport.or(recording.viewport),

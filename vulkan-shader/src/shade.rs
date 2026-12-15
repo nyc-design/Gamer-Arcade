@@ -27,9 +27,9 @@ const RETIRED_FRAMES: u64 = 16;
 /// Push constant calls remembered for each command buffer, to set them again after the layer's draws.
 const CONSTANTS_KEPT: usize = 16;
 /// No image of the layer is made larger than this in either direction.
-const MAXIMUM_SIDE: u64 = 8192;
+pub const MAXIMUM_SIDE: u64 = 8192;
 /// The format of the images that the presets read and write, as in RetroArch.
-const PRESET_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
+pub const PRESET_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
 /// How a screen lies in its picture: a point (x, y) of the upright screen, each from 0 to 1, is
 /// at `linear * (x, y) + offset` of the screen's area in the picture. `linear` holds the two
@@ -52,7 +52,7 @@ impl Turn {
     }
 
     /// The turn that takes a point of the area in the picture back to the upright screen.
-    fn inverse(&self) -> Turn {
+    pub fn inverse(&self) -> Turn {
         let [a, b, c, d] = self.linear;
         let [x, y] = self.offset;
         Turn {
@@ -81,13 +81,28 @@ struct CopyConstants {
 /// An image of the layer with its memory and view, and a framebuffer when the layer's own
 /// pipeline draws into it.
 #[derive(Clone, Copy)]
-struct Canvas {
-    image: vk::Image,
+pub struct Canvas {
+    pub image: vk::Image,
     memory: vk::DeviceMemory,
-    view: vk::ImageView,
+    pub view: vk::ImageView,
     framebuffer: vk::Framebuffer,
     format: vk::Format,
-    extent: vk::Extent2D,
+    pub extent: vk::Extent2D,
+}
+
+impl Canvas {
+    /// A canvas of null handles, which `Gpu::destroy_canvas` accepts.
+    pub const NONE: Canvas = Canvas {
+        image: vk::Image::null(),
+        memory: vk::DeviceMemory::null(),
+        view: vk::ImageView::null(),
+        framebuffer: vk::Framebuffer::null(),
+        format: vk::Format::UNDEFINED,
+        extent: vk::Extent2D {
+            width: 0,
+            height: 0,
+        },
+    };
 }
 
 /// The presets as loaded for one screen of a picture, and the images they are drawn into.
@@ -111,7 +126,8 @@ pub struct Shaded {
     pub view: vk::ImageView,
     /// What the images and presets were made for.
     extent: vk::Extent2D,
-    placements: Vec<Placement>,
+    /// The `version` of the picture's placements that the images were made for.
+    version: u64,
     presets_version: u64,
     parameters_applied: usize,
 }
@@ -135,6 +151,20 @@ pub struct Gpu {
     formats: HashMap<vk::Format, (vk::RenderPass, vk::Pipeline)>,
 }
 
+/// True for a format that holds depth or stencil values, into which the layer never draws.
+pub fn is_depth(format: vk::Format) -> bool {
+    [
+        vk::Format::D16_UNORM,
+        vk::Format::X8_D24_UNORM_PACK32,
+        vk::Format::D32_SFLOAT,
+        vk::Format::S8_UINT,
+        vk::Format::D16_UNORM_S8_UINT,
+        vk::Format::D24_UNORM_S8_UINT,
+        vk::Format::D32_SFLOAT_S8_UINT,
+    ]
+    .contains(&format)
+}
+
 fn is_srgb(format: vk::Format) -> bool {
     [
         vk::Format::R8G8B8A8_SRGB,
@@ -147,7 +177,7 @@ fn is_srgb(format: vk::Format) -> bool {
 /// Divides a picture of `extent` into screens, and returns the multiple by which the emulator
 /// enlarged it. `turn` says how the screens lie in the picture, because `native` is the size of
 /// an upright screen.
-fn areas_of(extent: vk::Extent2D, native: Option<(u32, u32)>, turn: Turn) -> (u32, Vec<Area>) {
+pub fn areas_of(extent: vk::Extent2D, native: Option<(u32, u32)>, turn: Turn) -> (u32, Vec<Area>) {
     if !turn.swaps() {
         return screen_areas((extent.width, extent.height), native);
     }
@@ -162,7 +192,7 @@ fn areas_of(extent: vk::Extent2D, native: Option<(u32, u32)>, turn: Turn) -> (u3
 }
 
 /// The size of an area as the upright screen sees it.
-fn upright(area: &Area, turn: Turn) -> (u32, u32) {
+pub fn upright(area: &Area, turn: Turn) -> (u32, u32) {
     if turn.swaps() {
         (area.height, area.width)
     } else {
@@ -320,8 +350,23 @@ impl Gpu {
         Ok((pass, pipeline))
     }
 
+    /// Returns a memory type that is among `allowed`, a mask of type indices, and has `flags`.
+    pub fn memory_type(&self, allowed: u32, flags: vk::MemoryPropertyFlags) -> Option<u32> {
+        (0..self.memory.memory_type_count).find(|index| {
+            let has = self.memory.memory_types[*index as usize].property_flags;
+            allowed & (1 << index) != 0 && has.contains(flags)
+        })
+    }
+
+    /// Frees descriptor sets that `sampling_set` made; null handles are skipped.
+    pub unsafe fn free_sets(&self, device: &Device, sets: &[vk::DescriptorSet]) {
+        for set in sets.iter().filter(|set| **set != vk::DescriptorSet::null()) {
+            let _ = device.core.free_descriptor_sets(self.pool, &[*set]);
+        }
+    }
+
     /// Makes an image of the layer. `drawn` is true when the layer's own pipeline draws into it.
-    unsafe fn canvas(
+    pub unsafe fn canvas(
         &mut self,
         device: &Device,
         format: vk::Format,
@@ -358,12 +403,11 @@ impl Gpu {
                 .usage(usage);
             canvas.image = core.create_image(&image_info, None)?;
             let needs = core.get_image_memory_requirements(canvas.image);
-            let kind = (0..self.memory.memory_type_count)
-                .find(|index| {
-                    let flags = self.memory.memory_types[*index as usize].property_flags;
-                    needs.memory_type_bits & (1 << index) != 0
-                        && flags.contains(vk::MemoryPropertyFlags::DEVICE_LOCAL)
-                })
+            let kind = self
+                .memory_type(
+                    needs.memory_type_bits,
+                    vk::MemoryPropertyFlags::DEVICE_LOCAL,
+                )
                 .ok_or(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY)?;
             let memory_info = vk::MemoryAllocateInfo::default()
                 .allocation_size(needs.size)
@@ -402,7 +446,7 @@ impl Gpu {
         }
     }
 
-    unsafe fn destroy_canvas(&self, device: &Device, canvas: Canvas) {
+    pub unsafe fn destroy_canvas(&self, device: &Device, canvas: Canvas) {
         let core = &device.core;
         core.destroy_framebuffer(canvas.framebuffer, None);
         core.destroy_image_view(canvas.view, None);
@@ -411,7 +455,7 @@ impl Gpu {
     }
 
     /// Makes one of the layer's descriptor sets that samples `view` in `layout`.
-    unsafe fn sampling_set(
+    pub unsafe fn sampling_set(
         &self,
         device: &Device,
         view: vk::ImageView,
@@ -437,8 +481,8 @@ impl Gpu {
 
     /// Makes what the layer keeps for one picture: the presets and the images for each screen.
     /// `view` and `layout` are the program's image view of the picture and the layout it samples
-    /// it in; `format` and `extent` are the picture's. `placements` is where the program shows
-    /// each screen, or empty when that is not measured yet. `old` is what was kept before; its
+    /// it in; `format` and `extent` are the picture's. `screens` is what `Picture::screens`
+    /// returned, and `version` the picture's version of it. `old` is what was kept before; its
     /// presets are taken over when they are still the wanted ones.
     #[allow(clippy::too_many_arguments)]
     unsafe fn shaded(
@@ -450,32 +494,19 @@ impl Gpu {
         layout: vk::ImageLayout,
         format: vk::Format,
         extent: vk::Extent2D,
-        placements: &[Placement],
-        native: Option<(u32, u32)>,
+        screens: (u32, Vec<Area>, Vec<Placement>),
+        version: u64,
         settings: &Settings,
         old: Option<&mut Shaded>,
     ) -> Result<Shaded, String> {
-        let turn = placements
-            .first()
-            .map_or(Turn::UPRIGHT, |placement| placement.turn);
-        let (multiple, areas) = areas_of(extent, native, turn);
-        // Before a measurement each screen is taken to be shown upright at its own size.
-        let placements: Vec<_> = if placements.len() == areas.len() {
-            placements.to_vec()
-        } else {
-            areas
-                .iter()
-                .map(|area| Placement {
-                    size: upright(area, turn),
-                    turn,
-                })
-                .collect()
-        };
+        let (multiple, areas, placements) = screens;
+        let mut parameters_applied = 0;
         let mut kept: Vec<Vec<FilterChain>> = match old {
             Some(old)
                 if old.presets_version == settings.presets_version
                     && old.screens.len() == areas.len() =>
             {
+                parameters_applied = old.parameters_applied;
                 old.screens
                     .iter_mut()
                     .map(|screen| std::mem::take(&mut screen.chains))
@@ -483,17 +514,12 @@ impl Gpu {
             }
             _ => Vec::new(),
         };
-        let parameters_applied = if kept.is_empty() {
-            0
-        } else {
-            settings.parameters.len()
-        };
         let mut shaded = Shaded {
             screens: Vec::new(),
             composed: None,
             view: vk::ImageView::null(),
             extent,
-            placements: placements.clone(),
+            version,
             presets_version: settings.presets_version,
             parameters_applied,
         };
@@ -505,8 +531,8 @@ impl Gpu {
         for (area, placement) in areas.iter().zip(&placements) {
             let size = upright(area, placement.turn);
             let input_extent = vk::Extent2D {
-                width: size.0 / multiple,
-                height: size.1 / multiple,
+                width: (size.0 / multiple).max(1),
+                height: (size.1 / multiple).max(1),
             };
             let input = match self.canvas(device, PRESET_FORMAT, input_extent, true) {
                 Ok(input) => input,
@@ -630,13 +656,7 @@ impl Gpu {
 
     unsafe fn destroy_shaded(&self, device: &Device, shaded: Shaded) {
         for screen in shaded.screens {
-            let sets = [screen.picture_set, screen.output_set];
-            for set in sets
-                .into_iter()
-                .filter(|set| *set != vk::DescriptorSet::null())
-            {
-                let _ = device.core.free_descriptor_sets(self.pool, &[set]);
-            }
+            self.free_sets(device, &[screen.picture_set, screen.output_set]);
             // Dropping a preset frees its own Vulkan objects.
             drop(screen.chains);
             self.destroy_canvas(device, screen.input);
@@ -652,7 +672,7 @@ impl Gpu {
     /// Records one pass of the layer's pipeline into `canvas`. Each draw is the descriptor set to
     /// sample, the rectangle of the canvas to fill, the turn that takes a point of that rectangle
     /// to a point of the sampled image, and the `gamma` constant of `shaders/copy.frag`.
-    unsafe fn draw(
+    pub unsafe fn draw(
         &mut self,
         device: &Device,
         command: vk::CommandBuffer,
@@ -962,7 +982,7 @@ impl Device {
         let Some(gpu) = state.gpu.as_mut() else {
             return;
         };
-        let mut ready = Vec::new();
+        let mut ready = HashMap::new();
         for (view, picture) in state.pictures.iter_mut() {
             let Some(image) = state.images.get(&picture.image) else {
                 continue;
@@ -970,7 +990,7 @@ impl Device {
             let current = picture.shaded.as_ref().is_some_and(|shaded| {
                 shaded.presets_version == settings.presets_version
                     && shaded.extent == image.extent
-                    && (picture.placements.is_empty() || shaded.placements == picture.placements)
+                    && shaded.version == picture.version
             });
             if !current && picture.failed != Some(settings.presets_version) {
                 let made = gpu.shaded(
@@ -981,8 +1001,8 @@ impl Device {
                     picture.layout,
                     image.format,
                     image.extent,
-                    &picture.placements,
-                    state.native,
+                    picture.screens(image.extent, state.native),
+                    picture.version,
                     settings,
                     picture.shaded.as_mut(),
                 );
@@ -1016,7 +1036,9 @@ impl Device {
             }
             shaded.parameters_applied = settings.parameters.len();
             match gpu.shade(self, command, shaded, image.format, state.frame) {
-                Ok(()) => ready.push(*view),
+                Ok(()) => {
+                    ready.insert(*view, shaded.view);
+                }
                 Err(error) => {
                     state.status = Some(error);
                     picture.failed = Some(settings.presets_version);
@@ -1029,12 +1051,13 @@ impl Device {
         if let Some(recording) = state.recordings.get_mut(&command) {
             recording.ready = ready;
         }
+        self.choose_probe(state, command);
         // Even a picture that failed may have left the layer's pipeline bound.
         self.restore(state, command);
     }
 
     /// Binds again what the program had bound before the layer's draws replaced it.
-    unsafe fn restore(&self, state: &mut State, command: vk::CommandBuffer) {
+    pub unsafe fn restore(&self, state: &mut State, command: vk::CommandBuffer) {
         let core = &self.core;
         let point = vk::PipelineBindPoint::GRAPHICS;
         let Some(recording) = state.recordings.get(&command) else {
@@ -1049,8 +1072,16 @@ impl Device {
         if let Some(scissor) = recording.scissor {
             core.cmd_set_scissor(command, 0, &[scissor]);
         }
-        if let Some((buffer, offset)) = recording.vertex_buffer {
-            core.cmd_bind_vertex_buffers(command, 0, &[buffer], &[offset]);
+        if let Some(blend_constants) = recording.blend_constants {
+            core.cmd_set_blend_constants(command, &blend_constants);
+        }
+        for (binding, bound) in recording.vertex_buffers.iter().enumerate() {
+            if let Some((buffer, offset)) = bound {
+                core.cmd_bind_vertex_buffers(command, binding as u32, &[*buffer], &[*offset]);
+            }
+        }
+        if let Some((buffer, offset, kind)) = recording.index_buffer {
+            core.cmd_bind_index_buffer(command, buffer, offset, kind);
         }
         for constants in &recording.constants {
             let (layout, stages) = (constants.layout, constants.stages);
@@ -1062,6 +1093,7 @@ impl Device {
             .filter(|index| recording.sets[*index].set != vk::DescriptorSet::null())
             .collect();
         slots.sort_by_key(|index| recording.sets[*index].sequence);
+        let ready = recording.ready.clone();
         for index in slots {
             let Some(bound) = state
                 .recordings
@@ -1072,7 +1104,7 @@ impl Device {
             };
             let first = index as u32;
             let sets = self
-                .substitute(state, command, bound.layout, first, &[bound.set])
+                .substitute(state, command, bound.layout, first, &[bound.set], &ready)
                 .unwrap_or_else(|| vec![bound.set]);
             core.cmd_bind_descriptor_sets(
                 command,
@@ -1085,8 +1117,8 @@ impl Device {
         }
     }
 
-    /// Returns `sets` with each set that names a picture replaced by a copy that names the
-    /// picture's shaded image, or nothing when no set names a picture that is ready.
+    /// Returns `sets` with each set that names an image view in `replaced` exchanged for a copy
+    /// of the set that names the view's replacement, or nothing when no set names such a view.
     /// `layout` and `first` are the arguments of the program's `vkCmdBindDescriptorSets`.
     pub unsafe fn substitute(
         &self,
@@ -1095,14 +1127,14 @@ impl Device {
         layout: vk::PipelineLayout,
         first: u32,
         sets: &[vk::DescriptorSet],
+        replaced: &HashMap<vk::ImageView, vk::ImageView>,
     ) -> Option<Vec<vk::DescriptorSet>> {
-        let ready = &state.recordings.get(&command)?.ready;
-        if ready.is_empty() {
+        if replaced.is_empty() {
             return None;
         }
         let set_layouts = state.pipeline_layouts.get(&layout)?;
         let gpu = state.gpu.as_ref()?;
-        let mut replaced = None;
+        let mut exchanged = None;
         let mut used = Vec::new();
         for (index, set) in sets.iter().enumerate() {
             let Some(shadow) = state.sets.get(set) else {
@@ -1122,21 +1154,17 @@ impl Device {
             let images: Vec<_> = shadow
                 .entries
                 .iter()
-                .filter(|entry| ready.contains(&entry.info.image_view))
+                .filter(|entry| replaced.contains_key(&entry.info.image_view))
                 .filter(|entry| {
                     bindings.bindings.iter().any(|(binding, kind, count)| {
                         (*binding, *kind) == (entry.binding, entry.kind) && entry.element < *count
                     })
                 })
                 .filter_map(|entry| {
-                    let shaded = state
-                        .pictures
-                        .get(&entry.info.image_view)?
-                        .shaded
-                        .as_ref()?;
+                    let replacement = *replaced.get(&entry.info.image_view)?;
                     let info = vk::DescriptorImageInfo::default()
                         .sampler(entry.info.sampler)
-                        .image_view(shaded.view)
+                        .image_view(replacement)
                         .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL);
                     Some((entry.binding, entry.element, entry.kind, [info]))
                 })
@@ -1176,11 +1204,11 @@ impl Device {
                 })
                 .collect();
             self.core.update_descriptor_sets(&writes, &[]);
-            replaced.get_or_insert_with(|| sets.to_vec())[index] = clone.set;
+            exchanged.get_or_insert_with(|| sets.to_vec())[index] = clone.set;
             used.push((bindings.id, clone));
         }
         state.recordings.get_mut(&command)?.clones.append(&mut used);
-        replaced
+        exchanged
     }
 
     /// Takes back the layer's descriptor sets that a command buffer used. Call it when the
@@ -1221,9 +1249,17 @@ impl Device {
                 _ => state.retired.push((retired, shaded)),
             }
         }
+        let kits = std::mem::take(&mut state.retired_kits);
+        for (retired, kit) in kits {
+            match &state.gpu {
+                Some(gpu) if old(retired) => gpu.destroy_kit(self, kit),
+                _ => state.retired_kits.push((retired, kit)),
+            }
+        }
         if !all {
             return;
         }
+        state.pending = None;
         let pictures = std::mem::take(&mut state.pictures);
         let recordings = std::mem::take(&mut state.recordings);
         let clones = std::mem::take(&mut state.clones);
@@ -1240,6 +1276,9 @@ impl Device {
         if let Some(gpu) = state.gpu.take() {
             for shaded in pictures.into_values().filter_map(|picture| picture.shaded) {
                 gpu.destroy_shaded(self, shaded);
+            }
+            if let Some(kit) = state.kit.take() {
+                gpu.destroy_kit(self, kit);
             }
             gpu.destroy(self);
         }
