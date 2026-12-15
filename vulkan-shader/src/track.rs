@@ -328,11 +328,23 @@ impl Recording {
     }
 }
 
+/// What the layer keeps of one of the program's image views that is not a plain 2D view.
+#[derive(Clone, Copy)]
+pub struct ViewShape {
+    pub kind: vk::ImageViewType,
+    pub format: vk::Format,
+    /// The first mip level and array layer that the view shows.
+    pub level: u32,
+    pub layer: u32,
+}
+
 pub struct State {
     pub frame: u64,
     image_count: u32,
     pub images: HashMap<vk::Image, Image>,
     pub views: HashMap<vk::ImageView, vk::Image>,
+    /// The views that are not plain 2D views, such as the 2D array views Dolphin makes of every texture.
+    pub view_shapes: HashMap<vk::ImageView, ViewShape>,
     pub framebuffers: HashMap<vk::Framebuffer, Vec<vk::ImageView>>,
     pub passes: HashMap<vk::RenderPass, PassShape>,
     pub pipelines: HashMap<vk::Pipeline, Pipeline>,
@@ -381,6 +393,7 @@ impl State {
             image_count: 0,
             images: HashMap::new(),
             views: HashMap::new(),
+            view_shapes: HashMap::new(),
             framebuffers: HashMap::new(),
             passes: HashMap::new(),
             pipelines: HashMap::new(),

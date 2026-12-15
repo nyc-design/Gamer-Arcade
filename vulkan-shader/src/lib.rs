@@ -314,7 +314,18 @@ unsafe extern "system" fn create_image_view(
     let device = device_of(handle);
     let result = (device.core.fp_v1_0().create_image_view)(handle, info, allocator, out);
     if result == vk::Result::SUCCESS {
-        device.state().views.insert(*out, (*info).image);
+        let mut state = device.state();
+        state.views.insert(*out, (*info).image);
+        if (*info).view_type != vk::ImageViewType::TYPE_2D {
+            let range = (*info).subresource_range;
+            let shape = track::ViewShape {
+                kind: (*info).view_type,
+                format: (*info).format,
+                level: range.base_mip_level,
+                layer: range.base_array_layer,
+            };
+            state.view_shapes.insert(*out, shape);
+        }
     }
     result
 }
@@ -328,6 +339,7 @@ unsafe extern "system" fn destroy_image_view(
     {
         let mut state = device.state();
         state.views.remove(&view);
+        state.view_shapes.remove(&view);
         let pictures = state.pictures.remove(&view).into_iter().collect();
         device.retire(&mut state, pictures);
     }

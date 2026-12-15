@@ -42,6 +42,9 @@ pub struct Kit {
     readable: Canvas,
     pattern: Canvas,
     black: Canvas,
+    /// 2D array views of `pattern` and `black`, for a program that samples 2D array views.
+    pattern_array: vk::ImageView,
+    black_array: vk::ImageView,
     output_set: vk::DescriptorSet,
     black_set: vk::DescriptorSet,
     buffer: vk::Buffer,
@@ -171,6 +174,8 @@ impl Gpu {
             readable: Canvas::NONE,
             pattern: Canvas::NONE,
             black: Canvas::NONE,
+            pattern_array: vk::ImageView::null(),
+            black_array: vk::ImageView::null(),
             output_set: vk::DescriptorSet::null(),
             black_set: vk::DescriptorSet::null(),
             buffer: vk::Buffer::null(),
@@ -199,6 +204,10 @@ impl Gpu {
                 height: 1,
             };
             kit.black = self.canvas(device, PRESET_FORMAT, one, true)?;
+            let array = vk::ImageViewType::TYPE_2D_ARRAY;
+            kit.pattern_array =
+                self.view_of(device, kit.pattern.image, PRESET_FORMAT, array, 0, 0)?;
+            kit.black_array = self.view_of(device, kit.black.image, PRESET_FORMAT, array, 0, 0)?;
             let sampled = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
             kit.output_set = self.sampling_set(device, views[output], sampled, false)?;
             kit.black_set = self.sampling_set(device, kit.black.view, sampled, false)?;
@@ -242,6 +251,8 @@ impl Gpu {
         core.free_memory(kit.memory, None);
         self.free_sets(device, &[kit.output_set, kit.black_set]);
         core.destroy_framebuffer(kit.framebuffer, None);
+        core.destroy_image_view(kit.pattern_array, None);
+        core.destroy_image_view(kit.black_array, None);
         for canvas in kit
             .attachments
             .into_iter()
@@ -274,6 +285,9 @@ impl Device {
                         .all(|(format, samples, ..)| *samples == one_sample && !is_depth(*format))
             });
         if !plain {
+            if state.debug && state.frame.is_multiple_of(600) {
+                eprintln!("gamer-vulkan-shader: no measurement, the pass is not a plain one");
+            }
             return;
         }
         recording.probing = recording.ready.keys().find_map(|view| {
@@ -324,6 +338,13 @@ impl Device {
             return;
         };
         if draws.is_empty() || !repeatable || pass.output >= shape.attachments.len() {
+            if state.debug {
+                eprintln!(
+                    "gamer-vulkan-shader: no measurement of {view:?}: {} of {} draws sample it",
+                    draws.len(),
+                    pass.draws.len()
+                );
+            }
             return;
         }
         let layouts: Vec<_> = shape
@@ -406,11 +427,18 @@ impl Device {
             self.transition(command, canvas.image, layout, *first);
         }
 
-        let mut replaced: HashMap<_, _> = shaded
-            .iter()
-            .map(|other| (*other, kit.black.view))
-            .collect();
-        replaced.insert(view, kit.pattern.view);
+        let is_array = |view: &vk::ImageView| state.view_shapes.contains_key(view);
+        let black = |view: &vk::ImageView| match is_array(view) {
+            true => kit.black_array,
+            false => kit.black.view,
+        };
+        let mut replaced: HashMap<_, _> =
+            shaded.iter().map(|other| (*other, black(other))).collect();
+        let pattern = match is_array(&view) {
+            true => kit.pattern_array,
+            false => kit.pattern.view,
+        };
+        replaced.insert(view, pattern);
         let begin = vk::RenderPassBeginInfo::default()
             .render_pass(pass.render_pass)
             .framebuffer(kit.framebuffer)
@@ -570,6 +598,12 @@ impl Device {
         if !self.core.get_event_status(kit.event).unwrap_or(false) {
             // The program may never have submitted the command buffer.
             if frame > pending.started + PROBE_FRAMES_WAITED {
+                if state.debug {
+                    eprintln!(
+                        "gamer-vulkan-shader: the measurement of {:?} did not arrive",
+                        pending.view
+                    );
+                }
                 state.pending = None;
                 state
                     .retired_kits
@@ -595,8 +629,8 @@ impl Device {
         };
         if state.debug {
             eprintln!(
-                "gamer-vulkan-shader: screen {} measured as {placement:?}",
-                pending.screen
+                "gamer-vulkan-shader: screen {} of the {}x{} picture {:?} measured as {placement:?}",
+                pending.screen, extent.width, extent.height, pending.view
             );
         }
         match placement {

@@ -10,7 +10,7 @@
 //! upright screen is the whole picture, draw the results into `Shaded::composed`, which is
 //! arranged and turned as the picture is.
 
-use crate::track::{Picture, Recording, SetLayout, State};
+use crate::track::{Picture, Recording, SetLayout, State, ViewShape};
 use crate::Device;
 use ash::vk;
 use gamer_shader_common::areas::{screen_areas, Area};
@@ -124,6 +124,10 @@ pub struct Shaded {
     composed: Option<Canvas>,
     /// The image view to show in the picture's place.
     pub view: vk::ImageView,
+    /// The layer's 2D view of the program's image, when the program's own view is a 2D array.
+    source: vk::ImageView,
+    /// The layer's 2D array view of its result, which is then `view`.
+    shown: vk::ImageView,
     /// What the images and presets were made for.
     extent: vk::Extent2D,
     /// The `version` of the picture's placements that the images were made for.
@@ -446,6 +450,30 @@ impl Gpu {
         }
     }
 
+    /// Makes a view of `kind` of one mip level and one array layer of `image`.
+    pub unsafe fn view_of(
+        &self,
+        device: &Device,
+        image: vk::Image,
+        format: vk::Format,
+        kind: vk::ImageViewType,
+        level: u32,
+        layer: u32,
+    ) -> ash::prelude::VkResult<vk::ImageView> {
+        let range = vk::ImageSubresourceRange::default()
+            .aspect_mask(vk::ImageAspectFlags::COLOR)
+            .base_mip_level(level)
+            .level_count(1)
+            .base_array_layer(layer)
+            .layer_count(1);
+        let info = vk::ImageViewCreateInfo::default()
+            .image(image)
+            .view_type(kind)
+            .format(format)
+            .subresource_range(range);
+        device.core.create_image_view(&info, None)
+    }
+
     pub unsafe fn destroy_canvas(&self, device: &Device, canvas: Canvas) {
         let core = &device.core;
         core.destroy_framebuffer(canvas.framebuffer, None);
@@ -490,7 +518,7 @@ impl Gpu {
         device: &Device,
         queue: vk::Queue,
         command: vk::CommandBuffer,
-        view: vk::ImageView,
+        view: (vk::ImageView, vk::Image, Option<ViewShape>),
         layout: vk::ImageLayout,
         format: vk::Format,
         extent: vk::Extent2D,
@@ -518,6 +546,8 @@ impl Gpu {
             screens: Vec::new(),
             composed: None,
             view: vk::ImageView::null(),
+            source: vk::ImageView::null(),
+            shown: vk::ImageView::null(),
             extent,
             version,
             presets_version: settings.presets_version,
@@ -528,6 +558,25 @@ impl Gpu {
             Err(error)
         };
         let vulkan = |error: vk::Result| error.to_string();
+        // The layer's shaders sample a plain 2D image, and the program's shader samples the kind
+        // of view it made. So a 2D array view is read through a 2D view of its first layer, and
+        // the result is handed over as a 2D array view. Only that first layer is shaded.
+        let (mut view, image, shape) = view;
+        let array = vk::ImageViewType::TYPE_2D_ARRAY;
+        if let Some(shape) = shape {
+            if shape.kind != array {
+                let error = format!("a picture with a {:?} view is not shaded", shape.kind);
+                return failed(self, shaded, error);
+            }
+            let plain = vk::ImageViewType::TYPE_2D;
+            match self.view_of(device, image, shape.format, plain, shape.level, shape.layer) {
+                Ok(source) => {
+                    shaded.source = source;
+                    view = source;
+                }
+                Err(error) => return failed(self, shaded, vulkan(error)),
+            }
+        }
         for (area, placement) in areas.iter().zip(&placements) {
             let size = upright(area, placement.turn);
             let input_extent = vk::Extent2D {
@@ -607,6 +656,12 @@ impl Gpu {
         let whole = areas.len() == 1 && placements[0].turn == Turn::UPRIGHT && !is_srgb(format);
         if let (true, Some(last)) = (whole, shaded.screens[0].outputs.last()) {
             shaded.view = last.view;
+            if shape.is_some() {
+                match self.view_of(device, last.image, last.format, array, 0, 0) {
+                    Ok(shown) => (shaded.shown, shaded.view) = (shown, shown),
+                    Err(error) => return failed(self, shaded, vulkan(error)),
+                }
+            }
             return Ok(shaded);
         }
         let enlarged = |picture: u32, shown: u32, area: u32| {
@@ -635,6 +690,12 @@ impl Gpu {
         };
         shaded.view = composed.view;
         shaded.composed = Some(composed);
+        if shape.is_some() {
+            match self.view_of(device, composed.image, composed.format, array, 0, 0) {
+                Ok(shown) => (shaded.shown, shaded.view) = (shown, shown),
+                Err(error) => return failed(self, shaded, vulkan(error)),
+            }
+        }
         for index in 0..shaded.screens.len() {
             let screen = &shaded.screens[index];
             let last = screen
@@ -655,6 +716,8 @@ impl Gpu {
     }
 
     unsafe fn destroy_shaded(&self, device: &Device, shaded: Shaded) {
+        device.core.destroy_image_view(shaded.source, None);
+        device.core.destroy_image_view(shaded.shown, None);
         for screen in shaded.screens {
             self.free_sets(device, &[screen.picture_set, screen.output_set]);
             // Dropping a preset frees its own Vulkan objects.
@@ -997,7 +1060,7 @@ impl Device {
                     self,
                     state.queue,
                     command,
-                    *view,
+                    (*view, picture.image, state.view_shapes.get(view).copied()),
                     picture.layout,
                     image.format,
                     image.extent,
