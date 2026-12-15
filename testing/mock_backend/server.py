@@ -9,7 +9,7 @@
 Commands are queued through /admin, signed with the test key in testing/keys/, and released in
 dependency order. Test control:
 
-    POST /admin/codes                    {"arcade_id": "a1"} -> {"code": …}   an enrolment code
+    POST /admin/codes                    {"arcade_id": "a1"} -> {"code": …}   an enrollment code
     POST /admin/commands                 {"arcade_id", "kind", "runs_on", "procedure", "parameters",
                                           "secrets", "session_id", "depends_on": [command ids],
                                           "script": optional text instead of procedures/dist/<procedure>.py,
@@ -47,7 +47,7 @@ signing_key = Ed25519PrivateKey.from_private_bytes(key_seed)
 redis = redis_client.from_url(options.redis)
 
 application = FastAPI()
-codes: dict[str, str] = {}  # enrolment code -> arcade ID
+codes: dict[str, str] = {}  # enrollment code -> arcade ID
 credentials: dict[str, str] = {}  # arcade ID -> credential
 commands: dict[str, dict] = {}
 faults = {"drop_claim_responses": 0, "fail_reports": 0, "revoked": []}
@@ -91,8 +91,8 @@ def signed(command: dict) -> dict:
     }
 
 
-@application.post("/api/arcades/enrol")
-async def enrol(body: dict):
+@application.post("/api/arcades/enroll")
+async def enroll(body: dict):
     arcade_id = codes.pop(body.get("code", ""), None)
     if arcade_id is None:
         raise HTTPException(403)

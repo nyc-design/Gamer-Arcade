@@ -341,7 +341,7 @@ mod tests {
     fn journal_round_trip_numbers_markers_and_caps_the_log_tail() {
         let folder = tempfile::tempdir().unwrap();
         let journal = Journal::new(StateDir::new(Some(folder.path().to_path_buf())));
-        let enrolment = crate::state::Enrolment {
+        let enrollment = crate::state::Enrollment {
             backend: "http://127.0.0.1:1".into(),
             arcade_id: "a1".into(),
             credential: "x".into(),
@@ -351,7 +351,7 @@ mod tests {
         let mut tracked = Tracked {
             entry: entry(State::Started, RunsOn::Host),
             journal: journal.clone(),
-            backend: Arc::new(Backend::new(&enrolment).unwrap()),
+            backend: Arc::new(Backend::new(&enrollment).unwrap()),
         };
         tracked.absorb_line(r#"::progress:: {"n": 1}"#);
         tracked.absorb_line(&"é".repeat(5000));

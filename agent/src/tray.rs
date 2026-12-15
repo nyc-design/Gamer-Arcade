@@ -1,4 +1,4 @@
-//! The `tray` subcommand: the same loop as `run`, with a tray icon, a menu that enrols without a
+//! The `tray` subcommand: the same loop as `run`, with a tray icon, a menu that enrolls without a
 //! terminal, a log file, and registration to start at login.
 
 use std::fs;
@@ -19,7 +19,7 @@ use crate::backend;
 use crate::state::{StateDir, default_arcade_name, write_atomic, write_json_atomic};
 
 const APP_NAME: &str = "Gamer Arcade";
-/// The backend address that the enrol dialog starts with. Empty when the build did not set it.
+/// The backend address that the enroll dialog starts with. Empty when the build did not set it.
 const DEFAULT_BACKEND_URL: &str = match option_env!("GAMER_BACKEND_URL") {
     Some(url) => url,
     None => "",
@@ -30,7 +30,7 @@ const WINDOWS_RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\R
 /// The autostart entry that the `.deb` package installs for every user.
 const PACKAGED_AUTOSTART_ENTRY: &str = "/etc/xdg/autostart/gamer-arcade.desktop";
 const STATUS_REFRESH: Duration = Duration::from_secs(1);
-const ENROLMENT_POLL: Duration = Duration::from_secs(2);
+const ENROLLMENT_POLL: Duration = Duration::from_secs(2);
 const LOOP_RETRY: Duration = Duration::from_secs(10);
 /// A log file larger than this is renamed to `agent.log.old` at the next start.
 const LOG_SIZE_LIMIT: u64 = 5 * 1024 * 1024;
@@ -85,14 +85,14 @@ pub fn run(state_dir: StateDir) -> anyhow::Result<()> {
     runtime.spawn(run_loop(state_dir.clone(), status.clone(), proxy));
 
     let status_item = MenuItem::new("Starting", false, None);
-    let enrol_item = MenuItem::new("Enrol with a code…", true, None);
+    let enroll_item = MenuItem::new("Enroll with a code…", true, None);
     let logs_item = MenuItem::new("Open logs", true, None);
     let quit_item = MenuItem::new("Quit", true, None);
     let menu = Menu::new();
     menu.append_items(&[
         &status_item,
         &PredefinedMenuItem::separator(),
-        &enrol_item,
+        &enroll_item,
         &logs_item,
         &quit_item,
     ])?;
@@ -112,7 +112,7 @@ pub fn run(state_dir: StateDir) -> anyhow::Result<()> {
                     }
                 }
                 let line: String = status
-                    .line(state_dir.enrolment_file().exists())
+                    .line(state_dir.enrollment_file().exists())
                     .chars()
                     .take(STATUS_LINE_LENGTH)
                     .collect();
@@ -129,13 +129,13 @@ pub fn run(state_dir: StateDir) -> anyhow::Result<()> {
             Event::UserEvent(TrayEvent::Menu(id)) if id == *logs_item.id() => {
                 open_logs(state_dir.log_file());
             }
-            Event::UserEvent(TrayEvent::Menu(id)) if id == *enrol_item.id() => {
-                // One enrol dialog at a time.
+            Event::UserEvent(TrayEvent::Menu(id)) if id == *enroll_item.id() => {
+                // One enroll dialog at a time.
                 if !enrolling.swap(true, Ordering::SeqCst) {
                     let (state_dir, status) = (state_dir.clone(), status.clone());
                     let (runtime, enrolling) = (runtime.handle().clone(), enrolling.clone());
                     std::thread::spawn(move || {
-                        enrol_from_dialogs(&state_dir, &status, &runtime);
+                        enroll_from_dialogs(&state_dir, &status, &runtime);
                         enrolling.store(false, Ordering::SeqCst);
                     });
                 }
@@ -195,8 +195,8 @@ fn build_tray_icon(menu: &Menu) -> anyhow::Result<TrayIcon> {
 /// Sends `TrayEvent::Quit` when the loop ends because of Ctrl-C or SIGTERM.
 async fn run_loop(state_dir: StateDir, status: Arc<Status>, proxy: EventLoopProxy<TrayEvent>) {
     loop {
-        if !state_dir.enrolment_file().exists() {
-            tokio::time::sleep(ENROLMENT_POLL).await;
+        if !state_dir.enrollment_file().exists() {
+            tokio::time::sleep(ENROLLMENT_POLL).await;
             continue;
         }
         match agent::run_with_status(state_dir.clone(), status.clone()).await {
@@ -214,21 +214,21 @@ async fn run_loop(state_dir: StateDir, status: Arc<Status>, proxy: EventLoopProx
     }
 }
 
-/// Asks for the enrolment code and the backend address, enrols, and stores the enrolment.
-/// `run_loop` starts the loop when the enrolment file appears. A failure becomes the status line.
-fn enrol_from_dialogs(state_dir: &StateDir, status: &Status, runtime: &tokio::runtime::Handle) {
-    let Some(code) = ask("Enrolment code shown by the Gamer app:", "") else {
+/// Asks for the enrollment code and the backend address, enrolls, and stores the enrollment.
+/// `run_loop` starts the loop when the enrollment file appears. A failure becomes the status line.
+fn enroll_from_dialogs(state_dir: &StateDir, status: &Status, runtime: &tokio::runtime::Handle) {
+    let Some(code) = ask("Enrollment code shown by the Gamer app:", "") else {
         return;
     };
     let Some(backend_url) = ask("Address of the Gamer backend:", DEFAULT_BACKEND_URL) else {
         return;
     };
-    let was_enrolled = state_dir.enrolment_file().exists();
+    let was_enrolled = state_dir.enrollment_file().exists();
     let stored = runtime
-        .block_on(backend::enrol(&backend_url, &code, &default_arcade_name()))
-        .and_then(|enrolment| {
-            write_json_atomic(&state_dir.enrolment_file(), &enrolment)?;
-            Ok(enrolment.arcade_id)
+        .block_on(backend::enroll(&backend_url, &code, &default_arcade_name()))
+        .and_then(|enrollment| {
+            write_json_atomic(&state_dir.enrollment_file(), &enrollment)?;
+            Ok(enrollment.arcade_id)
         });
     match stored {
         Ok(arcade_id) => {
@@ -239,7 +239,7 @@ fn enrol_from_dialogs(state_dir: &StateDir, status: &Status, runtime: &tokio::ru
             }
         }
         Err(error) => {
-            let error = format!("enrolment failed: {error:#}");
+            let error = format!("enrollment failed: {error:#}");
             tracing::error!(error);
             status.set_error(Some(error));
         }
@@ -247,7 +247,7 @@ fn enrol_from_dialogs(state_dir: &StateDir, status: &Status, runtime: &tokio::ru
 }
 
 /// Starts this program again and ends this process. A loop that already runs keeps the old
-/// enrolment, so a new enrolment needs a new process. Running scripts survive this as they
+/// enrollment, so a new enrollment needs a new process. Running scripts survive this as they
 /// survive every restart of the agent.
 fn restart() -> ! {
     let started = launch_path().and_then(|program| {
@@ -303,7 +303,7 @@ fn ask(prompt: &str, default: &str) -> Option<String> {
         let answer = String::from_utf8_lossy(&output.stdout).trim().to_string();
         return (output.status.success() && !answer.is_empty()).then_some(answer);
     }
-    tracing::error!("cannot ask for the enrolment code: install zenity or kdialog");
+    tracing::error!("cannot ask for the enrollment code: install zenity or kdialog");
     None
 }
 

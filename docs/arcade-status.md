@@ -7,7 +7,7 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 | Part | Where | State |
 |---|---|---|
 | Contract, version 1 | `contract/` | Written. The backend in `nyc-design/Gamer` does not implement it yet; its stubs (Gamer pull request 23) still describe the older shape. |
-| Arcade Agent | `agent/` | Enrols, subscribes, claims, verifies, runs host and environment commands, keeps a journal, recovers after a restart. |
+| Arcade Agent | `agent/` | Enrolls, subscribes, claims, verifies, runs host and environment commands, keeps a journal, recovers after a restart. |
 | Procedures | `procedures/` | boot, network, mount, cache, configure, stream, launch, apply, action, stop, flush, unmount, shutdown. `launch` also turns on the shader pass and makes the emulator's first window fill the stream; `action` lists windows and places one on any device's screen; `stop` closes the emulator's windows; `apply` also sets the sound's volume. `apply` sets the pad mapping, the replay buffer and the appearance; `action` takes a screenshot, saves the replay or presses a key. Both were run by hand in the Mac guest and not through the agent. `stop` is not written; stopping a session is cancelling its launch command. |
 | Mocks | `testing/mock_backend/`, `testing/mock_webdav/` | Follow the contract and the write rules of the session WebDAV, with fault switches. |
 | Image | `image/` | Adds Python, the `gamer` user's SSH key from a boot credential, and the data disk at `/var/lib/gamer`. |
@@ -41,7 +41,7 @@ Both tests need a machine that can boot the image: a VM runtime folder and an im
 # Storage: against an environment that is already running. g1 is an ssh wrapper that runs its arguments as root in the guest.
 python3 testing/storage/run.py --guest ~/gamer-build/g1
 
-# Whole session: starts the mocks, enrols a fresh agent, boots the environment itself.
+# Whole session: starts the mocks, enrolls a fresh agent, boots the environment itself.
 docker run -d --name gamer-test-redis -p 127.0.0.1:6399:6379 redis:7-alpine
 (cd agent && cargo build --release)
 python3 testing/session/run.py --agent agent/target/release/gamer-arcade-agent \

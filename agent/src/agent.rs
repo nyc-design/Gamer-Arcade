@@ -14,7 +14,7 @@ use crate::backend::{Backend, ClaimError, Finish, Reason, Sent};
 use crate::environment::{self, ExecFactory};
 use crate::host::{self, Payload, RunContext};
 use crate::journal::{Entry, Journal, Recovery, State, Tracked, recovery_decision};
-use crate::state::{Enrolment, StateDir, read_json};
+use crate::state::{Enrollment, StateDir, read_json};
 use crate::verify::{COMPILED_KEYS, Command, Refusal, RunsOn, decode_keys, valid_id, verify};
 
 const RECONNECT_START: Duration = Duration::from_secs(1);
@@ -45,7 +45,7 @@ impl Status {
         *self.error.lock().unwrap_or_else(PoisonError::into_inner) = error;
     }
 
-    /// Returns the status line. `enrolled` says whether the enrolment file exists.
+    /// Returns the status line. `enrolled` says whether the enrollment file exists.
     pub fn line(&self, enrolled: bool) -> String {
         let error = self.error.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(error) = &*error {
@@ -85,8 +85,8 @@ pub async fn run(state_dir: StateDir) -> anyhow::Result<()> {
 
 /// Does what `run` does and keeps `status` up to date while it runs.
 pub async fn run_with_status(state_dir: StateDir, status: Arc<Status>) -> anyhow::Result<()> {
-    let enrolment: Enrolment = read_json(&state_dir.enrolment_file())?
-        .context("this arcade is not enrolled: run the `enrol` subcommand first")?;
+    let enrollment: Enrollment = read_json(&state_dir.enrollment_file())?
+        .context("this arcade is not enrolled: run the `enroll` subcommand first")?;
     let config = state_dir
         .load_config()
         .context("config.json cannot be read")?;
@@ -102,12 +102,12 @@ pub async fn run_with_status(state_dir: StateDir, status: Arc<Status>) -> anyhow
 
     let (events, mut events_receiver) = mpsc::unbounded_channel();
     let mut agent = Agent {
-        arcade_id: enrolment.arcade_id.clone(),
+        arcade_id: enrollment.arcade_id.clone(),
         journal: Journal::new(state_dir.clone()),
-        backend: Arc::new(Backend::new(&enrolment)?),
+        backend: Arc::new(Backend::new(&enrollment)?),
         context: Arc::new(RunContext {
             state_dir: state_dir.clone(),
-            arcade_id: enrolment.arcade_id.clone(),
+            arcade_id: enrollment.arcade_id.clone(),
             uv: config.uv.unwrap_or_else(host::default_uv),
         }),
         keys,
@@ -122,8 +122,8 @@ pub async fn run_with_status(state_dir: StateDir, status: Arc<Status>) -> anyhow
     agent.recover().await;
     agent.publish_running();
     tokio::spawn(subscribe_forever(
-        enrolment.redis_url.clone(),
-        enrolment.redis_channel.clone(),
+        enrollment.redis_url.clone(),
+        enrollment.redis_channel.clone(),
         events,
         status,
     ));
@@ -368,7 +368,7 @@ impl Agent {
                 );
                 self.revoked = true;
                 self.status
-                    .set_error(Some("this arcade was revoked, enrol it again".to_string()));
+                    .set_error(Some("this arcade was revoked, enroll it again".to_string()));
                 return;
             }
             Err(ClaimError::Other(error)) => {

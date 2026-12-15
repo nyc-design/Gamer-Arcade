@@ -6,12 +6,12 @@ Version 1 differs from the stubs in Gamer pull request 23 in three ways, all agr
 
 - A command carries a fixed procedure script and its values as separate JSON. The values are no longer written into the script text.
 - The signature covers one JSON text, the envelope, exactly as the server sent it.
-- An arcade enrols with a one-time code and then calls with its own credential.
+- An arcade enrolls with a one-time code and then calls with its own credential.
 
-## Enrolment
+## Enrollment
 
 ```
-POST /api/arcades/enrol
+POST /api/arcades/enroll
 {"code": "K7M2-9QXD", "name": "Living room PC", "os": "windows", "arch": "x86_64", "agent_version": "0.1.0"}
 
 200 {"arcade_id": "a1", "credential": "<opaque>", "redis_url": "rediss://…", "redis_channel": "arcade:a1"}

@@ -65,7 +65,7 @@ fn command_id_of(command: &Value) -> String {
     envelope["command_id"].as_str().unwrap().to_string()
 }
 
-async fn enrol(State(fake): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+async fn enroll(State(fake): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
     let fake = fake.lock().unwrap();
     if body["code"] != "GOOD-CODE"
         || body["os"].as_str().is_none()
@@ -230,7 +230,7 @@ impl Harness {
             ..Fake::default()
         }));
         let router = Router::new()
-            .route("/api/arcades/enrol", post(enrol))
+            .route("/api/arcades/enroll", post(enroll))
             .route("/api/arcades/{arcade}/commands/claim", post(claim))
             .route(
                 "/api/arcades/{arcade}/commands/{command}/markers",
@@ -265,7 +265,7 @@ impl Harness {
             &json!({"uv": uv, "test_keys": {"test-1": public_key}}),
         );
         harness.write(
-            "enrolment.json",
+            "enrollment.json",
             &json!({"backend": harness.backend_url, "arcade_id": ARCADE,
             "credential": CREDENTIAL, "redis_url": redis_url, "redis_channel": channel}),
         );
@@ -434,14 +434,14 @@ time.sleep(300)
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn enrols_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
+async fn enrolls_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
     let mut harness = Harness::new(redis_url()).await;
-    std::fs::remove_file(harness.state_dir().join("enrolment.json")).unwrap();
-    let enrol = |code: &str| {
+    std::fs::remove_file(harness.state_dir().join("enrollment.json")).unwrap();
+    let enroll = |code: &str| {
         harness
             .agent_command()
             .args([
-                "enrol",
+                "enroll",
                 "--backend",
                 &harness.backend_url,
                 "--code",
@@ -454,11 +454,11 @@ async fn enrols_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
             .status()
             .unwrap()
     };
-    assert!(!enrol("WRONG").success());
-    assert!(enrol("GOOD-CODE").success());
-    let enrolment_file = harness.state_dir().join("enrolment.json");
+    assert!(!enroll("WRONG").success());
+    assert!(enroll("GOOD-CODE").success());
+    let enrollment_file = harness.state_dir().join("enrollment.json");
     assert_eq!(
-        std::fs::metadata(&enrolment_file)
+        std::fs::metadata(&enrollment_file)
             .unwrap()
             .permissions()
             .mode()

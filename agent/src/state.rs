@@ -1,4 +1,4 @@
-//! The state folder: where the agent keeps its enrolment, configuration, journal and work files.
+//! The state folder: where the agent keeps its enrollment, configuration, journal and work files.
 
 use std::collections::HashMap;
 use std::fs;
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// The answer of the enrol endpoint, plus the backend address the agent enrolled with.
+/// The answer of the enroll endpoint, plus the backend address the agent enrolled with.
 #[derive(Serialize, Deserialize, Clone)]
-pub struct Enrolment {
+pub struct Enrollment {
     pub backend: String,
     pub arcade_id: String,
     pub credential: String,
@@ -79,8 +79,8 @@ impl StateDir {
         }
     }
 
-    pub fn enrolment_file(&self) -> PathBuf {
-        self.root.join("enrolment.json")
+    pub fn enrollment_file(&self) -> PathBuf {
+        self.root.join("enrollment.json")
     }
 
     pub fn config_file(&self) -> PathBuf {
@@ -121,7 +121,7 @@ impl StateDir {
     }
 }
 
-/// Returns the name that an arcade enrols with when the user gives none: the host name.
+/// Returns the name that an arcade enrolls with when the user gives none: the host name.
 pub fn default_arcade_name() -> String {
     sysinfo::System::host_name().unwrap_or_else(|_| "arcade".to_string())
 }
