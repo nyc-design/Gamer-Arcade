@@ -480,9 +480,23 @@ impl Renderer {
                 return source.output;
             }
         }
+        if debug() && self.frame < 30 {
+            eprintln!(
+                "gamer-opengl-shader: frame {} shading texture {name} {size:?} to {destination:?}",
+                self.frame
+            );
+        }
         let gl = self.gl.clone();
         let saved = SavedState::save(&gl, self.embedded);
         let result = self.shade_with_state_saved(name, size, destination);
+        if debug() && self.frame < 30 {
+            eprintln!(
+                "gamer-opengl-shader: frame {} shaded: {:?}, status {:?}",
+                self.frame,
+                result.as_ref().map(|_| ()),
+                self.status
+            );
+        }
         saved.restore(&gl);
         let source = self.sources.get_mut(&name)?;
         source.drawn_frame = frame;
