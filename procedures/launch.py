@@ -10,7 +10,8 @@ extracted folder, or the file itself.
 
 `appearance` turns on the session's shader pass in the emulator: `preset`, the path of a .slangp
 file, and optionally `source_resolution`, such as "320x240", the size of one screen of the system.
-vkSlang, a Vulkan layer, draws the pass in an emulator that presents with Vulkan. For an emulator
+For Vulkan, the image's picture layer measures a single picture and tells vkSlang where to draw
+its pass. If the layer cannot recognize a picture, vkSlang shades the whole window. For an emulator
 that presents with OpenGL, such as mGBA or melonDS, add `opengl: true`: the image's OpenGL shader
 hook is then preloaded into the emulator and draws the same preset. The `apply` procedure can
 change the appearance during play only when the emulator was launched with one, because the
@@ -46,6 +47,7 @@ if appearance:
         environment["LD_PRELOAD"] = " ".join(filter(None, [environment.get("LD_PRELOAD"), OPENGL_SHADER_HOOK]))
     else:
         environment["ENABLE_VKSLANG"] = "1"
+        environment["ENABLE_GAMER_VULKAN_PICTURE"] = "1"
 
 mark("progress", stage="launching")
 try:
