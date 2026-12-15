@@ -40,7 +40,7 @@ static void *gl(const char *name) {
     if (!library) library = dlopen("libGL.so.1", RTLD_LAZY);
     return library ? real_dlsym(library, name) : NULL;
 }
-#define REAL(type, name) static type real; if (!real) real = (type)gl(name)
+#define REAL(type, name) static __typeof__(type) real; if (!real) real = (__typeof__(type))gl(name)
 
 static int tracing(void) { return frame == 120 || frame == 121 || frame == 300; }
 
