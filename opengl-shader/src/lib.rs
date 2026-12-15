@@ -25,21 +25,30 @@ use librashader::runtime::gl::{FilterChain, FilterChainOptions, GLImage};
 use librashader::runtime::{FilterChainParameters, Size, Viewport};
 
 type GenericFunction = *const c_void;
-/// Calls the C library's own `dlsym`. This library defines `dlsym`, so the original is found by its symbol version.
-unsafe fn real_dlsym(handle: *mut c_void, name: &CStr) -> *mut c_void {
+/// Returns the address of the C library's own `dlsym`, or 0. This library defines `dlsym`, so the original
+/// is found by its symbol version.
+extern "C" fn real_dlsym_address() -> usize {
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
     let mut original = ORIGINAL.load(Ordering::Relaxed);
     if original == 0 {
         for version in [c"GLIBC_2.34", c"GLIBC_2.17", c"GLIBC_2.2.5"] {
-            original = libc::dlvsym(libc::RTLD_NEXT, c"dlsym".as_ptr(), version.as_ptr()) as usize;
+            original = unsafe {
+                libc::dlvsym(libc::RTLD_NEXT, c"dlsym".as_ptr(), version.as_ptr()) as usize
+            };
             if original != 0 {
                 break;
             }
         }
-        if original == 0 {
-            return std::ptr::null_mut();
-        }
         ORIGINAL.store(original, Ordering::Relaxed);
+    }
+    original
+}
+
+/// Calls the C library's own `dlsym`.
+unsafe fn real_dlsym(handle: *mut c_void, name: &CStr) -> *mut c_void {
+    let original = real_dlsym_address();
+    if original == 0 {
+        return std::ptr::null_mut();
     }
     let original: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void =
         std::mem::transmute(original);
@@ -1746,18 +1755,74 @@ pub unsafe extern "C" fn eglGetProcAddress(name: *const c_char) -> GenericFuncti
 /// Replaces `dlsym`, because a program that loads OpenGL with `dlopen` (melonDS does) asks `dlsym` for the
 /// swap function and so never reaches the functions above.
 ///
+/// A request with `RTLD_NEXT` is answered by the real `dlsym` relative to the library that called it. So
+/// such a request is passed on with a jump, which leaves the program's return address in place; a call
+/// from here would make this library the caller, and a library that looks up its own name would get itself.
+///
 /// # Safety
 /// Called by the program in place of the real function, with that function's arguments.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
 #[no_mangle]
 pub unsafe extern "C" fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void {
+    core::arch::naked_asm!(
+        "cmn x0, #1",
+        "b.ne {replace}",
+        "stp x29, x30, [sp, #-32]!",
+        "stp x0, x1, [sp, #16]",
+        "bl {address}",
+        "mov x16, x0",
+        "ldp x0, x1, [sp, #16]",
+        "ldp x29, x30, [sp], #32",
+        "cbz x16, 2f",
+        "br x16",
+        "2:",
+        "mov x0, #0",
+        "ret",
+        replace = sym dlsym_with_replacements,
+        address = sym real_dlsym_address,
+    )
+}
+
+/// The same as above for x86-64.
+///
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+#[no_mangle]
+pub unsafe extern "C" fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void {
+    core::arch::naked_asm!(
+        "cmp rdi, -1",
+        "jne {replace}",
+        "push rdi",
+        "push rsi",
+        "sub rsp, 8",
+        "call {address}",
+        "add rsp, 8",
+        "pop rsi",
+        "pop rdi",
+        "test rax, rax",
+        "jz 2f",
+        "jmp rax",
+        "2:",
+        "ret",
+        replace = sym dlsym_with_replacements,
+        address = sym real_dlsym_address,
+    )
+}
+
+/// Answers a `dlsym` request whose `handle` is not `RTLD_NEXT`: the real answer, or this library's
+/// replacement when `name` is a function that this library replaces.
+unsafe extern "C" fn dlsym_with_replacements(
+    handle: *mut c_void,
+    name: *const c_char,
+) -> *mut c_void {
     if name.is_null() {
         return std::ptr::null_mut();
     }
     let name = CStr::from_ptr(name);
     let symbol = real_dlsym(handle, name);
-    if handle == libc::RTLD_NEXT {
-        return symbol;
-    }
     replacement(name, symbol) as *mut c_void
 }
 
