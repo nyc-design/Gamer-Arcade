@@ -138,12 +138,12 @@ def fill(current: Session, text: str) -> str:
 
 
 def shader_layers() -> list[Path]:
-    """Returns the control sockets of the running programs that vkSlang draws the session's appearance in."""
-    return sorted((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "vkslang").glob("*.sock"))
+    """Returns the control sockets of the running programs that the image's shader layer or hook draws the session's appearance in."""
+    return sorted((Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "gamer-shader").glob("*.sock"))
 
 
 def shader_request(control_socket: Path, **request) -> dict:
-    """Sends one request to a vkSlang control socket and returns its answer, which holds the layer's whole state."""
+    """Sends one request to a shader control socket and returns its answer, which holds the layer's whole state."""
     import socket
 
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:

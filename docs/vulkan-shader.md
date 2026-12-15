@@ -1,0 +1,73 @@
+# The Vulkan shader layer
+
+`vulkan-shader/` builds `libgamer_vulkan_shader.so`, an implicit Vulkan layer that the image installs in `/usr/lib/gamer/` with the manifest `VkLayer_GAMER_shader.json`. The layer draws the session's RetroArch shader presets (`.slangp`) over the game's picture in an emulator that presents with Vulkan. The [OpenGL shader hook](opengl-shader.md) does the same for an emulator that presents with OpenGL. Both use the `librashader` crate for all shader work, and both take their control socket and their rule for dividing a picture into screens from the crate in `shader-common/`.
+
+The layer replaced two parts on 2026-12-15: stock vkSlang, and a C layer that measured one rectangle for vkSlang. vkSlang shades the finished window, so a preset saw the emulator's composed image, and two screens could not get a pass each. The new layer shades each screen before the emulator composes its window, which is what the OpenGL hook already did.
+
+## What it does
+
+`launch` with an `appearance` sets `ENABLE_GAMER_VULKAN_SHADER=1`, `GAMER_SHADER_PRESET` and, when given, `GAMER_SHADER_SOURCE_RES`. Nothing in the layer names an emulator. The layer follows the program's Vulkan calls and applies three general rules.
+
+1. **Composition target.** A window image is a composition target, and so is any image that the program copies or blits into one.
+2. **Picture.** A picture is a texture that a render pass with at most 8 draws samples into a composition target, that the program writes in at least 3 frames, and that is at least 32 pixels on each side. The layer follows at most 6 pictures and forgets one that was not shown for 120 frames.
+3. **Substitution.** When the program begins a pass into a composition target, the layer runs the presets over each picture into images of its own, inside the program's command buffer. The layer then binds copies of the program's descriptor sets in which each picture's view is exchanged for the shaded one. The program's own draws place the shaded picture, so layout, rotation, filtering and anything drawn over the picture stay the program's.
+
+The presets run again only over a picture that the program has drawn since they last ran. Dolphin keeps three pictures and shows them in turn, and Azahar keeps two sets, so without this rule the layer would shade pictures that are not shown.
+
+A program may sample its picture through a 2D array view, as Dolphin does for every texture. The layer then reads the first layer through a 2D view of its own and hands its result back as a 2D array view.
+
+The preset's commands go into the command buffer the program already submits, so the layer adds no copy between GPU and CPU, no wait and no frame of delay. After its own draws the layer binds again what the program had bound: pipeline, viewport, scissor, blend constants, vertex and index buffers, push constants and descriptor sets.
+
+## Size and turn of each screen
+
+A preset needs to know how large a screen is shown and which way up, because a scanline preset must draw its lines along the rows that the player sees. An emulator may keep a picture turned; Azahar keeps each 3DS screen on its side. The layer cannot read this from the program's vertices and shaders in general, so the layer measures it.
+
+About once in 60 frames for each picture, when a composition pass that showed the picture has ended, the layer repeats the program's composition draws into an image of its own, with a pattern in one screen's place whose red rises with the picture's x and whose green rises with its y. Where the pattern lands gives the shown size, and the directions in which red and green rise give one of the eight possible turns. The result is read some frames later, when the GPU has signalled an event, so nothing waits. A measurement that does not show one clean rectangle is dropped. Until a screen is measured, the screen is shaded at its own size and upright.
+
+`GAMER_SHADER_SOURCE_RES` is the size of **one screen** of the system, such as `256x192`. With it the layer divides a picture that holds two screens, and reduces a picture that the emulator enlarged, by the same rule as the OpenGL hook (`shader-common/src/areas.rs`).
+
+## Control socket
+
+The layer opens `$XDG_RUNTIME_DIR/gamer-shader/vulkan-<pid>.sock` and answers `load_presets` with `paths`, `set_param` with `name` and `value`, and `set_enabled` with `enabled`. The `apply` procedure uses these requests for every program, whichever library answers.
+
+## Known gaps
+
+These are general Vulkan features that the layer does not follow yet. None is a rule about one emulator.
+
+- A program whose picture is not recognised is not shaded at all. vkSlang shaded the whole window in that case.
+- The measurement runs only for a composition pass that is a classic render pass with one subpass, one sample per pixel and colour attachments only. A program that composes with dynamic rendering, multisampling or several subpasses is shaded at the picture's own size and upright.
+- Not followed: imageless framebuffers, push descriptors, descriptor update templates, descriptor set layouts with update-after-bind or mutable types, secondary command buffers, `vkCmdBindVertexBuffers2` and the other extended dynamic state, and indirect draws in the measurement.
+- A picture that the program shows in two places at once gives no measurement.
+- Of a 2D array view only the first layer is shaded, so a program that keeps the two eyes of a stereo picture in two layers shows the second eye unshaded or wrong. Cube and 3D views are not shaded.
+- A preset that animates stands still while the program does not draw its picture anew, for example while the emulator is paused.
+- The measurement draws with the program's own render pass into the layer's image. When that pass ends in the layout for presenting, the layer's image is put in a layout meant for window images only. The drivers tested accept this; the Khronos validation layer has not been run on such a program.
+
+## Diagnostics
+
+`GAMER_VULKAN_SHADER_DEBUG=1` prints each composition target, each picture and each measurement to standard error. `GAMER_VULKAN_TRACE=<file>` writes one report for each new shape of frame: the passes, their draws and the textures they sample. `GAMER_VULKAN_TRACE_START=<frame>` skips the frames in which the emulator starts. Send the trace of an emulator that is not shaded; it shows which of the rules above did not hold.
+
+## Checks and tests
+
+`cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release` in `vulkan-shader/` and in `shader-common/`. The tests cover how a measurement is read and how a picture is divided. `shaders/copy.vert` and `shaders/copy.frag` are committed with their SPIR-V; rebuild a changed one with `glslangValidator -V`.
+
+What the layer does to a picture can only be tested with a running emulator. Judge by where pixels changed, never by average colour: `testing/opengl-shader/top-half.slangp` tints the top half of each screen, and a scanline preset must change brightness from row to row and not from column to column.
+
+| Program | Where | Result |
+| --- | --- | --- |
+| Azahar 2127.1 (community arm64 AppImage), Vulkan renderer, homebrew menu | Dev container, Mesa lavapipe (software Vulkan), 2026-12-15 | Two pictures of 240x400 and 240x320, measured as 400x240 and 320x240 on their side, and as 620x372 and 496x372 after the window was resized. The tint covers the top half of each screen. Scanlines run along the rows. The Khronos validation layer with synchronisation checks reports the same 8 messages as without the layer. |
+
+| Azahar 2127.1 (same AppImage), Vulkan renderer, homebrew menu | Mac guest (Venus on KosmicKrisp), layer built from `32fa7cb`, 2026-12-15 | Both sets of pictures measured: 876x526 and 701x526, on their side. The tint covers the top half of each screen. With the scanline preset, brightness alternates from row to row. |
+| Dolphin 2609-380 (AppImage), Vulkan backend, 240p Test Suite GX | Same guest and build | Three 640x240 pictures behind 2D array views, each measured as 938x578 upright. The tint covers the top half of the picture, and the text Dolphin draws over the picture is not tinted. Before the array views were handled, the picture was black. |
+
+Frame rate in the same guest, Dolphin with the speed limit and vertical sync off, from Dolphin's own `render_times.txt`, 15 seconds each, run twice:
+
+| Run | Frames per second |
+| --- | --- |
+| Without the layer | 398, 397 |
+| Layer enabled, no preset | 395, 394 |
+| `top-half.slangp` | 392, 394 |
+| `scanline.slangp` | 393, 390 |
+
+So the layer with a light preset keeps 98 to 99% of the frame rate on this light scene. A heavy game and a heavy preset are not measured.
+
+Not tested: the Windows guest, an x86-64 build, any other emulator, a game with 3D content, and the validation layer on Dolphin. Azahar on OpenGL could not be tested with this AppImage in the Mac guest: its bundled Mesa cannot create an OpenGL context there, with or without the hook.

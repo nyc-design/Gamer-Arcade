@@ -21,7 +21,7 @@ stop_emulator() {
 request() {
     python3 - "$1" <<'PY'
 import glob, os, socket, sys
-for path in glob.glob(os.environ["XDG_RUNTIME_DIR"] + "/vkslang/opengl-*.sock"):
+for path in glob.glob(os.environ["XDG_RUNTIME_DIR"] + "/gamer-shader/opengl-*.sock"):
     try:
         with socket.socket(socket.AF_UNIX) as connection:
             connection.settimeout(5)
@@ -33,14 +33,14 @@ for path in glob.glob(os.environ["XDG_RUNTIME_DIR"] + "/vkslang/opengl-*.sock"):
 PY
 }
 
-rm -f $XDG_RUNTIME_DIR/vkslang/opengl-*.sock
+rm -f $XDG_RUNTIME_DIR/gamer-shader/opengl-*.sock
 "$@" >$out/$name-plain.log 2>&1 &
 emulator=$!
 sleep ${WAIT:-12}
 grim $out/$name-plain.png
 stop_emulator
 
-LD_PRELOAD=$library VKSLANG_PRESET=$presets/top-half.slangp "$@" >$out/$name-hook.log 2>&1 &
+LD_PRELOAD=$library GAMER_SHADER_PRESET=$presets/top-half.slangp "$@" >$out/$name-hook.log 2>&1 &
 emulator=$!
 sleep ${WAIT:-12}
 grim $out/$name-top-half.png

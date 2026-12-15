@@ -75,7 +75,7 @@ Each milestone ends with a report to you.
 
 **M3. First full session on the Mac.** Boot, mount, cache, configure, launch a test program, stop, flush, unmount, shutdown, all driven by the mock backend. Then the fault runs from section 1.
 
-**M4. Complete image and real workload.** The data disk, the package store, the session slice, Punktfunk's display for a session, and Dolphin with vkSlang fetched from the WebDAV. The same session streamed to a client.
+**M4. Complete image and real workload.** The data disk, the package store, the session slice, Punktfunk's display for a session, and Dolphin, shaded by the Vulkan shader layer, fetched from the WebDAV. The same session streamed to a client.
 
 **M5. Windows.** The same session on the Windows PC and on the Legion Go, including the memory preflight and the refusal on a host that is too small.
 

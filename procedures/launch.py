@@ -10,10 +10,10 @@ extracted folder, or the file itself.
 
 `appearance` turns on the session's shader pass in the emulator: `preset`, the path of a .slangp
 file, and optionally `source_resolution`, such as "320x240", the size of one screen of the system.
-For Vulkan, the image's picture layer measures a single picture and tells vkSlang where to draw
-its pass. If the layer cannot recognize a picture, vkSlang shades the whole window. For an emulator
-that presents with OpenGL, such as mGBA or melonDS, add `opengl: true`: the image's OpenGL shader
-hook is then preloaded into the emulator and draws the same preset. The `apply` procedure can
+For an emulator that presents with Vulkan, the image's Vulkan shader layer draws the preset over
+each screen of the game's picture before the emulator composes its window. For an emulator that
+presents with OpenGL, such as mGBA or melonDS, add `opengl: true`: the image's OpenGL shader hook
+is then preloaded into the emulator and does the same. The `apply` procedure can
 change the appearance during play only when the emulator was launched with one, because the
 control socket is opened only then.
 
@@ -39,15 +39,16 @@ environment.update({name: fill(current, value) for name, value in values.get("en
 
 appearance = values.get("appearance")
 if appearance:
-    environment["VKSLANG_PRESET"] = fill(current, appearance["preset"])
+    environment["GAMER_SHADER_PRESET"] = fill(current, appearance["preset"])
     if appearance.get("source_resolution"):
-        environment["VKSLANG_SOURCE_RES"] = appearance["source_resolution"]
+        environment["GAMER_SHADER_SOURCE_RES"] = appearance["source_resolution"]
     if appearance.get("opengl"):
-        # The hook reads the same variables as vkSlang. It goes last, so a library that the launch already preloads stays first.
+        # The hook goes last, so a library that the launch already preloads stays first.
         environment["LD_PRELOAD"] = " ".join(filter(None, [environment.get("LD_PRELOAD"), OPENGL_SHADER_HOOK]))
+        # An AppImage packaged with sharun drops LD_PRELOAD unless this is set. Other programs ignore it.
+        environment["SHARUN_ALLOW_LD_PRELOAD"] = "1"
     else:
-        environment["ENABLE_VKSLANG"] = "1"
-        environment["ENABLE_GAMER_VULKAN_PICTURE"] = "1"
+        environment["ENABLE_GAMER_VULKAN_SHADER"] = "1"
 
 mark("progress", stage="launching")
 try:

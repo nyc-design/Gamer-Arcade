@@ -424,9 +424,16 @@ dependencies = [
 name = "gamer-opengl-shader"
 version = "0.1.0"
 dependencies = [
+ "gamer-shader-common",
  "glow",
  "libc",
  "librashader",
+]
+
+[[package]]
+name = "gamer-shader-common"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 

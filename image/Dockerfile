@@ -111,26 +111,16 @@ WORKDIR /usr
 
 FROM punktfunk-files-${TARGETARCH} AS punktfunk-files
 
-# vkSlang, the Vulkan layer that applies libretro shader presets at present.
-FROM builder AS build-vkslang
-ARG VKSLANG_COMMIT=061ebe2f2359a43b61e63454510b8bfc868f04ca
-RUN git clone https://github.com/Ataraxsys/vkSlang.git && git -C vkSlang checkout "$VKSLANG_COMMIT"
-WORKDIR /home/builder/vkSlang
-RUN cargo build --release --locked -p vkslang
-RUN mkdir -p /home/builder/out \
- && cp target/release/libvkslang.so /home/builder/out/ \
- && sed 's|"library_path": "[^"]*"|"library_path": "/usr/lib/vkslang/libvkslang.so"|' layer/vkslang.json > /home/builder/out/vkslang.json
-
-# This layer measures a single Vulkan picture and gives its rectangle to vkSlang.
-FROM builder AS build-vulkan-picture
-COPY --chown=builder vulkan-picture /home/builder/vulkan-picture
-WORKDIR /home/builder/vulkan-picture
-RUN gcc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread -shared -fPIC picture.c -o libgamer_vulkan_picture.so \
- && gcc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread test.c -o test \
- && ./test
+# The Vulkan layer that draws shader presets over the game's picture in a program that presents with Vulkan (vulkan-shader/).
+FROM builder AS build-vulkan-shader
+COPY --chown=builder shader-common /home/builder/shader-common
+COPY --chown=builder vulkan-shader /home/builder/vulkan-shader
+WORKDIR /home/builder/vulkan-shader
+RUN cargo build --release --locked
 
 # The preloaded library that draws shader presets in a program that presents with OpenGL (opengl-shader/).
 FROM builder AS build-opengl-shader
+COPY --chown=builder shader-common /home/builder/shader-common
 COPY --chown=builder opengl-shader /home/builder/opengl-shader
 WORKDIR /home/builder/opengl-shader
 RUN cargo build --release --locked
@@ -173,10 +163,8 @@ RUN if [ "$TARGETARCH" = amd64 ]; then \
          || { echo "punktfunk-host is not $PUNKTFUNK_VERSION: $(pacman -Q punktfunk-host)"; exit 1; }; \
     fi
 COPY --from=punktfunk-files / /
-COPY --from=build-vkslang /home/builder/out/libvkslang.so /usr/lib/vkslang/libvkslang.so
-COPY --from=build-vkslang /home/builder/out/vkslang.json /usr/share/vulkan/implicit_layer.d/vkslang.json
-COPY --from=build-vulkan-picture /home/builder/vulkan-picture/libgamer_vulkan_picture.so /usr/lib/gamer/libgamer_vulkan_picture.so
-COPY --from=build-vulkan-picture /home/builder/vulkan-picture/VkLayer_GAMER_picture.json /usr/share/vulkan/implicit_layer.d/VkLayer_GAMER_picture.json
+COPY --from=build-vulkan-shader /home/builder/vulkan-shader/target/release/libgamer_vulkan_shader.so /usr/lib/gamer/libgamer_vulkan_shader.so
+COPY --from=build-vulkan-shader /home/builder/vulkan-shader/VkLayer_GAMER_shader.json /usr/share/vulkan/implicit_layer.d/VkLayer_GAMER_shader.json
 COPY --from=build-opengl-shader /home/builder/opengl-shader/target/release/libgamer_opengl_shader.so /usr/lib/gamer/libgamer_opengl_shader.so
 
 RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \

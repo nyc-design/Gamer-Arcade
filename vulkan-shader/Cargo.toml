@@ -1,0 +1,19 @@
+[package]
+name = "gamer-vulkan-shader"
+version = "0.1.0"
+edition = "2021"
+description = "Vulkan layer that draws the session's RetroArch shader preset over the game's picture before the emulator composes its window."
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ash = { version = "0.38", default-features = false, features = ["debug", "std"] }
+gamer-shader-common = { path = "../shader-common" }
+librashader = { version = "0.12", default-features = false, features = ["runtime-vk", "presets"] }
+
+[profile.release]
+lto = "thin"
+strip = true
