@@ -16,6 +16,8 @@ This folder defines the one Linux userspace that every Gamer runtime machine run
 | rclone, FUSE, uv, libfaketime | Distribution packages | The session WebDAV mount, the script runner, and in-game clocks. |
 | InputPlumber, grim, wf-recorder | Distribution packages, on both architectures | Controller mapping and hotkeys, screenshots, and video clips. See [docs/session-tooling.md](../docs/session-tooling.md). InputPlumber's service is installed but not enabled, because it has not been tested with Punktfunk's virtual pad. |
 | OpenSSH server, QEMU guest agent | Distribution packages | How a VM host reaches into the guest. No key is baked in (see "Booting as a VM"). |
+| `virtio-gpu` kernel module with Gamer's patch | Built in the image from the installed kernel's own source, with the series in [docs/research/patches/linux/](../docs/research/patches/linux/README.md) | Lets programs that bring an older Mesa (Eden, Cemu) use the GPU on a Mac host. |
+| Compressed swap in memory (`zram-generator`) | Distribution package; `rootfs/etc/systemd/zram-generator.conf` | A Switch emulator maps 4 GiB for the console's memory. Without swap, a small guest refused that, or ran out of memory and killed the session's mount. |
 | A kernel and an initramfs | Distribution kernel; `/boot/initramfs-gamer.img` built with the virtio disk modules | Used only when the image boots as a VM. |
 
 Emulators and games are not in the image. They come from the session WebDAV.
