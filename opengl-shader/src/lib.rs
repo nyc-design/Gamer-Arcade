@@ -1,12 +1,13 @@
 //! Draws the session's RetroArch shader presets in a program that presents its picture with OpenGL.
 //!
-//! The library is loaded with `LD_PRELOAD`. It replaces `glXSwapBuffers` and `eglSwapBuffers`: before
-//! each real swap it copies the window's back buffer into a texture, runs the presets over that
-//! texture with librashader, and copies the result back. The picture is changed in the frame that
-//! the program was about to show, so no frame of delay is added.
+//! The library is loaded with `LD_PRELOAD` and replaces a few OpenGL functions. It watches which textures the
+//! program changes in every frame; such a texture is the game's picture. When the program draws that texture
+//! into its window, the library runs the presets over the texture with librashader and binds the result in the
+//! texture's place for that one draw. The program's own layout then puts the picture on the screen, so menus,
+//! black bars and the arrangement of two screens are untouched, and no frame of delay is added.
 //!
-//! It answers the same requests as vkSlang on a socket in `$XDG_RUNTIME_DIR/vkslang/`, so the
-//! `apply` procedure changes the appearance of an OpenGL program and a Vulkan program the same way.
+//! It answers the same requests as vkSlang on a socket in `$XDG_RUNTIME_DIR/vkslang/`, so the `apply`
+//! procedure changes the appearance of an OpenGL program and a Vulkan program the same way.
 //! See docs/opengl-shader.md.
 
 use std::cell::RefCell;
@@ -26,12 +27,6 @@ use librashader::runtime::gl::{FilterChain, FilterChainOptions, GLImage};
 use librashader::runtime::{FilterChainParameters, Size, Viewport};
 
 type GenericFunction = *const c_void;
-type GlxSwapBuffers = unsafe extern "C" fn(*mut c_void, c_ulong);
-type EglSwapBuffers = unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_uint;
-
-static REAL_GLX_SWAP_BUFFERS: AtomicUsize = AtomicUsize::new(0);
-static REAL_EGL_SWAP_BUFFERS: AtomicUsize = AtomicUsize::new(0);
-
 /// What the control socket asks for, and what the drawing thread last did about it.
 struct Wanted {
     presets: Vec<String>,
@@ -106,21 +101,6 @@ impl Binding {
         }
     }
 
-    /// Returns the OpenGL context that is current in this thread, as a number, or 0 when there is none.
-    unsafe fn current_context(self) -> usize {
-        let name = if self == Binding::Glx {
-            c"glXGetCurrentContext"
-        } else {
-            c"eglGetCurrentContext"
-        };
-        let symbol = library_symbol(self.library(), name);
-        if symbol.is_null() {
-            return 0;
-        }
-        let function: unsafe extern "C" fn() -> *mut c_void = std::mem::transmute(symbol);
-        function() as usize
-    }
-
     /// Returns the address of the OpenGL function `name` for the current context.
     unsafe fn function_address(self, name: &str) -> *const c_void {
         let Ok(name) = CString::new(name) else {
@@ -187,222 +167,530 @@ impl Binding {
     }
 }
 
-/// The OpenGL objects that draw the presets in one OpenGL context.
+/// What the hook knows about one texture of the program.
+#[derive(Default, Clone, Copy)]
+struct TextureRecord {
+    /// The last frame in which the program uploaded pixels to the texture or drew into it.
+    updated_frame: u64,
+    /// In how many different frames that happened, counted up to `GAME_PICTURE_FRAMES`.
+    updated_frames: u32,
+    /// True when the last update was a draw into the texture. Such a picture has its bottom row first.
+    rendered: bool,
+}
+
+/// A texture that changed in this many different frames is taken for a game's picture. A texture of the
+/// program's menus or on-screen messages is filled once and then only drawn.
+const GAME_PICTURE_FRAMES: u32 = 3;
+/// A smaller texture is never taken for a game's picture.
+const GAME_PICTURE_MINIMUM: u32 = 64;
+/// How many game pictures get the pass at once. A system with two screens in two textures needs two.
+const MAXIMUM_SOURCES: usize = 4;
+
+/// The presets as loaded for one game picture, and the textures they are drawn into.
+#[derive(Default)]
+struct Source {
+    chains: Vec<FilterChain>,
+    presets_version: u64,
+    parameters_applied: usize,
+    /// `textures[0]` is the input when the picture is first reduced or turned over; `textures[n]` is preset n's
+    /// output; the last one holds the result turned back over.
+    textures: Vec<glow::Texture>,
+    sizes: ((u32, u32), (u32, u32)),
+    /// The frame for which `output` was drawn, so that two draws of one picture in a frame run the presets once.
+    drawn_frame: u64,
+    output: Option<glow::Texture>,
+}
+
+/// What `WANTED` held at the last swap, so that a draw does not take the lock.
+#[derive(Default, Clone)]
+struct Settings {
+    enabled: bool,
+    presets: Vec<String>,
+    presets_version: u64,
+    parameters: Vec<(String, f32)>,
+}
+
+fn current_settings() -> (Settings, u64) {
+    let wanted = wanted();
+    let settings = Settings {
+        enabled: wanted.enabled,
+        presets: wanted.presets.clone(),
+        presets_version: wanted.presets_version,
+        parameters: wanted.parameters.clone(),
+    };
+    (settings, wanted.version)
+}
+
+/// What a draw wrapper must put back after the program's own draw: the program's texture on `unit`.
+struct Substituted {
+    unit: u32,
+    original: Option<glow::Texture>,
+}
+
+/// Everything the hook keeps for one OpenGL context.
 struct Renderer {
     gl: Arc<glow::Context>,
     /// False when the context is one that librashader cannot draw in (OpenGL before 3.3, OpenGL ES before 3.0).
     usable: bool,
     /// True for an OpenGL ES context, which has no switch for sRGB conversion.
     embedded: bool,
-    /// The size of the game's own picture from `VKSLANG_SOURCE_RES`, such as 240x160. The presets then get the
-    /// window's picture reduced to this size, as they would inside the emulator, and draw at the window's size.
-    source_size: Option<(u32, u32)>,
-    chains: Vec<FilterChain>,
-    presets_version: u64,
-    parameters_applied: usize,
-    /// `textures[0]` holds the program's picture; `textures[n]` holds the output of preset n.
-    textures: Vec<glow::Texture>,
+    /// The size of one screen of the system from `VKSLANG_SOURCE_RES`, such as 256x192. A game picture that is a
+    /// whole multiple of it was drawn enlarged by the emulator, and is reduced by that multiple before the presets.
+    native_size: Option<(u32, u32)>,
+    settings: Settings,
+    frame: u64,
+    window_size: Option<(u32, u32)>,
+    /// The framebuffers that the program has bound for drawing and for reading; 0 is the window.
+    draw_framebuffer: u32,
+    read_framebuffer: u32,
+    /// The texture that is colour attachment 0 of each framebuffer of the program.
+    attachments: HashMap<u32, u32>,
+    textures: HashMap<u32, TextureRecord>,
+    sources: HashMap<u32, Source>,
     framebuffer: Option<glow::Framebuffer>,
-    size: (u32, u32),
-    frame_count: usize,
+    /// Set when a change of presets was loaded or failed; `before_swap` reports it on the control socket.
+    status: Option<String>,
 }
 
 thread_local! {
-    /// One `Renderer` for each OpenGL context that this thread has swapped with.
+    /// One `Renderer` for each OpenGL context that this thread has used.
     static RENDERERS: RefCell<HashMap<usize, Renderer>> = RefCell::new(HashMap::new());
+}
+
+/// Runs `action` with the `Renderer` of the context that is current in this thread. Returns None, without
+/// running it, when there is no context or when the hook's own drawing is what called.
+fn with_renderer<R>(action: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
+    let (context, binding) = unsafe { current_context() }?;
+    RENDERERS.with(|renderers| {
+        let mut renderers = renderers.try_borrow_mut().ok()?;
+        let renderer = renderers
+            .entry(context)
+            .or_insert_with(|| unsafe { Renderer::new(binding) });
+        catch_unwind(AssertUnwindSafe(|| action(renderer))).ok()
+    })
+}
+
+fn texture_name(texture: Option<glow::Texture>) -> u32 {
+    texture.map_or(0, |texture| texture.0.get())
+}
+
+fn texture_handle(name: u32) -> Option<glow::Texture> {
+    std::num::NonZeroU32::new(name).map(glow::NativeTexture)
 }
 
 impl Renderer {
     unsafe fn new(binding: Binding) -> Renderer {
+        static START: Once = Once::new();
+        START.call_once(start_control_socket);
         let gl = Arc::new(glow::Context::from_loader_function(|name| {
             binding.function_address(name)
         }));
         let version = gl.version().clone();
         let needed = if version.is_embedded { (3, 0) } else { (3, 3) };
         let usable = (version.major, version.minor) >= needed;
-        let source_size = std::env::var("VKSLANG_SOURCE_RES").ok().and_then(|text| {
-            let (width, height) = text.split_once('x')?;
-            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
-                .filter(|&(width, height)| width > 0 && height > 0)
-        });
         if !usable {
             wanted().status = format!(
                 "unsupported OpenGL context: {}",
                 gl.get_parameter_string(glow::VERSION)
             );
         }
+        let native_size = std::env::var("VKSLANG_SOURCE_RES").ok().and_then(|text| {
+            let (width, height) = text.split_once('x')?;
+            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+                .filter(|&(width, height)| width > 0 && height > 0)
+        });
         Renderer {
             gl,
             usable,
             embedded: version.is_embedded,
-            source_size,
-            chains: Vec::new(),
-            presets_version: 0,
-            parameters_applied: 0,
-            textures: Vec::new(),
+            native_size,
+            settings: current_settings().0,
+            frame: 1,
+            window_size: None,
+            draw_framebuffer: 0,
+            read_framebuffer: 0,
+            attachments: HashMap::new(),
+            textures: HashMap::new(),
+            sources: HashMap::new(),
             framebuffer: None,
-            size: (0, 0),
-            frame_count: 0,
+            status: None,
         }
     }
 
-    /// Loads `presets` in place of the loaded ones. Returns the status line that the control socket reports.
-    unsafe fn load_presets(&mut self, presets: &[String]) -> String {
-        self.chains.clear();
-        self.parameters_applied = 0;
-        let options = FilterChainOptions {
-            // 0 makes librashader take the shading language version from the context.
-            glsl_version: 0,
-            use_dsa: false,
-            force_no_mipmaps: false,
-            disable_cache: true,
-        };
-        for path in presets {
-            let chain = ShaderPreset::try_parse(path, ShaderFeatures::NONE)
-                .map_err(|error| error.to_string())
-                .and_then(|preset| {
-                    FilterChain::load_from_preset(preset, self.gl.clone(), Some(&options))
-                        .map_err(|error| error.to_string())
-                });
-            match chain {
-                Ok(chain) => self.chains.push(chain),
-                Err(error) => {
-                    self.chains.clear();
-                    return format!("error loading {path}: {error}");
+    /// Notes that the program changed the pixels of texture `name` in this frame.
+    fn updated(&mut self, name: u32, rendered: bool) {
+        if name == 0 {
+            return;
+        }
+        let record = self.textures.entry(name).or_default();
+        if record.updated_frame != self.frame {
+            record.updated_frame = self.frame;
+            record.updated_frames = (record.updated_frames + 1).min(GAME_PICTURE_FRAMES);
+        }
+        record.rendered = rendered;
+    }
+
+    fn is_game_picture(&self, name: u32) -> bool {
+        self.textures
+            .get(&name)
+            .is_some_and(|record| record.updated_frames >= GAME_PICTURE_FRAMES)
+    }
+
+    fn active(&self) -> bool {
+        self.usable && self.settings.enabled && !self.settings.presets.is_empty()
+    }
+
+    /// Called before every draw of the program. A draw into a framebuffer marks its texture as changed. A draw into
+    /// the window that reads a game picture gets the presets' output bound in the picture's place.
+    unsafe fn before_draw(&mut self) -> Option<Substituted> {
+        if self.draw_framebuffer != 0 {
+            if let Some(&attachment) = self.attachments.get(&self.draw_framebuffer) {
+                self.updated(attachment, true);
+            }
+            return None;
+        }
+        if !self.active() {
+            return None;
+        }
+        let gl = self.gl.clone();
+        let active_unit = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
+        let mut found = None;
+        for unit in 0..4 {
+            gl.active_texture(glow::TEXTURE0 + unit);
+            let name = texture_name(gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
+            if self.is_game_picture(name) {
+                let width =
+                    gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_WIDTH) as u32;
+                let height =
+                    gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_HEIGHT)
+                        as u32;
+                if width >= GAME_PICTURE_MINIMUM && height >= GAME_PICTURE_MINIMUM {
+                    found = Some((unit, name, (width, height)));
+                    break;
                 }
             }
         }
-        // The textures are made again, because there is one for each preset.
-        self.size = (0, 0);
-        let names: Vec<&str> = presets
-            .iter()
-            .map(|path| path.rsplit('/').next().unwrap_or(path))
-            .collect();
-        if names.is_empty() {
-            "no preset".to_string()
-        } else {
-            format!("running {}", names.join(" + "))
-        }
+        gl.active_texture(active_unit);
+        let (unit, name, size) = found?;
+
+        // A viewport smaller than the window is the rectangle the picture is drawn into (mGBA). A viewport that
+        // covers the window says nothing (melonDS places its screens with vertices), so the picture is then
+        // taken to be fitted into the window.
+        let mut viewport = [0; 4];
+        gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
+        let viewport_size = (viewport[2].max(1) as u32, viewport[3].max(1) as u32);
+        let destination = match self.window_size {
+            Some(window) if window != viewport_size => viewport_size,
+            Some(window) => {
+                let scale = (window.0 as f32 / size.0 as f32)
+                    .min(window.1 as f32 / size.1 as f32)
+                    .max(1.0);
+                (
+                    (size.0 as f32 * scale).round() as u32,
+                    (size.1 as f32 * scale).round() as u32,
+                )
+            }
+            None => return None,
+        };
+        let output = self.shade(name, size, destination)?;
+        gl.active_texture(glow::TEXTURE0 + unit);
+        gl.bind_texture(glow::TEXTURE_2D, Some(output));
+        gl.active_texture(active_unit);
+        Some(Substituted {
+            unit,
+            original: texture_handle(name),
+        })
     }
 
-    /// Makes one texture for the program's picture and one of `size` for each preset's output.
-    unsafe fn make_textures(&mut self, size: (u32, u32)) -> Result<(), String> {
+    unsafe fn after_draw(&mut self, substituted: Substituted) {
         let gl = &self.gl;
-        for texture in self.textures.drain(..) {
-            gl.delete_texture(texture);
+        let active_unit = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
+        gl.active_texture(glow::TEXTURE0 + substituted.unit);
+        gl.bind_texture(glow::TEXTURE_2D, substituted.original);
+        gl.active_texture(active_unit);
+    }
+
+    /// Called before a copy from the read framebuffer into the window. When the read framebuffer holds a game
+    /// picture, returns the presets' output and its size, for the copy to read in the picture's place.
+    unsafe fn before_blit(
+        &mut self,
+        destination: (u32, u32),
+    ) -> Option<(glow::Texture, (u32, u32), (u32, u32))> {
+        if self.draw_framebuffer != 0 || self.read_framebuffer == 0 || !self.active() {
+            if self.draw_framebuffer != 0 {
+                if let Some(&attachment) = self.attachments.get(&self.draw_framebuffer) {
+                    self.updated(attachment, true);
+                }
+            }
+            return None;
         }
+        let name = *self.attachments.get(&self.read_framebuffer)?;
+        if !self.is_game_picture(name) {
+            return None;
+        }
+        let gl = self.gl.clone();
+        let previous = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
+        gl.bind_texture(glow::TEXTURE_2D, texture_handle(name));
+        let width = gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_WIDTH) as u32;
+        let height =
+            gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_HEIGHT) as u32;
+        gl.bind_texture(glow::TEXTURE_2D, previous);
+        if width < GAME_PICTURE_MINIMUM || height < GAME_PICTURE_MINIMUM {
+            return None;
+        }
+        let output = self.shade(name, (width, height), destination)?;
+        Some((output, (width, height), self.sources.get(&name)?.sizes.1))
+    }
+
+    /// Runs the presets over the game picture in texture `name`, which is `size` texels, and returns the texture
+    /// that holds the result, `destination` texels large and with its rows in the same order as the picture.
+    unsafe fn shade(
+        &mut self,
+        name: u32,
+        size: (u32, u32),
+        destination: (u32, u32),
+    ) -> Option<glow::Texture> {
+        if !self.sources.contains_key(&name) && self.sources.len() >= MAXIMUM_SOURCES {
+            return None;
+        }
+        let frame = self.frame;
+        if let Some(source) = self.sources.get(&name) {
+            if source.drawn_frame == frame
+                && source.presets_version == self.settings.presets_version
+            {
+                return source.output;
+            }
+        }
+        let gl = self.gl.clone();
+        let saved = SavedState::save(&gl, self.embedded);
+        let result = self.shade_with_state_saved(name, size, destination);
+        saved.restore(&gl);
+        let source = self.sources.get_mut(&name)?;
+        source.drawn_frame = frame;
+        source.output = match result {
+            Ok(output) => Some(output),
+            Err(error) => {
+                source.chains.clear();
+                self.status = Some(format!("error drawing: {error}"));
+                None
+            }
+        };
+        source.output
+    }
+
+    unsafe fn shade_with_state_saved(
+        &mut self,
+        name: u32,
+        size: (u32, u32),
+        destination: (u32, u32),
+    ) -> Result<glow::Texture, String> {
+        let gl = self.gl.clone();
         if self.framebuffer.is_none() {
             self.framebuffer = Some(gl.create_framebuffer()?);
         }
-        let input_size = self.source_size.unwrap_or(size);
-        for index in 0..=self.chains.len() {
-            let size = if index == 0 { input_size } else { size };
-            let texture = gl.create_texture()?;
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.tex_storage_2d(
-                glow::TEXTURE_2D,
-                1,
-                glow::RGBA8,
-                size.0 as i32,
-                size.1 as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D,
-                glow::TEXTURE_MIN_FILTER,
-                glow::NEAREST as i32,
-            );
-            gl.tex_parameter_i32(
-                glow::TEXTURE_2D,
-                glow::TEXTURE_MAG_FILTER,
-                glow::NEAREST as i32,
-            );
-            self.textures.push(texture);
-        }
-        self.size = size;
-        Ok(())
-    }
+        let framebuffer = self.framebuffer;
+        let rendered = self
+            .textures
+            .get(&name)
+            .is_some_and(|record| record.rendered);
+        let reduction = match self.native_size {
+            Some(native) if size.0 % native.0 == 0 && size.0 / native.0 >= 2 => size.0 / native.0,
+            _ => 1,
+        };
+        let input_size = (size.0 / reduction, (size.1 / reduction).max(1));
+        let copy_in = rendered || reduction > 1;
+        let settings = self.settings.clone();
+        let frame = self.frame;
+        let source = self.sources.entry(name).or_default();
 
-    /// Runs the presets over the back buffer of the window, which is `size` pixels.
-    unsafe fn draw(&mut self, size: (u32, u32)) -> Result<(), String> {
-        if size != self.size {
-            self.make_textures(size)?;
+        if source.presets_version != settings.presets_version {
+            source.presets_version = settings.presets_version;
+            source.chains.clear();
+            source.parameters_applied = 0;
+            source.sizes = ((0, 0), (0, 0));
+            // 0 makes librashader take the shading language version from the context.
+            let options = FilterChainOptions {
+                glsl_version: 0,
+                use_dsa: false,
+                force_no_mipmaps: false,
+                disable_cache: true,
+            };
+            let mut status = format!(
+                "running {}",
+                settings
+                    .presets
+                    .iter()
+                    .map(|path| path.rsplit('/').next().unwrap_or(path))
+                    .collect::<Vec<_>>()
+                    .join(" + ")
+            );
+            for path in &settings.presets {
+                let chain = ShaderPreset::try_parse(path, ShaderFeatures::NONE)
+                    .map_err(|error| error.to_string())
+                    .and_then(|preset| {
+                        FilterChain::load_from_preset(preset, gl.clone(), Some(&options))
+                            .map_err(|error| error.to_string())
+                    });
+                match chain {
+                    Ok(chain) => source.chains.push(chain),
+                    Err(error) => {
+                        source.chains.clear();
+                        status = format!("error loading {path}: {error}");
+                        break;
+                    }
+                }
+            }
+            self.status = Some(status);
         }
-        let gl = self.gl.clone();
-        let (width, height) = (size.0 as i32, size.1 as i32);
+        if source.chains.is_empty() {
+            return Err("no preset is loaded".to_string());
+        }
+        for (parameter, value) in
+            &settings.parameters[source.parameters_applied.min(settings.parameters.len())..]
+        {
+            for chain in &source.chains {
+                chain.parameters().set_parameter_value(parameter, *value);
+            }
+        }
+        source.parameters_applied = settings.parameters.len();
+
+        if source.sizes != (input_size, destination) {
+            for texture in source.textures.drain(..) {
+                gl.delete_texture(texture);
+            }
+            // One input, one output for each preset, and one for the result turned back over.
+            for index in 0..source.chains.len() + 2 {
+                let texture_size = if index == 0 { input_size } else { destination };
+                let texture = gl.create_texture()?;
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                gl.tex_storage_2d(
+                    glow::TEXTURE_2D,
+                    1,
+                    glow::RGBA8,
+                    texture_size.0 as i32,
+                    texture_size.1 as i32,
+                );
+                for (parameter, value) in [
+                    (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                    (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                    (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                    (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+                ] {
+                    gl.tex_parameter_i32(glow::TEXTURE_2D, parameter, value as i32);
+                }
+                source.textures.push(texture);
+            }
+            source.sizes = (input_size, destination);
+        }
+
         gl.disable(glow::SCISSOR_TEST);
         if !self.embedded {
             gl.disable(glow::FRAMEBUFFER_SRGB);
         }
         gl.color_mask(true, true, true, true);
 
-        // librashader takes row 0 of a texture as the top of the picture, and OpenGL keeps the bottom
-        // row of a window first, so the picture is turned over on the way in and again on the way out.
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, None);
-        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, self.framebuffer);
-        gl.framebuffer_texture_2d(
-            glow::DRAW_FRAMEBUFFER,
-            glow::COLOR_ATTACHMENT0,
-            glow::TEXTURE_2D,
-            Some(self.textures[0]),
-            0,
-        );
-        let input_size = self.source_size.unwrap_or(size);
-        let (input_width, input_height) = (input_size.0 as i32, input_size.1 as i32);
-        gl.blit_framebuffer(
-            0,
-            0,
-            width,
-            height,
-            0,
-            input_height,
-            input_width,
-            0,
-            glow::COLOR_BUFFER_BIT,
-            glow::NEAREST,
-        );
+        // librashader takes row 0 of a texture as the top of the picture. A picture that the emulator uploaded has
+        // its top row first already. A picture that the emulator drew has its bottom row first, so it is turned
+        // over on the way in, and the result is turned back so that the emulator's own draw places it as before.
+        let mut input = texture_handle(name);
+        if copy_in {
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer);
+            gl.framebuffer_texture_2d(
+                glow::READ_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                texture_handle(name),
+                0,
+            );
+            let draw_framebuffer = gl.create_framebuffer()?;
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
+            gl.framebuffer_texture_2d(
+                glow::DRAW_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(source.textures[0]),
+                0,
+            );
+            let (top, bottom) = if rendered {
+                (input_size.1 as i32, 0)
+            } else {
+                (0, input_size.1 as i32)
+            };
+            gl.blit_framebuffer(
+                0,
+                0,
+                size.0 as i32,
+                size.1 as i32,
+                0,
+                top,
+                input_size.0 as i32,
+                bottom,
+                glow::COLOR_BUFFER_BIT,
+                glow::LINEAR,
+            );
+            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+            gl.delete_framebuffer(draw_framebuffer);
+            input = Some(source.textures[0]);
+        }
 
-        let image_size = Size::new(size.0, size.1);
-        for (index, chain) in self.chains.iter_mut().enumerate() {
-            let input = GLImage {
-                handle: Some(self.textures[index]),
+        let output_size = Size::new(destination.0, destination.1);
+        let count = source.chains.len();
+        for (index, chain) in source.chains.iter_mut().enumerate() {
+            let input_image = GLImage {
+                handle: if index == 0 {
+                    input
+                } else {
+                    Some(source.textures[index])
+                },
                 format: glow::RGBA8,
                 size: if index == 0 {
                     Size::new(input_size.0, input_size.1)
                 } else {
-                    image_size
+                    output_size
                 },
             };
-            let output = GLImage {
-                handle: Some(self.textures[index + 1]),
+            let output_image = GLImage {
+                handle: Some(source.textures[index + 1]),
                 format: glow::RGBA8,
-                size: image_size,
+                size: output_size,
             };
             let viewport = Viewport {
                 x: 0.0,
                 y: 0.0,
                 mvp: None,
-                output: &output,
-                size: image_size,
+                output: &output_image,
+                size: output_size,
             };
             chain
-                .frame(&input, &viewport, self.frame_count, None)
+                .frame(&input_image, &viewport, frame as usize, None)
                 .map_err(|error| error.to_string())?;
         }
-        self.frame_count += 1;
+        if !rendered {
+            return Ok(source.textures[count]);
+        }
 
         gl.disable(glow::SCISSOR_TEST);
         if !self.embedded {
             gl.disable(glow::FRAMEBUFFER_SRGB);
         }
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.framebuffer);
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer);
         gl.framebuffer_texture_2d(
             glow::READ_FRAMEBUFFER,
             glow::COLOR_ATTACHMENT0,
             glow::TEXTURE_2D,
-            Some(self.textures[self.chains.len()]),
+            Some(source.textures[count]),
             0,
         );
-        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+        let draw_framebuffer = gl.create_framebuffer()?;
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
+        gl.framebuffer_texture_2d(
+            glow::DRAW_FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(source.textures[count + 1]),
+            0,
+        );
+        let (width, height) = (destination.0 as i32, destination.1 as i32);
         gl.blit_framebuffer(
             0,
             0,
@@ -415,7 +703,20 @@ impl Renderer {
             glow::COLOR_BUFFER_BIT,
             glow::NEAREST,
         );
-        Ok(())
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+        gl.delete_framebuffer(draw_framebuffer);
+        Ok(source.textures[count + 1])
+    }
+
+    /// Forgets texture `name`, which the program deleted, and frees what was made for it.
+    unsafe fn forget(&mut self, name: u32) {
+        self.textures.remove(&name);
+        self.attachments.retain(|_, attachment| *attachment != name);
+        if let Some(mut source) = self.sources.remove(&name) {
+            for texture in source.textures.drain(..) {
+                self.gl.delete_texture(texture);
+            }
+        }
     }
 }
 
@@ -517,70 +818,20 @@ impl SavedState {
     }
 }
 
-/// Draws the presets into the back buffer of the window that is about to be swapped. Called before every real swap.
+/// Called before every real swap: starts the next frame and takes over what the control socket asked for.
 unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
-    static START: Once = Once::new();
-    START.call_once(start_control_socket);
-
-    let (enabled, presets, presets_version, parameters, version) = {
-        let wanted = wanted();
-        (
-            wanted.enabled,
-            wanted.presets.clone(),
-            wanted.presets_version,
-            wanted.parameters.clone(),
-            wanted.version,
-        )
-    };
-    let context = binding.current_context();
-    if context == 0 {
-        return;
-    }
-    let status = RENDERERS.with(|renderers| {
-        let mut renderers = renderers.borrow_mut();
-        let renderer = renderers
-            .entry(context)
-            .or_insert_with(|| Renderer::new(binding));
-        if !renderer.usable {
-            return None;
-        }
-        let saved = SavedState::save(&renderer.gl, renderer.embedded);
-        let mut status = None;
-        if renderer.presets_version != presets_version {
-            renderer.presets_version = presets_version;
-            status = Some(renderer.load_presets(&presets));
-        }
-        for (name, value) in &parameters[renderer.parameters_applied.min(parameters.len())..] {
-            for chain in &renderer.chains {
-                chain.parameters().set_parameter_value(name, *value);
-            }
-        }
-        renderer.parameters_applied = parameters.len();
-        if enabled && !renderer.chains.is_empty() {
-            if let Some(size) = binding.drawable_size(display, drawable) {
-                if let Err(error) = renderer.draw(size) {
-                    renderer.chains.clear();
-                    status = Some(format!("error drawing: {error}"));
-                }
-            }
-        }
-        saved.restore(&renderer.gl);
-        status
+    let (settings, version) = current_settings();
+    let status = with_renderer(|renderer| {
+        renderer.frame += 1;
+        renderer.settings = settings;
+        renderer.window_size = binding.drawable_size(display, drawable);
+        renderer.status.take()
     });
     let mut wanted = wanted();
-    if let Some(status) = status {
+    if let Some(Some(status)) = status {
         wanted.status = status;
     }
     wanted.applied_version = wanted.applied_version.max(version);
-}
-
-/// Runs `before_swap` and keeps a panic inside it from reaching the program.
-unsafe fn guarded_before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
-    if catch_unwind(AssertUnwindSafe(|| before_swap(binding, display, drawable))).is_err() {
-        let mut wanted = wanted();
-        wanted.enabled = false;
-        wanted.status = "error: the shader pass failed and was switched off".to_string();
-    }
 }
 
 /// Opens the control socket and answers it from a thread of its own. The first preset comes from `VKSLANG_PRESET`.
@@ -671,22 +922,371 @@ fn answer_request(line: &str) -> serde_json::Value {
     })
 }
 
+/// Gives the real OpenGL function `$name` as a function of type `$kind`. It is taken from the system's dispatch
+/// library, which works whichever way the program loaded OpenGL, and never leads back into this library.
+macro_rules! real {
+    ($name:literal, $kind:ty) => {{
+        static ADDRESS: AtomicUsize = AtomicUsize::new(0);
+        let mut address = ADDRESS.load(Ordering::Relaxed);
+        if address == 0 {
+            address = library_symbol(c"libGL.so.1", $name) as usize;
+            if address == 0 {
+                address = library_symbol(c"libGLESv2.so.2", $name) as usize;
+            }
+            ADDRESS.store(address, Ordering::Relaxed);
+        }
+        std::mem::transmute::<usize, Option<$kind>>(address)
+    }};
+}
+
+/// Returns the OpenGL context that is current in this thread and the binding it was made with.
+unsafe fn current_context() -> Option<(usize, Binding)> {
+    static GLX: AtomicUsize = AtomicUsize::new(0);
+    static EGL: AtomicUsize = AtomicUsize::new(0);
+    for (cache, binding, name) in [
+        (&GLX, Binding::Glx, c"glXGetCurrentContext"),
+        (&EGL, Binding::Egl, c"eglGetCurrentContext"),
+    ] {
+        let mut address = cache.load(Ordering::Relaxed);
+        if address == 0 {
+            address = library_symbol(binding.library(), name) as usize;
+            cache.store(address, Ordering::Relaxed);
+        }
+        if address != 0 {
+            let function: unsafe extern "C" fn() -> *mut c_void = std::mem::transmute(address);
+            let context = function() as usize;
+            if context != 0 {
+                return Some((context, binding));
+            }
+        }
+    }
+    None
+}
+
+/// Defines the replacement for one OpenGL draw function: the game picture's substitution around the real draw.
+macro_rules! draw_function {
+    ($function:ident, $name:literal, ($($argument:ident: $kind:ty),*)) => {
+        /// # Safety
+        /// Called by the program in place of the real function, with that function's arguments.
+        #[no_mangle]
+        pub unsafe extern "C" fn $function($($argument: $kind),*) {
+            let Some(function) = real!($name, unsafe extern "C" fn($($kind),*)) else { return };
+            let substituted = with_renderer(|renderer| renderer.before_draw()).flatten();
+            function($($argument),*);
+            if let Some(substituted) = substituted {
+                with_renderer(|renderer| renderer.after_draw(substituted));
+            }
+        }
+    };
+}
+
+draw_function!(glDrawArrays, c"glDrawArrays", (mode: c_uint, first: c_int, count: c_int));
+draw_function!(glDrawElements, c"glDrawElements", (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void));
+draw_function!(glDrawElementsBaseVertex, c"glDrawElementsBaseVertex", (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void, base: c_int));
+draw_function!(glDrawRangeElements, c"glDrawRangeElements", (mode: c_uint, start: c_uint, end: c_uint, count: c_int, kind: c_uint, indices: *const c_void));
+draw_function!(
+    glDrawRangeElementsBaseVertex,
+    c"glDrawRangeElementsBaseVertex",
+    (mode: c_uint, start: c_uint, end: c_uint, count: c_int, kind: c_uint, indices: *const c_void, base: c_int)
+);
+draw_function!(glDrawArraysInstanced, c"glDrawArraysInstanced", (mode: c_uint, first: c_int, count: c_int, instances: c_int));
+draw_function!(
+    glDrawElementsInstanced,
+    c"glDrawElementsInstanced",
+    (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void, instances: c_int)
+);
+
+const GL_TEXTURE_2D: c_uint = 0x0DE1;
+const GL_READ_FRAMEBUFFER: c_uint = 0x8CA8;
+const GL_DRAW_FRAMEBUFFER: c_uint = 0x8CA9;
+const GL_COLOR_ATTACHMENT0: c_uint = 0x8CE0;
+
+/// Notes that the program uploaded pixels to the texture bound to the active unit.
+unsafe fn uploaded() {
+    with_renderer(|renderer| {
+        let name = texture_name(renderer.gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
+        renderer.updated(name, false);
+    });
+}
+
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn glTexImage2D(
+    target: c_uint,
+    level: c_int,
+    internal_format: c_int,
+    width: c_int,
+    height: c_int,
+    border: c_int,
+    format: c_uint,
+    kind: c_uint,
+    pixels: *const c_void,
+) {
+    let Some(function) = real!(
+        c"glTexImage2D",
+        unsafe extern "C" fn(
+            c_uint,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_uint,
+            c_uint,
+            *const c_void,
+        )
+    ) else {
+        return;
+    };
+    function(
+        target,
+        level,
+        internal_format,
+        width,
+        height,
+        border,
+        format,
+        kind,
+        pixels,
+    );
+    if target == GL_TEXTURE_2D && level == 0 && !pixels.is_null() {
+        uploaded();
+    }
+}
+
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn glTexSubImage2D(
+    target: c_uint,
+    level: c_int,
+    x: c_int,
+    y: c_int,
+    width: c_int,
+    height: c_int,
+    format: c_uint,
+    kind: c_uint,
+    pixels: *const c_void,
+) {
+    let Some(function) = real!(
+        c"glTexSubImage2D",
+        unsafe extern "C" fn(
+            c_uint,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_uint,
+            c_uint,
+            *const c_void,
+        )
+    ) else {
+        return;
+    };
+    function(target, level, x, y, width, height, format, kind, pixels);
+    if target == GL_TEXTURE_2D && level == 0 {
+        uploaded();
+    }
+}
+
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+pub unsafe extern "C" fn glBindFramebuffer(target: c_uint, framebuffer: c_uint) {
+    let Some(function) = real!(c"glBindFramebuffer", unsafe extern "C" fn(c_uint, c_uint)) else {
+        return;
+    };
+    function(target, framebuffer);
+    with_renderer(|renderer| {
+        if target != GL_READ_FRAMEBUFFER {
+            renderer.draw_framebuffer = framebuffer;
+        }
+        if target != GL_DRAW_FRAMEBUFFER {
+            renderer.read_framebuffer = framebuffer;
+        }
+    });
+}
+
+/// Notes that `texture` became colour attachment 0 of the framebuffer bound to `target`.
+unsafe fn attached(target: c_uint, attachment: c_uint, texture: c_uint) {
+    if attachment != GL_COLOR_ATTACHMENT0 {
+        return;
+    }
+    with_renderer(|renderer| {
+        let framebuffer = if target == GL_READ_FRAMEBUFFER {
+            renderer.read_framebuffer
+        } else {
+            renderer.draw_framebuffer
+        };
+        if framebuffer != 0 {
+            renderer.attachments.insert(framebuffer, texture);
+        }
+    });
+}
+
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+pub unsafe extern "C" fn glFramebufferTexture2D(
+    target: c_uint,
+    attachment: c_uint,
+    texture_target: c_uint,
+    texture: c_uint,
+    level: c_int,
+) {
+    let Some(function) = real!(
+        c"glFramebufferTexture2D",
+        unsafe extern "C" fn(c_uint, c_uint, c_uint, c_uint, c_int)
+    ) else {
+        return;
+    };
+    function(target, attachment, texture_target, texture, level);
+    attached(
+        target,
+        attachment,
+        if texture_target == GL_TEXTURE_2D {
+            texture
+        } else {
+            0
+        },
+    );
+}
+
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+pub unsafe extern "C" fn glFramebufferTexture(
+    target: c_uint,
+    attachment: c_uint,
+    texture: c_uint,
+    level: c_int,
+) {
+    let Some(function) = real!(
+        c"glFramebufferTexture",
+        unsafe extern "C" fn(c_uint, c_uint, c_uint, c_int)
+    ) else {
+        return;
+    };
+    function(target, attachment, texture, level);
+    attached(target, attachment, texture);
+}
+
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+pub unsafe extern "C" fn glDeleteTextures(count: c_int, names: *const c_uint) {
+    let Some(function) = real!(
+        c"glDeleteTextures",
+        unsafe extern "C" fn(c_int, *const c_uint)
+    ) else {
+        return;
+    };
+    if count > 0 && !names.is_null() {
+        let names = std::slice::from_raw_parts(names, count as usize).to_vec();
+        with_renderer(|renderer| {
+            for name in names {
+                renderer.forget(name);
+            }
+        });
+    }
+    function(count, names);
+}
+
+/// Replaces the copy between framebuffers. A copy of a game picture into the window reads the presets' output.
+///
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn glBlitFramebuffer(
+    source_x0: c_int,
+    source_y0: c_int,
+    source_x1: c_int,
+    source_y1: c_int,
+    x0: c_int,
+    y0: c_int,
+    x1: c_int,
+    y1: c_int,
+    mask: c_uint,
+    filter: c_uint,
+) {
+    type Blit = unsafe extern "C" fn(
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_uint,
+        c_uint,
+    );
+    let Some(function) = real!(c"glBlitFramebuffer", Blit) else {
+        return;
+    };
+    let destination = (
+        (x1 - x0).unsigned_abs().max(1),
+        (y1 - y0).unsigned_abs().max(1),
+    );
+    let shaded = with_renderer(|renderer| {
+        let (output, size, output_size) = renderer.before_blit(destination)?;
+        let framebuffer = renderer.framebuffer?;
+        let gl = &renderer.gl;
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(framebuffer));
+        gl.framebuffer_texture_2d(
+            glow::READ_FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(output),
+            0,
+        );
+        Some((size, output_size, renderer.read_framebuffer))
+    })
+    .flatten();
+    let Some((size, output_size, read_framebuffer)) = shaded else {
+        return function(
+            source_x0, source_y0, source_x1, source_y1, x0, y0, x1, y1, mask, filter,
+        );
+    };
+    // The copy's source rectangle is in the picture's texels; the output is larger by this much.
+    let scale =
+        |value: c_int, from: u32, to: u32| (value as i64 * to as i64 / from.max(1) as i64) as c_int;
+    function(
+        scale(source_x0, size.0, output_size.0),
+        scale(source_y0, size.1, output_size.1),
+        scale(source_x1, size.0, output_size.0),
+        scale(source_y1, size.1, output_size.1),
+        x0,
+        y0,
+        x1,
+        y1,
+        mask,
+        filter,
+    );
+    if let Some(bind) = real!(c"glBindFramebuffer", unsafe extern "C" fn(c_uint, c_uint)) {
+        bind(GL_READ_FRAMEBUFFER, read_framebuffer);
+    }
+}
+
 /// Replaces `glXSwapBuffers` for a program that links to the OpenGL library.
 ///
 /// # Safety
 /// Called by the program in place of the real function, with that function's arguments.
 #[no_mangle]
 pub unsafe extern "C" fn glXSwapBuffers(display: *mut c_void, drawable: c_ulong) {
-    let mut real = REAL_GLX_SWAP_BUFFERS.load(Ordering::Relaxed);
-    if real == 0 {
-        real = real_function(Binding::Glx, c"glXSwapBuffers") as usize;
-        if real == 0 {
-            return;
-        }
-        REAL_GLX_SWAP_BUFFERS.store(real, Ordering::Relaxed);
-    }
-    guarded_before_swap(Binding::Glx, display, drawable as usize);
-    std::mem::transmute::<usize, GlxSwapBuffers>(real)(display, drawable)
+    let Some(function) = real!(
+        c"glXSwapBuffers",
+        unsafe extern "C" fn(*mut c_void, c_ulong)
+    ) else {
+        return;
+    };
+    before_swap(Binding::Glx, display, drawable as usize);
+    function(display, drawable)
 }
 
 /// Replaces `eglSwapBuffers` for a program that links to the EGL library.
@@ -695,23 +1295,47 @@ pub unsafe extern "C" fn glXSwapBuffers(display: *mut c_void, drawable: c_ulong)
 /// Called by the program in place of the real function, with that function's arguments.
 #[no_mangle]
 pub unsafe extern "C" fn eglSwapBuffers(display: *mut c_void, surface: *mut c_void) -> c_uint {
-    let mut real = REAL_EGL_SWAP_BUFFERS.load(Ordering::Relaxed);
-    if real == 0 {
-        real = real_function(Binding::Egl, c"eglSwapBuffers") as usize;
-        if real == 0 {
+    static ADDRESS: AtomicUsize = AtomicUsize::new(0);
+    let mut address = ADDRESS.load(Ordering::Relaxed);
+    if address == 0 {
+        address = library_symbol(Binding::Egl.library(), c"eglSwapBuffers") as usize;
+        if address == 0 {
             return 0;
         }
-        REAL_EGL_SWAP_BUFFERS.store(real, Ordering::Relaxed);
+        ADDRESS.store(address, Ordering::Relaxed);
     }
-    guarded_before_swap(Binding::Egl, display, surface as usize);
-    std::mem::transmute::<usize, EglSwapBuffers>(real)(display, surface)
+    before_swap(Binding::Egl, display, surface as usize);
+    std::mem::transmute::<usize, unsafe extern "C" fn(*mut c_void, *mut c_void) -> c_uint>(address)(
+        display, surface,
+    )
 }
 
-/// Returns this library's function for a swap function's name, and `original` for any other name.
+/// Returns this library's function for the name of a function that it replaces, and `original` for any other name.
+/// The lookup functions are in the list because a program may ask one lookup function for another (melonDS does).
 fn replacement(name: &CStr, original: GenericFunction) -> GenericFunction {
+    if original.is_null() {
+        return original;
+    }
     match name.to_bytes() {
         b"glXSwapBuffers" => glXSwapBuffers as GenericFunction,
         b"eglSwapBuffers" => eglSwapBuffers as GenericFunction,
+        b"glXGetProcAddress" => glXGetProcAddress as GenericFunction,
+        b"glXGetProcAddressARB" => glXGetProcAddressARB as GenericFunction,
+        b"eglGetProcAddress" => eglGetProcAddress as GenericFunction,
+        b"glDrawArrays" => glDrawArrays as GenericFunction,
+        b"glDrawElements" => glDrawElements as GenericFunction,
+        b"glDrawElementsBaseVertex" => glDrawElementsBaseVertex as GenericFunction,
+        b"glDrawRangeElements" => glDrawRangeElements as GenericFunction,
+        b"glDrawRangeElementsBaseVertex" => glDrawRangeElementsBaseVertex as GenericFunction,
+        b"glDrawArraysInstanced" => glDrawArraysInstanced as GenericFunction,
+        b"glDrawElementsInstanced" => glDrawElementsInstanced as GenericFunction,
+        b"glTexImage2D" => glTexImage2D as GenericFunction,
+        b"glTexSubImage2D" => glTexSubImage2D as GenericFunction,
+        b"glBindFramebuffer" => glBindFramebuffer as GenericFunction,
+        b"glFramebufferTexture2D" => glFramebufferTexture2D as GenericFunction,
+        b"glFramebufferTexture" => glFramebufferTexture as GenericFunction,
+        b"glDeleteTextures" => glDeleteTextures as GenericFunction,
+        b"glBlitFramebuffer" => glBlitFramebuffer as GenericFunction,
         _ => original,
     }
 }
@@ -771,21 +1395,8 @@ pub unsafe extern "C" fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut
     }
     let name = CStr::from_ptr(name);
     let symbol = real_dlsym(handle, name);
-    if symbol.is_null() || handle == libc::RTLD_NEXT {
+    if handle == libc::RTLD_NEXT {
         return symbol;
     }
-    match name.to_bytes() {
-        b"glXSwapBuffers" => {
-            REAL_GLX_SWAP_BUFFERS.store(symbol as usize, Ordering::Relaxed);
-            glXSwapBuffers as *mut c_void
-        }
-        b"eglSwapBuffers" => {
-            REAL_EGL_SWAP_BUFFERS.store(symbol as usize, Ordering::Relaxed);
-            eglSwapBuffers as *mut c_void
-        }
-        b"glXGetProcAddress" => glXGetProcAddress as *mut c_void,
-        b"glXGetProcAddressARB" => glXGetProcAddressARB as *mut c_void,
-        b"eglGetProcAddress" => eglGetProcAddress as *mut c_void,
-        _ => symbol,
-    }
+    replacement(name, symbol) as *mut c_void
 }
