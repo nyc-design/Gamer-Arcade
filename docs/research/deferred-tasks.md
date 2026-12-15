@@ -143,7 +143,6 @@ These are in the design and not built. Each needs a short design note agreed wit
 4. Measure the frame rate and the stream latency of each with and without the presets.
 5. Repeat on the Windows PC with the x86-64 image.
 6. The arm64 mGBA AppImage shows a black window in the guest. Find an mGBA build for arm64 that presents with OpenGL (Arch's `mgba-qt` package does) and report the choice to the user; do not switch to a RetroArch core without asking.
-7. Ask the user whether Mesa patch 0007 should be removed, now that nothing uses Zink.
 
 ### A18. Memory for a second environment (added 2026-12-14)
 
