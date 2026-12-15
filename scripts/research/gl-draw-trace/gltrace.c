@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -80,6 +81,8 @@ static void measure_unbound(int id) {
 }
 
 static void record(int is_blit, unsigned mode, int count, const int *blit) {
+    static int calls;
+    if (calls++ < 3 && getenv("GLTRACE_DEBUG")) fprintf(stderr, "gltrace: draw call %d in frame %d\n", calls, frame);
     int framebuffer = 0;
     get(0x8CA6, &framebuffer);
     int attachment = framebuffer ? attachment_of(0x8CA9) : 0;
@@ -254,7 +257,10 @@ static const struct { const char *name; void *wrapper; } wrappers[] = {
 static void *wrapped(const char *name, void *original) {
     if (!original || !name) return original;
     for (size_t index = 0; index < sizeof wrappers / sizeof wrappers[0]; index++)
-        if (!strcmp(name, wrappers[index].name)) return wrappers[index].wrapper;
+        if (!strcmp(name, wrappers[index].name)) {
+            if (getenv("GLTRACE_DEBUG")) fprintf(stderr, "gltrace: handing out wrapper for %s\n", name);
+            return wrappers[index].wrapper;
+        }
     return original;
 }
 
