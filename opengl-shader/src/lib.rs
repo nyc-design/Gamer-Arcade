@@ -547,7 +547,7 @@ impl Renderer {
             _ => 1,
         };
         let input_size = (size.0 / reduction, (size.1 / reduction).max(1));
-        let copy_in = rendered || reduction > 1;
+
         let settings = self.settings.clone();
         let frame = self.frame;
         let source = self.sources.entry(name).or_default();
@@ -651,46 +651,64 @@ impl Renderer {
         // librashader takes row 0 of a texture as the top of the picture. A picture that the emulator uploaded has
         // its top row first already. A picture that the emulator drew has its bottom row first, so it is turned
         // over on the way in, and the result is turned back so that the emulator's own draw places it as before.
-        let mut input = texture_handle(name);
-        if copy_in {
-            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer);
-            gl.framebuffer_texture_2d(
-                glow::READ_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                texture_handle(name),
-                0,
+        // The picture is copied into a texture of the hook's own first. The program's texture may have a format
+        // or sampling state that the presets cannot read, and the copy also reduces and turns the picture.
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer);
+        gl.framebuffer_texture_2d(
+            glow::READ_FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            texture_handle(name),
+            0,
+        );
+        let draw_framebuffer = gl.create_framebuffer()?;
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
+        gl.framebuffer_texture_2d(
+            glow::DRAW_FRAMEBUFFER,
+            glow::COLOR_ATTACHMENT0,
+            glow::TEXTURE_2D,
+            Some(source.textures[0]),
+            0,
+        );
+        let (top, bottom) = if rendered {
+            (input_size.1 as i32, 0)
+        } else {
+            (0, input_size.1 as i32)
+        };
+        let filter = if reduction > 1 {
+            glow::LINEAR
+        } else {
+            glow::NEAREST
+        };
+        gl.blit_framebuffer(
+            0,
+            0,
+            size.0 as i32,
+            size.1 as i32,
+            0,
+            top,
+            input_size.0 as i32,
+            bottom,
+            glow::COLOR_BUFFER_BIT,
+            filter,
+        );
+        if debug() && frame < 30 {
+            let mut pixel = [0u8; 4];
+            let status = gl.check_framebuffer_status(glow::READ_FRAMEBUFFER);
+            gl.read_pixels(
+                size.0 as i32 / 2,
+                size.1 as i32 / 4,
+                1,
+                1,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut pixel)),
             );
-            let draw_framebuffer = gl.create_framebuffer()?;
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
-            gl.framebuffer_texture_2d(
-                glow::DRAW_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(source.textures[0]),
-                0,
-            );
-            let (top, bottom) = if rendered {
-                (input_size.1 as i32, 0)
-            } else {
-                (0, input_size.1 as i32)
-            };
-            gl.blit_framebuffer(
-                0,
-                0,
-                size.0 as i32,
-                size.1 as i32,
-                0,
-                top,
-                input_size.0 as i32,
-                bottom,
-                glow::COLOR_BUFFER_BIT,
-                glow::LINEAR,
-            );
-            gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
-            gl.delete_framebuffer(draw_framebuffer);
-            input = Some(source.textures[0]);
+            eprintln!("gamer-opengl-shader: frame {frame} picture texture {name}: framebuffer status {status:#x}, a pixel {pixel:?}, error {:#x}", gl.get_error());
         }
+        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, None);
+        gl.delete_framebuffer(draw_framebuffer);
+        let input = Some(source.textures[0]);
 
         let output_size = Size::new(destination.0, destination.1);
         let count = source.chains.len();
@@ -723,6 +741,27 @@ impl Renderer {
             chain
                 .frame(&input_image, &viewport, frame as usize, None)
                 .map_err(|error| error.to_string())?;
+        }
+        if debug() && frame < 30 {
+            let mut pixel = [0u8; 4];
+            gl.bind_framebuffer(glow::READ_FRAMEBUFFER, framebuffer);
+            gl.framebuffer_texture_2d(
+                glow::READ_FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(source.textures[count]),
+                0,
+            );
+            gl.read_pixels(
+                destination.0 as i32 / 2,
+                destination.1 as i32 / 4,
+                1,
+                1,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelPackData::Slice(Some(&mut pixel)),
+            );
+            eprintln!("gamer-opengl-shader: frame {frame} output {destination:?}: a pixel {pixel:?}, error {:#x}", gl.get_error());
         }
         if !rendered {
             return Ok(source.textures[count]);
