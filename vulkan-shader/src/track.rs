@@ -31,6 +31,18 @@ const PICTURE_SIDE: u32 = 32;
 const PICTURES: usize = 6;
 /// A picture that no composition pass sampled for this many frames is forgotten.
 const PICTURE_FRAMES_UNUSED: u64 = 120;
+/// Regions kept for one screen. A game that draws two frames in turn in one picture shows two.
+const REGIONS: usize = 3;
+/// A region that no measurement has seen for this many frames is forgotten.
+const REGION_FRAMES_UNSEEN: u64 = 1200;
+/// Signatures of composition draws remembered for one picture.
+const SIGNATURES: usize = 8;
+/// Measurements made at once after a picture is shown with a signature that is not remembered.
+const PROBE_BURST: u32 = 6;
+/// A picture that is shown with more new signatures than this in `SIGNATURE_FRAMES` frames has
+/// draws that change all the time, so its signatures say nothing and are no longer followed.
+const SIGNATURE_NEWS: u32 = 16;
+const SIGNATURE_FRAMES: u64 = 600;
 
 /// Names an age in frames without a count, so that an unchanged frame gives unchanged text.
 fn age(frames: u64) -> &'static str {
@@ -44,6 +56,7 @@ fn age(frames: u64) -> &'static str {
 pub struct Image {
     name: String,
     pub format: vk::Format,
+    pub samples: vk::SampleCountFlags,
     pub extent: vk::Extent2D,
     window: bool,
     /// The frame and step that last wrote this image, and the kind of write (trace only).
@@ -93,6 +106,38 @@ impl SetLayout {
     }
 }
 
+/// A part of one screen's area that the program was seen to show, and where it shows it. An
+/// emulator can keep more in a picture than it shows: DuckStation's picture is the whole video
+/// memory of the PlayStation, of which the window shows the rectangle that the game displays.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    pub part: Area,
+    pub placement: Placement,
+    /// The frame of the last measurement that saw the region.
+    seen: u64,
+}
+
+/// True when each edge of `first` is within a few texels of the same edge of `second`, which is
+/// as exactly as a measurement finds an edge.
+fn near(first: Area, second: Area) -> bool {
+    let close = |one: u32, other: u32, side: u32| one.abs_diff(other) <= 2 + side / 128;
+    close(first.x, second.x, first.width)
+        && close(first.x + first.width, second.x + second.width, first.width)
+        && close(first.y, second.y, first.height)
+        && close(
+            first.y + first.height,
+            second.y + second.height,
+            first.height,
+        )
+}
+
+fn overlap(first: Area, second: Area) -> bool {
+    first.x < second.x + second.width
+        && second.x < first.x + first.width
+        && first.y < second.y + second.height
+        && second.y < first.y + first.height
+}
+
 /// A texture that the layer shades, keyed by the image view the program samples it through.
 pub struct Picture {
     pub image: vk::Image,
@@ -109,19 +154,49 @@ pub struct Picture {
     pub shaded_frame: u64,
     /// How the screens lie in the picture, once a measurement has shown it.
     pub turn: Option<Turn>,
-    /// Where the program shows each screen of the picture; nothing for a screen until that is measured.
-    pub placements: Vec<Option<Placement>>,
-    /// Raised by every change to `turn` or `placements`.
+    /// The regions of each screen of the picture that the program was measured to show; none
+    /// for a screen until that is measured.
+    pub regions: Vec<Vec<Region>>,
+    /// Raised by every change to `turn` or `regions`.
     pub version: u64,
+    /// Hashes of the composition draws that lately showed the picture, oldest first.
+    signatures: Vec<u64>,
+    /// The frame from which new signatures are counted, their count, and whether they are followed.
+    signature_news: (u64, u32),
+    signatures_followed: bool,
+    /// Measurements still to make at once, without waiting for `probe_due`.
+    pub probe_burst: u32,
     /// The screen to measure next, and the frame from which the next measurement is due.
     pub probe_next: usize,
     pub probe_due: u64,
 }
 
 impl Picture {
-    /// Divides the picture of `extent` into screens. Returns the multiple by which the emulator
-    /// enlarged the picture, the area of each screen, and where the program shows each screen.
-    /// A screen that is not measured yet is taken to be shown at its own size.
+    /// A picture that a composition pass of `frame` was first seen to sample.
+    fn new(image: vk::Image, layout: vk::ImageLayout, frame: u64) -> Self {
+        Self {
+            image,
+            layout,
+            used: frame,
+            shaded: None,
+            failed: None,
+            shaded_frame: 0,
+            turn: None,
+            regions: Vec::new(),
+            version: 0,
+            signatures: Vec::new(),
+            signature_news: (0, 0),
+            signatures_followed: true,
+            probe_burst: 0,
+            probe_next: 0,
+            probe_due: 0,
+        }
+    }
+
+    /// Says what the layer shades of the picture of `extent`. Returns the multiple by which the
+    /// emulator enlarged the picture, and for each region of each screen its rectangle in the
+    /// picture and where the program shows it. A screen that is not measured yet is taken to be
+    /// shown whole and at its own size.
     pub fn screens(
         &self,
         extent: vk::Extent2D,
@@ -129,47 +204,113 @@ impl Picture {
     ) -> (u32, Vec<Area>, Vec<Placement>) {
         let turn = self.turn.unwrap_or(Turn::UPRIGHT);
         let (multiple, areas) = areas_of(extent, native, turn);
-        let placements = areas
-            .iter()
-            .enumerate()
-            .map(|(index, area)| {
-                let measured = self.placements.get(index).copied().flatten();
-                measured.unwrap_or(Placement {
+        let (mut parts, mut placements) = (Vec::new(), Vec::new());
+        for (index, area) in areas.iter().enumerate() {
+            let regions = self.regions.get(index).map_or(&[][..], Vec::as_slice);
+            if regions.is_empty() {
+                parts.push(*area);
+                placements.push(Placement {
                     size: upright(area, turn),
                     turn,
-                })
-            })
-            .collect();
-        (multiple, areas, placements)
+                });
+            }
+            for region in regions {
+                parts.push(region.part);
+                placements.push(region.placement);
+            }
+        }
+        (multiple, parts, placements)
     }
 
-    /// Takes over a measurement of screen `index`. `extent` and `native` are as for `screens`.
+    /// Takes over a measurement of screen `index`, made in `frame`: the program shows the
+    /// rectangle `part` of the picture as `placement` says. `extent` and `native` are as for
+    /// `screens`.
     pub fn measured(
         &mut self,
         index: usize,
+        part: Area,
         placement: Placement,
         extent: vk::Extent2D,
         native: Option<(u32, u32)>,
+        frame: u64,
     ) {
         if self.turn != Some(placement.turn) {
-            // The turn decides how the picture is divided, so earlier measurements are void.
+            // The turn decides how the picture is divided, so this and the earlier measurements
+            // are void, and the screens are measured again at once.
             self.turn = Some(placement.turn);
-            self.placements.clear();
+            self.regions.clear();
             self.version += 1;
+            self.probe_next = 0;
+            self.probe_burst = self.probe_burst.max(2);
+            return;
         }
         let count = areas_of(extent, native, placement.turn).1.len();
-        self.placements.resize(count, None);
-        if let Some(slot) = self.placements.get_mut(index) {
-            if *slot != Some(placement) {
-                *slot = Some(placement);
+        self.regions.resize(count, Vec::new());
+        self.probe_next = (index + 1) % count.max(1);
+        let Some(regions) = self.regions.get_mut(index) else {
+            return;
+        };
+        if let Some(known) = regions.iter_mut().find(|known| near(known.part, part)) {
+            known.seen = frame;
+            if known.placement != placement {
+                known.placement = placement;
+                self.version += 1;
+            }
+            return;
+        }
+        // Two regions that overlap cannot both be shaded into one image, and the program has
+        // stopped showing the older one: it changed what it displays.
+        regions.retain(|known| !overlap(known.part, part));
+        if regions.len() >= REGIONS {
+            let oldest = (0..regions.len()).min_by_key(|known| regions[*known].seen);
+            regions.remove(oldest.unwrap_or(0));
+        }
+        regions.push(Region {
+            part,
+            placement,
+            seen: frame,
+        });
+        self.version += 1;
+    }
+
+    /// Forgets the regions that no measurement has seen for a long time before `frame`.
+    fn forget_unseen(&mut self, frame: u64) {
+        for regions in &mut self.regions {
+            let before = regions.len();
+            regions.retain(|region| frame - region.seen <= REGION_FRAMES_UNSEEN);
+            if regions.len() != before {
                 self.version += 1;
             }
         }
-        self.probe_next = (index + 1) % count.max(1);
+    }
+
+    /// Notes that a composition pass of `frame` showed the picture with draws whose hash is
+    /// `signature`. Draws that the layer has not seen lately can show another part of the
+    /// picture, so the picture is then measured at once, a few times over.
+    pub fn shown_with(&mut self, signature: u64, frame: u64) {
+        if !self.signatures_followed || self.signatures.contains(&signature) {
+            return;
+        }
+        if self.signatures.len() >= SIGNATURES {
+            self.signatures.remove(0);
+        }
+        self.signatures.push(signature);
+        if frame - self.signature_news.0 > SIGNATURE_FRAMES {
+            self.signature_news = (frame, 0);
+        }
+        self.signature_news.1 += 1;
+        if self.signature_news.1 > SIGNATURE_NEWS {
+            self.signatures_followed = false;
+            self.probe_burst = 0;
+            return;
+        }
+        self.probe_burst = PROBE_BURST;
     }
 }
 
-/// What the layer needs to know of a render pass object, to draw with it into its own images.
+/// What the layer needs to know of a render pass object, or of the targets of dynamic rendering,
+/// to draw into its own images in the same way.
+#[derive(Clone)]
 pub struct PassShape {
     /// The format, sample count, first layout and last layout of each attachment.
     pub attachments: Vec<(
@@ -217,8 +358,9 @@ pub struct DrawCall {
 /// The composition pass that a command buffer is in or was last in.
 #[derive(Default)]
 pub struct Pass {
-    /// Null for dynamic rendering.
+    /// Null for dynamic rendering, which `shape` then describes.
     pub render_pass: vk::RenderPass,
+    pub shape: Option<PassShape>,
     pub area: vk::Rect2D,
     pub clears: Vec<vk::ClearValue>,
     /// The size of the pass's targets, and which attachment is the composition target.
@@ -345,6 +487,8 @@ pub struct State {
     image_count: u32,
     pub images: HashMap<vk::Image, Image>,
     pub views: HashMap<vk::ImageView, vk::Image>,
+    /// The format of each image view, which can differ from its image's.
+    pub view_formats: HashMap<vk::ImageView, vk::Format>,
     /// The views that are not plain 2D views, such as the 2D array views Dolphin makes of every texture.
     pub view_shapes: HashMap<vk::ImageView, ViewShape>,
     pub framebuffers: HashMap<vk::Framebuffer, Vec<vk::ImageView>>,
@@ -395,6 +539,7 @@ impl State {
             image_count: 0,
             images: HashMap::new(),
             views: HashMap::new(),
+            view_formats: HashMap::new(),
             view_shapes: HashMap::new(),
             framebuffers: HashMap::new(),
             passes: HashMap::new(),
@@ -434,6 +579,7 @@ impl State {
         &mut self,
         image: vk::Image,
         format: vk::Format,
+        samples: vk::SampleCountFlags,
         extent: vk::Extent2D,
         usage: vk::ImageUsageFlags,
         window: bool,
@@ -454,6 +600,7 @@ impl State {
         let image_state = Image {
             name,
             format,
+            samples,
             extent,
             window,
             written: None,
@@ -493,7 +640,8 @@ impl State {
             return;
         };
         for image in images {
-            self.image_created(*image, format, extent, vk::ImageUsageFlags::empty(), true);
+            let (one, none) = (vk::SampleCountFlags::TYPE_1, vk::ImageUsageFlags::empty());
+            self.image_created(*image, format, one, extent, none, true);
         }
     }
 
@@ -544,14 +692,17 @@ impl State {
     }
 
     /// Starts a render pass and returns whether it draws into a composition target.
-    /// `render_pass` and `framebuffer` are those of a classic pass, and `views` are the colour
-    /// targets of dynamic rendering. `area` and `clears` are the pass's own.
+    /// `render_pass` and `framebuffer` are those of a classic pass; `views` are the colour
+    /// targets of dynamic rendering and `shape` describes all its targets. `area` and `clears`
+    /// are the pass's own.
+    #[allow(clippy::too_many_arguments)]
     pub fn pass_begun(
         &mut self,
         command: vk::CommandBuffer,
         render_pass: vk::RenderPass,
         framebuffer: Option<vk::Framebuffer>,
         views: &[vk::ImageView],
+        shape: Option<PassShape>,
         area: vk::Rect2D,
         clears: &[vk::ClearValue],
     ) -> bool {
@@ -589,6 +740,7 @@ impl State {
         recording.probing = false;
         recording.pass = Pass {
             render_pass,
+            shape,
             area,
             clears: if recording.composing {
                 clears.to_vec()
@@ -647,19 +799,7 @@ impl State {
                 state.name, self.frame
             );
         }
-        let picture = Picture {
-            image,
-            layout: info.image_layout,
-            used: self.frame,
-            shaded: None,
-            failed: None,
-            shaded_frame: 0,
-            turn: None,
-            placements: Vec::new(),
-            version: 0,
-            probe_next: 0,
-            probe_due: 0,
-        };
+        let picture = Picture::new(image, info.image_layout, self.frame);
         self.pictures.insert(info.image_view, picture);
     }
 
@@ -811,6 +951,9 @@ impl State {
         }
         self.frame += 1;
         let frame = self.frame;
+        for picture in self.pictures.values_mut() {
+            picture.forget_unseen(frame);
+        }
         let unused: Vec<_> = self
             .pictures
             .iter()
@@ -921,5 +1064,181 @@ impl State {
                 let _ = writeln!(output, "=== frame {} ===\n{report}", self.frame);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const VIDEO_MEMORY: vk::Extent2D = vk::Extent2D {
+        width: 1024,
+        height: 512,
+    };
+
+    fn area(x: u32, y: u32, width: u32, height: u32) -> Area {
+        Area {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    fn placement(size: (u32, u32)) -> Placement {
+        Placement {
+            size,
+            turn: Turn::UPRIGHT,
+        }
+    }
+
+    /// A picture whose turn is already measured, so that the next measurement adds a region.
+    fn picture() -> Picture {
+        let mut picture = Picture::new(vk::Image::null(), vk::ImageLayout::UNDEFINED, 0);
+        picture.turn = Some(Turn::UPRIGHT);
+        picture
+    }
+
+    fn parts(picture: &Picture) -> Vec<Area> {
+        picture.screens(VIDEO_MEMORY, None).1
+    }
+
+    #[test]
+    fn an_unmeasured_picture_is_one_whole_screen() {
+        let mut picture = Picture::new(vk::Image::null(), vk::ImageLayout::UNDEFINED, 0);
+        assert_eq!(parts(&picture), [area(0, 0, 1024, 512)]);
+        // The first measurement only settles the turn, and asks for the screens again at once.
+        picture.measured(
+            0,
+            area(0, 0, 320, 240),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            1,
+        );
+        assert_eq!(picture.turn, Some(Turn::UPRIGHT));
+        assert_eq!(parts(&picture), [area(0, 0, 1024, 512)]);
+        assert!(picture.probe_burst > 0);
+    }
+
+    #[test]
+    fn a_game_that_alternates_between_two_rectangles_gives_two_regions() {
+        let mut picture = picture();
+        let shown = placement((800, 600));
+        picture.measured(0, area(0, 0, 320, 240), shown, VIDEO_MEMORY, None, 1);
+        picture.measured(0, area(0, 256, 320, 240), shown, VIDEO_MEMORY, None, 2);
+        let version = picture.version;
+        // A measurement that is a texel off is the same region, and changes nothing.
+        picture.measured(0, area(1, 0, 320, 239), shown, VIDEO_MEMORY, None, 3);
+        assert_eq!(picture.version, version);
+        assert_eq!(
+            parts(&picture),
+            [area(0, 0, 320, 240), area(0, 256, 320, 240)]
+        );
+    }
+
+    #[test]
+    fn a_region_that_overlaps_older_ones_replaces_them() {
+        let mut picture = picture();
+        picture.measured(
+            0,
+            area(0, 0, 320, 240),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            1,
+        );
+        picture.measured(
+            0,
+            area(0, 256, 320, 240),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            2,
+        );
+        picture.measured(
+            0,
+            area(0, 16, 640, 448),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            3,
+        );
+        assert_eq!(parts(&picture), [area(0, 16, 640, 448)]);
+    }
+
+    #[test]
+    fn a_region_is_forgotten_when_it_is_no_longer_seen() {
+        let mut picture = picture();
+        picture.measured(
+            0,
+            area(0, 0, 320, 240),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            1,
+        );
+        picture.measured(
+            0,
+            area(0, 256, 320, 240),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            900,
+        );
+        picture.forget_unseen(REGION_FRAMES_UNSEEN + 2);
+        assert_eq!(parts(&picture), [area(0, 256, 320, 240)]);
+    }
+
+    #[test]
+    fn a_change_of_placement_or_turn_is_taken_over() {
+        let mut picture = picture();
+        picture.measured(
+            0,
+            area(0, 0, 320, 240),
+            placement((800, 600)),
+            VIDEO_MEMORY,
+            None,
+            1,
+        );
+        picture.measured(
+            0,
+            area(0, 0, 320, 240),
+            placement((1600, 1200)),
+            VIDEO_MEMORY,
+            None,
+            2,
+        );
+        assert_eq!(
+            picture.screens(VIDEO_MEMORY, None).2,
+            [placement((1600, 1200))]
+        );
+        let flipped = Placement {
+            size: (800, 600),
+            turn: Turn {
+                linear: [1.0, 0.0, 0.0, -1.0],
+                offset: [0.0, 1.0],
+            },
+        };
+        picture.measured(0, area(0, 0, 320, 240), flipped, VIDEO_MEMORY, None, 3);
+        assert_eq!(picture.turn, Some(flipped.turn));
+        assert!(picture.regions.is_empty());
+    }
+
+    #[test]
+    fn new_draws_are_measured_at_once_until_they_change_too_often() {
+        let mut picture = picture();
+        picture.shown_with(1, 10);
+        assert_eq!(picture.probe_burst, PROBE_BURST);
+        picture.probe_burst = 0;
+        picture.shown_with(1, 11);
+        assert_eq!(picture.probe_burst, 0);
+        // A program whose draws differ in every frame is measured at the usual interval only.
+        for signature in 2..3 + u64::from(SIGNATURE_NEWS) {
+            picture.shown_with(signature, 12);
+        }
+        assert_eq!(picture.probe_burst, 0);
+        picture.shown_with(1000, 5000);
+        assert_eq!(picture.probe_burst, 0);
     }
 }
