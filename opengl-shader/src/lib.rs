@@ -190,9 +190,13 @@ impl Binding {
 /// The OpenGL objects that draw the presets in one OpenGL context.
 struct Renderer {
     gl: Arc<glow::Context>,
-    /// False when the context is one that librashader cannot draw in (OpenGL ES, or OpenGL before 3.3).
+    /// False when the context is one that librashader cannot draw in (OpenGL before 3.3, OpenGL ES before 3.0).
     usable: bool,
-    glsl_version: u16,
+    /// True for an OpenGL ES context, which has no switch for sRGB conversion.
+    embedded: bool,
+    /// The size of the game's own picture from `VKSLANG_SOURCE_RES`, such as 240x160. The presets then get the
+    /// window's picture reduced to this size, as they would inside the emulator, and draw at the window's size.
+    source_size: Option<(u32, u32)>,
     chains: Vec<FilterChain>,
     presets_version: u64,
     parameters_applied: usize,
@@ -214,7 +218,13 @@ impl Renderer {
             binding.function_address(name)
         }));
         let version = gl.version().clone();
-        let usable = !version.is_embedded && (version.major, version.minor) >= (3, 3);
+        let needed = if version.is_embedded { (3, 0) } else { (3, 3) };
+        let usable = (version.major, version.minor) >= needed;
+        let source_size = std::env::var("VKSLANG_SOURCE_RES").ok().and_then(|text| {
+            let (width, height) = text.split_once('x')?;
+            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
+                .filter(|&(width, height)| width > 0 && height > 0)
+        });
         if !usable {
             wanted().status = format!(
                 "unsupported OpenGL context: {}",
@@ -224,7 +234,8 @@ impl Renderer {
         Renderer {
             gl,
             usable,
-            glsl_version: (version.major * 100 + version.minor * 10) as u16,
+            embedded: version.is_embedded,
+            source_size,
             chains: Vec::new(),
             presets_version: 0,
             parameters_applied: 0,
@@ -240,7 +251,8 @@ impl Renderer {
         self.chains.clear();
         self.parameters_applied = 0;
         let options = FilterChainOptions {
-            glsl_version: self.glsl_version,
+            // 0 makes librashader take the shading language version from the context.
+            glsl_version: 0,
             use_dsa: false,
             force_no_mipmaps: false,
             disable_cache: true,
@@ -273,7 +285,7 @@ impl Renderer {
         }
     }
 
-    /// Makes one texture of `size` for the program's picture and one for each preset's output.
+    /// Makes one texture for the program's picture and one of `size` for each preset's output.
     unsafe fn make_textures(&mut self, size: (u32, u32)) -> Result<(), String> {
         let gl = &self.gl;
         for texture in self.textures.drain(..) {
@@ -282,7 +294,9 @@ impl Renderer {
         if self.framebuffer.is_none() {
             self.framebuffer = Some(gl.create_framebuffer()?);
         }
-        for _ in 0..=self.chains.len() {
+        let input_size = self.source_size.unwrap_or(size);
+        for index in 0..=self.chains.len() {
+            let size = if index == 0 { input_size } else { size };
             let texture = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             gl.tex_storage_2d(
@@ -316,7 +330,9 @@ impl Renderer {
         let gl = self.gl.clone();
         let (width, height) = (size.0 as i32, size.1 as i32);
         gl.disable(glow::SCISSOR_TEST);
-        gl.disable(glow::FRAMEBUFFER_SRGB);
+        if !self.embedded {
+            gl.disable(glow::FRAMEBUFFER_SRGB);
+        }
         gl.color_mask(true, true, true, true);
 
         // librashader takes row 0 of a texture as the top of the picture, and OpenGL keeps the bottom
@@ -330,14 +346,16 @@ impl Renderer {
             Some(self.textures[0]),
             0,
         );
+        let input_size = self.source_size.unwrap_or(size);
+        let (input_width, input_height) = (input_size.0 as i32, input_size.1 as i32);
         gl.blit_framebuffer(
             0,
             0,
             width,
             height,
             0,
-            height,
-            width,
+            input_height,
+            input_width,
             0,
             glow::COLOR_BUFFER_BIT,
             glow::NEAREST,
@@ -348,7 +366,11 @@ impl Renderer {
             let input = GLImage {
                 handle: Some(self.textures[index]),
                 format: glow::RGBA8,
-                size: image_size,
+                size: if index == 0 {
+                    Size::new(input_size.0, input_size.1)
+                } else {
+                    image_size
+                },
             };
             let output = GLImage {
                 handle: Some(self.textures[index + 1]),
@@ -369,7 +391,9 @@ impl Renderer {
         self.frame_count += 1;
 
         gl.disable(glow::SCISSOR_TEST);
-        gl.disable(glow::FRAMEBUFFER_SRGB);
+        if !self.embedded {
+            gl.disable(glow::FRAMEBUFFER_SRGB);
+        }
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, self.framebuffer);
         gl.framebuffer_texture_2d(
             glow::READ_FRAMEBUFFER,
@@ -414,7 +438,8 @@ struct SavedState {
 const SAVED_TEXTURE_UNITS: u32 = 16;
 
 impl SavedState {
-    unsafe fn save(gl: &glow::Context) -> SavedState {
+    /// `embedded` says that the context is OpenGL ES, which has no sRGB switch to save.
+    unsafe fn save(gl: &glow::Context, embedded: bool) -> SavedState {
         let active_texture = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
         let mut textures = Vec::new();
         for unit in 0..SAVED_TEXTURE_UNITS {
@@ -426,14 +451,16 @@ impl SavedState {
         }
         let mut viewport = [0; 4];
         gl.get_parameter_i32_slice(glow::VIEWPORT, &mut viewport);
-        let switches = [
+        let mut switches = vec![
             glow::SCISSOR_TEST,
             glow::BLEND,
             glow::DEPTH_TEST,
             glow::STENCIL_TEST,
             glow::CULL_FACE,
-            glow::FRAMEBUFFER_SRGB,
         ];
+        if !embedded {
+            switches.push(glow::FRAMEBUFFER_SRGB);
+        }
         SavedState {
             draw_framebuffer: gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING),
             read_framebuffer: gl.get_parameter_framebuffer(glow::READ_FRAMEBUFFER_BINDING),
@@ -517,7 +544,7 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
         if !renderer.usable {
             return None;
         }
-        let saved = SavedState::save(&renderer.gl);
+        let saved = SavedState::save(&renderer.gl, renderer.embedded);
         let mut status = None;
         if renderer.presets_version != presets_version {
             renderer.presets_version = presets_version;

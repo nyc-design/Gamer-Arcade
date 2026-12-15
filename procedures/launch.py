@@ -8,12 +8,13 @@ starts (default: the session's work folder). Each of these may hold the placehol
 {work} and {package:<sha256>}, which names a package that the cache procedure stored: the
 extracted folder, or the file itself.
 
-`appearance` turns on the session's shader pass (vkSlang) in the emulator: `preset`, the path of a
-.slangp file, and optionally `source_resolution`, such as "320x240", the size of the game's own
-picture. The `apply` procedure can change the appearance during play only when the emulator was
-launched with one, because vkSlang opens its control socket only then. vkSlang sees only a program
-that draws with Vulkan. For an emulator that draws with OpenGL, such as mGBA or melonDS, add
-`opengl: true`: the emulator's OpenGL then runs on Mesa's Zink driver, which draws with Vulkan.
+`appearance` turns on the session's shader pass in the emulator: `preset`, the path of a .slangp
+file, and optionally `source_resolution`, such as "320x240", the size of the game's own picture.
+vkSlang, a Vulkan layer, draws the pass in an emulator that presents with Vulkan. For an emulator
+that presents with OpenGL, such as mGBA or melonDS, add `opengl: true`: the image's OpenGL shader
+hook is then preloaded into the emulator and draws the same preset. The `apply` procedure can
+change the appearance during play only when the emulator was launched with one, because the
+control socket is opened only then.
 
 Nothing here places a window. The image's `gamer-screens` service makes a window that opens alone
 on a screen fullscreen, and the user places any other window with the `place_window` action.
@@ -28,18 +29,23 @@ from gamer_lib import *
 
 values, current = parameters(), session()
 
+# The preloaded library that draws the appearance in an emulator that presents with OpenGL (opengl-shader/).
+OPENGL_SHADER_HOOK = "/usr/lib/gamer/libgamer_opengl_shader.so"
+
 
 environment = display_environment()
 environment.update({name: fill(current, value) for name, value in values.get("environment", {}).items()})
 
 appearance = values.get("appearance")
 if appearance:
-    environment.update({"ENABLE_VKSLANG": "1", "VKSLANG_PRESET": fill(current, appearance["preset"])})
+    environment["VKSLANG_PRESET"] = fill(current, appearance["preset"])
     if appearance.get("source_resolution"):
         environment["VKSLANG_SOURCE_RES"] = appearance["source_resolution"]
     if appearance.get("opengl"):
-        # The first two select Zink for EGL and GLX; the third keeps GLX on Mesa's library.
-        environment.update({"MESA_LOADER_DRIVER_OVERRIDE": "zink", "GALLIUM_DRIVER": "zink", "__GLX_VENDOR_LIBRARY_NAME": "mesa"})
+        # The hook reads the same variables as vkSlang. It goes last, so a library that the launch already preloads stays first.
+        environment["LD_PRELOAD"] = " ".join(filter(None, [environment.get("LD_PRELOAD"), OPENGL_SHADER_HOOK]))
+    else:
+        environment["ENABLE_VKSLANG"] = "1"
 
 mark("progress", stage="launching")
 try:
