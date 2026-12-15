@@ -138,7 +138,9 @@ RUN release=$(ls /usr/lib/modules | head -1) && version=${release%%-*} && versio
       https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git /linux \
  && cd /linux && git sparse-checkout set drivers/gpu/drm/virtio \
  && for patch in /patches/*.patch; do patch -p1 < "$patch" || exit 1; done \
- && make -C "/usr/lib/modules/$release/build" M=/linux/drivers/gpu/drm/virtio modules \
+ # The driver's trace header is included by a path relative to the kernel's include/trace.
+ && mkdir -p include/trace \
+ && make -C "/usr/lib/modules/$release/build" M=/linux/drivers/gpu/drm/virtio KCFLAGS=-I/linux/include/trace modules \
  && mkdir /out && zstd -19 drivers/gpu/drm/virtio/virtio-gpu.ko -o /out/virtio-gpu.ko.zst \
  && echo "$release" > /out/release
 
