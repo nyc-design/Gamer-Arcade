@@ -87,4 +87,42 @@ vktrace: swapchain=1 frame=120 image=0
     draws=1
 ```
 
-A separate six-frame run with `VKTRACE_START=1` printed only frames 1 through 3. These are **vkcube** results, not emulator measurements. Dolphin, Venus, the guest toolchain, real dynamic rendering and secondary submissions, socket changes, row alignment, latency and uncapped performance remain untested.
+A separate six-frame run with `VKTRACE_START=1` printed only frames 1 through 3. These are **vkcube** results, not emulator measurements. The trace and [automatic framing layer](../../vulkan-picture/README.md) now share `vulkan-picture/layer.h`. Build the tracer from the checkout rather than copying `vktrace.c` alone.
+
+## Dolphin on the Mac guest, 2026-12-15
+
+I ran Dolphin 2609-380 (JITARM64, Vulkan) in the existing six-CPU Arch arm64 guest. I downloaded `apps/240pSuite/boot.dol` from the Open Shop Channel's `240pSuite` package. The SHA-256 was `ea2d8c109c3d9d05eb85d4882e887ea754bd9d0cfa215713bd9b987ec13d36bf`. The Wii 240p Test Suite showed a non-black screen with a dialogue and character. I used `-v Vulkan -C Dolphin.Analytics.PermissionAsked=True -C Graphics.Settings.AspectRatio=2 -b -e /tmp/emu/240pSuite.dol` with an isolated Dolphin user directory. I used `640x480` as the requested filter input, not as a measured native size of this screen.
+
+### Trace and pixel edges
+
+With vkSlang disabled and `VKTRACE_START=300`, the windowed trace was:
+
+```text
+vktrace: swapchain=2 frame=300 image=0
+  pass area=0,0 1078x578
+    viewport[0]=187,0 704x578
+    scissor[0]=187,0 704x578
+    CmdDraw
+    viewport[0]=0,0 1078x578
+    scissor[0]=0,0 1078x578
+    CmdDrawIndexed
+    scissor[0]=11,11 700x27
+    CmdDrawIndexed
+    draws=3
+```
+
+The last draw retained the full-window viewport. Frames 301 and 302 had the same structure. After Hyprland fullscreen, frame 301 on swapchain 3 had area `0,0 1120x620`, viewport and scissor `183,0 755x620` and just one `CmdDraw`. Stretch (`Graphics.Settings.AspectRatio=3`) made the first viewport and scissor `0,0 1078x578` in the tiled window. When I enabled both stock vkSlang and the tracer, a separate full-window filter pass followed the application's three draws. This is why the observer uses the first submitted scope.
+
+Much of the suite's own background is black. Its non-black silhouette cannot distinguish the image edge from the bars. For the edge measurement only, I repeated the runs with a temporary Dolphin postprocessing shader that maps RGB to `0.5 * RGB + 0.4`. This makes black game pixels grey (green 102) without changing the bars. The first draw retained the same rectangle. The 2240 by 1240 desktop shows each swapchain pixel twice in each direction. The window origin was (21,21) in logical pixels. In `vk-edges.png`, `grid.py` across screenshot columns 412 through 419 at y=500 gave `0 0 0 0 102 102 102 102`. Across 1820 through 1827 it gave `102 102 102 102 0 0 0 0`. Both edges match the first draw exactly: `2*(21+187)=416` and `2*(21+187+704)=1824`. Fullscreen at origin (0,0) gave the same transitions at 366 and 1876 in `vk-edges-full.png`. Stretch filled the window in `vk-edges-stretch.png`.
+
+### Stock vkSlang and automatic framing
+
+With no trace layer, I manually sent `set_source` with both rectangles `187,0,704x578` and fixed size `[640,480]`. The socket reported picture `[704,578]` and input `[640,480]`. With the same grey reference background, `vk-stock-top.png` gave green 51 through screenshot row 619 and 102 from row 620 at x=500–699. Outside the display, both black bars stayed black. However, in `vk-stock-off-late.png` the FPS overlay in the right bar gave green samples 12, 24, 17 and 26. With the filter active those cells were all zero (`vk-stock-on-late.png`). The part of a startup message that crossed into the picture remained there and was tinted. This is **not** overlay preservation.
+
+I built `vulkan-picture/` and ran its socket test in the guest with GCC 16.1.1 and Vulkan headers 1.4.363. I then enabled the automatic layer alongside vkSlang, without the tracer or manual rectangle commands. The socket reported `187,0,704x578`, then `183,0,755x620` fullscreen, then `187,0,704x578` on return. A floating resize gave `70,0,1461x1200` and stretch gave `full`. `vk-auto-top.png` and `vk-auto-full-top.png` showed the same edge positions and 51/102 split as manual framing. With the grey reference removed, `vk-plain-top.png` and `vk-plain-lines.png` showed the suite itself.
+
+The scanline check used `grid.py` with zero rows to obtain the complete green profile of a uniform vertical strip. I counted one sample per pair of duplicated screenshot rows. The preset computes approximately `480 * 0.9995 * 1.0001` cycles per picture. A 578-row swapchain cannot resolve 480 cycles: the strongest measured frequency was **98 cycles** (578 minus about 480), not 480 distinct visible scanlines. Both the stock and automatic runs gave 79–110 green and a peak amplitude of 14.4. The unfiltered strip was a constant 102. Fullscreen gave **140 cycles** across 620 swapchain rows. Those are aliases, not proof that all native rows can be resolved at that window size.
+
+To remove that ambiguity I resized to 1600 by 1200 at desktop origin (0,0). Only the top 600 logical rows were visible. The measured picture was `70,0,1461x1200`. On x=280–579 at screenshot row 300, both `vk-large-stock.png` and `vk-auto-large-lines.png` began `108 108 87 87 92 92 105 105 79 79`, then repeated the sequence. The strongest frequency was **240 cycles in the visible 600 logical rows**, or five screenshot rows per cycle. That matches 1200/480 logical rows per cycle at 2x scale. This verifies the configured grid, not the original console's texel alignment.
+
+On the suite screen without the grey reference, `Dolphin.Core.EmulationSpeed=0.0` and the automatic layer with `scanline.slangp` gave three vkSlang `source_fps` readings of 387.1, 392.3 and 388.1. Those are presentation rates on this screen, not gameplay benchmarks or a latency measurement. I did not test other games, GPU vendors, real secondary or dynamic rendering paths, two screens or stream latency. The Mac screenshots are under `~/gamer-build/shots/vk-*.png`.
