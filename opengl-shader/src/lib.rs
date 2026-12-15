@@ -227,6 +227,9 @@ struct Substituted {
     original: Option<glow::Texture>,
 }
 
+/// For a copy into the window: the presets' output, the game picture's size and the output's size.
+type ShadedCopy = (glow::Texture, (u32, u32), (u32, u32));
+
 /// Everything the hook keeps for one OpenGL context.
 struct Renderer {
     gl: Arc<glow::Context>,
@@ -412,10 +415,7 @@ impl Renderer {
 
     /// Called before a copy from the read framebuffer into the window. When the read framebuffer holds a game
     /// picture, returns the presets' output and its size, for the copy to read in the picture's place.
-    unsafe fn before_blit(
-        &mut self,
-        destination: (u32, u32),
-    ) -> Option<(glow::Texture, (u32, u32), (u32, u32))> {
+    unsafe fn before_blit(&mut self, destination: (u32, u32)) -> Option<ShadedCopy> {
         if self.draw_framebuffer != 0 || self.read_framebuffer == 0 || !self.active() {
             if self.draw_framebuffer != 0 {
                 if let Some(&attachment) = self.attachments.get(&self.draw_framebuffer) {
@@ -494,7 +494,9 @@ impl Renderer {
             .get(&name)
             .is_some_and(|record| record.rendered);
         let reduction = match self.native_size {
-            Some(native) if size.0 % native.0 == 0 && size.0 / native.0 >= 2 => size.0 / native.0,
+            Some(native) if size.0.is_multiple_of(native.0) && size.0 / native.0 >= 2 => {
+                size.0 / native.0
+            }
             _ => 1,
         };
         let input_size = (size.0 / reduction, (size.1 / reduction).max(1));
