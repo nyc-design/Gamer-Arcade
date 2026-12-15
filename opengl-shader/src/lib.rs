@@ -279,6 +279,20 @@ fn debug() -> bool {
     *DEBUG.get_or_init(|| std::env::var_os("GAMER_OPENGL_SHADER_DEBUG").is_some())
 }
 
+/// With debugging on, reports the first calls of `what` and every thousandth one after.
+fn note(what: &str) {
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+    if debug() {
+        let call = CALLS.fetch_add(1, Ordering::Relaxed);
+        if call < 60 || call.is_multiple_of(1000) {
+            eprintln!(
+                "gamer-opengl-shader: call {call}: {what} in thread {:?}",
+                std::thread::current().id()
+            );
+        }
+    }
+}
+
 fn texture_name(texture: Option<glow::Texture>) -> u32 {
     texture.map_or(0, |texture| texture.0.get())
 }
@@ -1016,6 +1030,7 @@ macro_rules! draw_function {
         #[no_mangle]
         pub unsafe extern "C" fn $function($($argument: $kind),*) {
             let Some(function) = real!($name, unsafe extern "C" fn($($kind),*)) else { return };
+            note(stringify!($function));
             let substituted = with_renderer(|renderer| renderer.before_draw()).flatten();
             function($($argument),*);
             if let Some(substituted) = substituted {
@@ -1048,6 +1063,7 @@ const GL_COLOR_ATTACHMENT0: c_uint = 0x8CE0;
 
 /// Notes that the program uploaded pixels to the texture bound to the active unit.
 unsafe fn uploaded() {
+    note("upload");
     with_renderer(|renderer| {
         let name = texture_name(renderer.gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
         renderer.updated(name, false);
@@ -1146,6 +1162,7 @@ pub unsafe extern "C" fn glBindFramebuffer(target: c_uint, framebuffer: c_uint) 
         return;
     };
     function(target, framebuffer);
+    note("glBindFramebuffer");
     with_renderer(|renderer| {
         if target != GL_READ_FRAMEBUFFER {
             renderer.draw_framebuffer = framebuffer;
@@ -1330,6 +1347,7 @@ pub unsafe extern "C" fn glXSwapBuffers(display: *mut c_void, drawable: c_ulong)
     ) else {
         return;
     };
+    note("glXSwapBuffers");
     before_swap(Binding::Glx, display, drawable as usize);
     function(display, drawable)
 }
