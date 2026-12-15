@@ -1,6 +1,6 @@
 # Finding the game's picture in a Vulkan emulator
 
-**The pinned vkSlang can crop and position one picture. It cannot take the game's texture as input.** A crop can align scanlines for a single picture of known resolution, but the crop still includes anything the emulator has drawn over the game. Cropping to one screen of a dual-screen game can erase the other screen.
+This is the investigation and original trace. See [the Vulkan picture layer](../vulkan-picture.md) for the shipped rule, limitations and implicit-layer measurements.
 
 ## What the image already ships
 
@@ -37,8 +37,6 @@ A separate layer **above** vkSlang could send `set_source` on a layout change an
 
 ## Which design to try
 
-**Measure composition first. Use a measured rectangle only for a single confirmed picture with a known row count and expendable borders.** For the general solution, substitute a filtered image before composition on supported draws. Leave ambiguous frames alone rather than treating the window, the first draw or a centred aspect ratio as the game's picture.
-
 There is a specific reason to measure the first draw, not a rule that identifies it. In `dolphin-emu/dolphin` at `a33da0457293a4eafff6f7f2aabd86c739f4b58c`, `Source/Core/VideoCommon/Present.cpp:874–902,937–972` binds the backbuffer, draws the picture if available and then draws the interface. Stereo can use two draws. `VideoCommon/PostProcessing.cpp:590–604` sets the converted destination viewport and scissor and draws three vertices. `VideoCommon/AbstractGfx.cpp:99–105` sets both from the same rectangle. `VideoBackends/Vulkan/StateTracker.cpp:406–409` emits dirty dynamic state and `VideoBackends/Vulkan/VKGfx.cpp:586–598` issues the draw. This is source evidence, not proof of the guest's build, game or layout.
 
 For a crop experiment, match **submitted** scopes to the presented image. Compare every draw, not just the first. Normalize negative viewport heights and intersect with the scissor, render area and image bounds. A viewport describes a coordinate transform and a scissor limits drawing. Neither proves coverage. A shader can position two quads in a full-window viewport. A clear, menu, overlay, second screen, intermediate target or transfer-only presentation can defeat the inference. Check screenshots and the trace across resizes and gameplay changes. If the picture is one uninterrupted region and the rest is black, test both explicit rectangles and a known source size on stock vkSlang first. This can align rows but still shades overlaid text. A size supplied once cannot follow a game that changes video modes.
@@ -51,7 +49,7 @@ For actual substitution, the important boundary is **before the composition rend
 
 For the state and descriptor rules, see `KhronosGroup/Vulkan-Docs` at `5adf3d5f0c06dabf6c532aa263d2dcade334341a`, `chapters/cmdbuffers.adoc:29–48` and `chapters/descriptorsets.adoc:2997–3006,4700–4717`.
 
-Keep the tracer independent. A production substitution layer would need its own librashader integration with vkSlang disabled, or an upstream vkSlang extension. A smaller upstream experiment would accept per-image regions in-process, preserve other pixels and reuse resources when only offsets change. Multiple regions require independent chains and history. Neither a rectangle API nor a private fork alone solves pre-composition substitution. Establish representative traces, same-frame tests and performance measurements before committing to either renderer. No extra frame should be queued. The uncapped target of over 130 frames per second needs measurement on the guest with tracing off.
+A future substitution layer would need its own librashader integration with vkSlang disabled, or an upstream vkSlang extension. A smaller upstream experiment could accept per-image regions in-process, preserve other pixels and reuse resources when only offsets change. Multiple regions would require independent chains and history.
 
 ## Running the diagnostic layer
 
@@ -87,7 +85,7 @@ vktrace: swapchain=1 frame=120 image=0
     draws=1
 ```
 
-A separate six-frame run with `VKTRACE_START=1` printed only frames 1 through 3. These are **vkcube** results, not emulator measurements. The trace and [automatic framing layer](../../vulkan-picture/README.md) now share `vulkan-picture/layer.h`. Build the tracer from the checkout rather than copying `vktrace.c` alone.
+A separate six-frame run with `VKTRACE_START=1` printed only frames 1 through 3. These are **vkcube** results, not emulator measurements. The trace and [automatic framing layer](../vulkan-picture.md) now share `vulkan-picture/layer.h`. Build the tracer from the checkout rather than copying `vktrace.c` alone.
 
 ## Dolphin on the Mac guest, 2026-12-15
 
