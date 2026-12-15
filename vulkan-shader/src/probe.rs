@@ -344,6 +344,21 @@ impl Device {
                     draws.len(),
                     pass.draws.len()
                 );
+                for draw in &pass.draws {
+                    let sets: Vec<_> = draw
+                        .sets
+                        .iter()
+                        .filter(|bound| bound.sequence > 0)
+                        .map(|bound| {
+                            let views = state.sets.get(&bound.set).map(|set| {
+                                let views = set.entries.iter().map(|entry| entry.info.image_view);
+                                views.collect::<Vec<_>>()
+                            });
+                            (bound.set, views)
+                        })
+                        .collect();
+                    eprintln!("gamer-vulkan-shader:   draw with sets {sets:?}");
+                }
             }
             return;
         }
