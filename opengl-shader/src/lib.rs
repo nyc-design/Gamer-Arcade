@@ -6,7 +6,7 @@
 //! texture's place for that one draw. The program's own layout then puts the picture on the screen, so menus,
 //! black bars and the arrangement of two screens are untouched, and no frame of delay is added.
 //!
-//! It answers the same requests as vkSlang on a socket in `$XDG_RUNTIME_DIR/vkslang/`, so the `apply`
+//! It answers requests on a socket in `$XDG_RUNTIME_DIR/gamer-shader/`, so the `apply`
 //! procedure changes the appearance of an OpenGL program and a Vulkan program the same way.
 //! See docs/opengl-shader.md.
 
@@ -336,7 +336,7 @@ struct Renderer {
     usable: bool,
     /// True for an OpenGL ES context, which has no switch for sRGB conversion.
     embedded: bool,
-    /// The size of one screen of the system from `VKSLANG_SOURCE_RES`, such as 256x192. A game picture that is a
+    /// The size of one screen of the system from `GAMER_SHADER_SOURCE_RES`, such as 256x192. A game picture that is a
     /// whole multiple of it was drawn enlarged by the emulator, and is reduced by that multiple before the presets.
     native_size: Option<(u32, u32)>,
     settings: Settings,

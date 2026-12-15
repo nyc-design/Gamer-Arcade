@@ -8,7 +8,7 @@ The Gamer application (web app and backend) lives in `nyc-design/Gamer`. The bac
 
 | Folder | Contents |
 |---|---|
-| `image/` | The Gamer image: one Linux userspace (Hyprland, Punktfunk, patched Mesa, vkSlang, rclone) built for x86-64 and arm64. A Linux arcade runs it directly. A Mac or Windows arcade boots the same files as a virtual machine. See [image/README.md](image/README.md). |
+| `image/` | The Gamer image: one Linux userspace (Hyprland, Punktfunk, patched Mesa, the shader layer and hook, rclone) built for x86-64 and arm64. A Linux arcade runs it directly. A Mac or Windows arcade boots the same files as a virtual machine. See [image/README.md](image/README.md). |
 | `docs/runtime-architecture.md` | The design of the arcade side. |
 | `docs/research/` | Test records and measurements behind the design, the patches Gamer carries, and the list of deferred tidy-up tasks. |
 | `scripts/research/` | Test launchers and measurement scripts used on the Windows and Mac test machines. They are not the production host side. |

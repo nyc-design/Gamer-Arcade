@@ -1,7 +1,7 @@
 //! The shader settings of one program and the socket through which the session changes them.
 //!
-//! The OpenGL hook and the Vulkan layer answer the same requests as vkSlang on a socket in
-//! `$XDG_RUNTIME_DIR/vkslang/`, so the `apply` procedure changes the appearance of every program
+//! The OpenGL hook and the Vulkan layer answer the same requests on a socket in
+//! `$XDG_RUNTIME_DIR/gamer-shader/`, so the `apply` procedure changes the appearance of every program
 //! the same way.
 
 use std::io::{BufRead, BufReader, Write};
@@ -70,18 +70,18 @@ pub fn applied(version: u64, status: Option<String>) {
     wanted.applied_version = wanted.applied_version.max(version);
 }
 
-/// The size of one screen of the system in its own pixels, from `VKSLANG_SOURCE_RES` (such as `256x192`).
+/// The size of one screen of the system in its own pixels, from `GAMER_SHADER_SOURCE_RES` (such as `256x192`).
 pub fn native_size() -> Option<(u32, u32)> {
-    let text = std::env::var("VKSLANG_SOURCE_RES").ok()?;
+    let text = std::env::var("GAMER_SHADER_SOURCE_RES").ok()?;
     let (width, height) = text.split_once('x')?;
     Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
         .filter(|&(width, height)| width > 0 && height > 0)
 }
 
-/// Opens the control socket and answers it from a thread of its own. The first preset comes from `VKSLANG_PRESET`.
+/// Opens the control socket and answers it from a thread of its own. The first preset comes from `GAMER_SHADER_PRESET`.
 /// `renderer` is `opengl` or `vulkan`; it names the socket and is reported in every answer.
 pub fn start_control_socket(renderer: &'static str) {
-    if let Ok(preset) = std::env::var("VKSLANG_PRESET") {
+    if let Ok(preset) = std::env::var("GAMER_SHADER_PRESET") {
         let mut wanted = wanted();
         wanted.presets = vec![preset];
         wanted.presets_version = 1;
@@ -90,7 +90,7 @@ pub fn start_control_socket(renderer: &'static str) {
     let Some(runtime_directory) = std::env::var_os("XDG_RUNTIME_DIR") else {
         return;
     };
-    let directory = PathBuf::from(runtime_directory).join("vkslang");
+    let directory = PathBuf::from(runtime_directory).join("gamer-shader");
     let path = directory.join(format!("{renderer}-{}.sock", std::process::id()));
     let _ = std::fs::create_dir_all(&directory);
     let _ = std::fs::remove_file(&path);
@@ -111,7 +111,7 @@ pub fn start_control_socket(renderer: &'static str) {
 
 /// Carries out one request from the control socket and returns the answer, which holds the whole state.
 ///
-/// The requests are vkSlang's: `load_presets` with `paths`, `set_param` with `name` and `value`,
+/// The requests are `load_presets` with `paths`, `set_param` with `name` and `value`,
 /// `set_enabled` with `enabled`. Any other request only reports the state.
 fn answer_request(line: &str, renderer: &str) -> serde_json::Value {
     let request: serde_json::Value = serde_json::from_str(line).unwrap_or_default();

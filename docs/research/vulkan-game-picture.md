@@ -1,6 +1,6 @@
 # Finding the game's picture in a Vulkan emulator
 
-This is the investigation and original trace. See [the Vulkan picture layer](../vulkan-picture.md) for the shipped rule, limitations and implicit-layer measurements.
+This is the investigation and original trace, kept as a record. The C layer and the tracer in `scripts/research/vk-draw-trace/` that it describes were removed on 2026-12-15, when [the Vulkan shader layer](../vulkan-shader.md) replaced them and vkSlang; that layer's `GAMER_VULKAN_TRACE` writes the same kind of trace.
 
 ## What the image already ships
 

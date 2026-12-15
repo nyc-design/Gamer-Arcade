@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: ['main']
-    paths: ['image/**', '!image/README.md', 'opengl-shader/**', 'vulkan-picture/**', '.github/workflows/gamer-image.yml']
+    paths: ['image/**', '!image/README.md', 'opengl-shader/**', 'vulkan-shader/**', 'shader-common/**', '.github/workflows/gamer-image.yml']
 
 permissions:
   contents: write
