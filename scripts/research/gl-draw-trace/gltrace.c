@@ -254,8 +254,16 @@ static const struct { const char *name; void *wrapper; } wrappers[] = {
     {"glXSwapBuffers", glXSwapBuffers}, {"eglSwapBuffers", eglSwapBuffers},
 };
 
+void *glXGetProcAddress(const unsigned char *name);
+void *glXGetProcAddressARB(const unsigned char *name);
+void *eglGetProcAddress(const char *name);
+
 static void *wrapped(const char *name, void *original) {
     if (!original || !name) return original;
+    // A loader may ask one lookup function for another (melonDS does), so those names are wrapped as well.
+    if (!strcmp(name, "glXGetProcAddress")) return glXGetProcAddress;
+    if (!strcmp(name, "glXGetProcAddressARB")) return glXGetProcAddressARB;
+    if (!strcmp(name, "eglGetProcAddress")) return eglGetProcAddress;
     for (size_t index = 0; index < sizeof wrappers / sizeof wrappers[0]; index++)
         if (!strcmp(name, wrappers[index].name)) {
             if (getenv("GLTRACE_DEBUG")) fprintf(stderr, "gltrace: handing out wrapper for %s\n", name);
