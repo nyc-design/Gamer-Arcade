@@ -133,18 +133,16 @@ These are in the design and not built. Each needs a short design note agreed wit
 4. Run `stop` on an emulator that shows a "really quit?" dialog. The result should be `running`, and the backend then cancels `launch`.
 5. Run `action` and `stop` through the agent rather than by hand.
 
-### A17. Shaders on OpenGL emulators (added 2026-12-14)
+### A17. Shaders on OpenGL emulators (added 2026-12-14, rewritten the same day)
 
-Update, 2026-12-14: the first run failed because Zink could not create a swapchain. Mesa patch 0007 fixes that (see `docs/session-tooling.md`). Repeat steps 1 to 4 on the first image built with Mesa build `26.3.2-g4`. On the Windows guest, also record whether an image without the patch shows the swapchain error.
+The Zink route was dropped. `launch` with `appearance.opengl: true` now preloads the OpenGL shader hook (`docs/opengl-shader.md`), which was tested in the Mac guest with melonDS and the packaged mGBA by comparing screenshots.
 
-`launch` with `appearance.opengl: true` runs the emulator's OpenGL on Zink so that vkSlang can see it. Only `eglinfo` has been run this way, in the Mac guest. `docs/session-tooling.md` describes the route.
-
-1. In the Mac guest, launch mGBA and then melonDS with `appearance` set to a scanline preset and `opengl: true`. Set each emulator's display to OpenGL in its configuration first. Take a screenshot with `action` and check for the scanlines; the user confirms the picture.
-2. If the emulator starts on virgl instead (its log or `VK_LOADER_DEBUG=layer` shows no vkSlang), find which variable it ignored. A Qt program may need `QT_XCB_GL_INTEGRATION=xcb_egl` or `QT_QPA_PLATFORM=wayland`.
-3. Measure the frame rate and stream latency of each with and without `opengl: true`.
-4. Repeat on the Windows PC with the x86-64 image.
-5. Launch one more Vulkan emulator besides Dolphin (Azahar or PCSX2) with an appearance.
-6. If Zink on Venus fails for an emulator, report it to the user with the alternatives; do not switch that system to a RetroArch core without asking.
+1. On the first image that contains the hook, run `testing/opengl-shader/guest-test.sh` for melonDS and mGBA through `launch`, and have the user look at the pictures.
+2. Measure the frame rate and the stream latency of each with and without the pass.
+3. Repeat on the Windows PC with the x86-64 image.
+4. Launch one more Vulkan emulator besides Dolphin (Azahar or PCSX2) with an appearance.
+5. The arm64 mGBA AppImage shows a black window in the guest. Find an mGBA build for arm64 that presents with OpenGL (Arch's `mgba-qt` package does) and report the choice to the user; do not switch to a RetroArch core without asking.
+6. Ask the user whether Mesa patch 0007 should be removed, now that nothing uses Zink.
 
 ### A18. Memory for a second environment (added 2026-12-14)
 
