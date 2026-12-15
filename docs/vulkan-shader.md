@@ -24,6 +24,16 @@ A preset needs to know how large a screen is shown and which way up, because a s
 
 About once in 60 frames for each picture, when a composition pass that showed the picture has ended, the layer repeats the program's composition draws into an image of its own, with a pattern in one screen's place whose red rises with the picture's x and whose green rises with its y. Where the pattern lands gives the shown size, and the directions in which red and green rise give one of the eight possible turns. The result is read some frames later, when the GPU has signalled an event, so nothing waits. A measurement that does not show one clean rectangle is dropped. Until a screen is measured, the screen is shaded at its own size and upright.
 
+### The part of a picture that is shown
+
+An emulator can keep more in a picture than it shows. DuckStation's picture is the whole video memory of the PlayStation, 1024 by 512 texels, and the window shows only the rectangle that the game displays, such as 320 by 240. A preset must run over that rectangle and not over the whole memory, or a tint of the top half lands somewhere else.
+
+The same measurement gives the shown part. The layer fits a straight line through the pattern's red along the middle row of the rectangle found, and through its green along the middle column. The values of the two lines at the rectangle's edges are the edges of the shown part. An edge within 0.3 texel of a texel's edge is taken to be there, and any other edge is moved outward.
+
+A game that draws into two rectangles in turn makes the emulator show a different part in every other frame. The layer therefore keeps up to three **regions** for each screen. A measurement close to a known region refreshes that region. A measurement that overlaps known regions replaces them, because the program then changed what it displays. A region that no measurement has seen for 1200 frames is dropped. Every region is shaded in every frame, each with its own run of the presets, because the layer shades before the program's composition pass begins and cannot know yet which region that pass will show.
+
+To find a second region quickly, the layer hashes the composition draws that show a picture: the pipeline, the push constants, the viewport, the scissor and the vertex count. When the hash is new, the layer measures in the next six frames in a row instead of waiting for the usual interval. A program that gives more than 16 new hashes within 600 frames is no longer followed in this way and is measured at the usual interval only. The interval varies between 60 and 66 frames, so that a measurement does not always meet the same one of two alternating frames.
+
 `GAMER_SHADER_SOURCE_RES` is the size of **one screen** of the system, such as `256x192`. With it the layer divides a picture that holds two screens, and reduces a picture that the emulator enlarged, by the same rule as the OpenGL hook (`shader-common/src/areas.rs`).
 
 ## Control socket
@@ -35,12 +45,15 @@ The layer opens `$XDG_RUNTIME_DIR/gamer-shader/vulkan-<pid>.sock` and answers `l
 These are general Vulkan features that the layer does not follow yet. None is a rule about one emulator.
 
 - A program whose picture is not recognised is not shaded at all. vkSlang shaded the whole window in that case.
-- The measurement runs only for a composition pass that is a classic render pass with one subpass, one sample per pixel and colour attachments only. A program that composes with dynamic rendering, multisampling or several subpasses is shaded at the picture's own size and upright.
+- The measurement runs only for a composition pass with one sample per pixel and colour attachments only, which is either a classic render pass with one subpass or dynamic rendering without flags or a view mask. A program that composes with multisampling, several subpasses or a depth attachment is shaded at the picture's own size, whole and upright.
+- A game that draws into two rectangles of one picture in turn costs two runs of the presets in each frame, of which only one is shown. Measured only as a count of runs, not as frame time.
+- While DuckStation shows a message over the game, it draws the game into an image of the window's size first, and that image becomes the picture. The presets then run at the window's resolution until the message is gone, so a scanline preset is wrong for those seconds. The layer does not follow a picture back through such a step, because the same rule would pick the wrong texture in Dolphin and Azahar.
+- The image that holds the shaded regions of a picture is at most 8192 texels on a side, so a picture that the emulator enlarged beyond that is softened.
 - Not followed: imageless framebuffers, push descriptors, descriptor update templates, descriptor set layouts with update-after-bind or mutable types, secondary command buffers, `vkCmdBindVertexBuffers2` and the other extended dynamic state, and indirect draws in the measurement.
 - A picture that the program shows in two places at once gives no measurement.
 - Of a 2D array view only the first layer is shaded, so a program that keeps the two eyes of a stereo picture in two layers shows the second eye unshaded or wrong. Cube and 3D views are not shaded.
 - A preset that animates stands still while the program does not draw its picture anew, for example while the emulator is paused.
-- The measurement draws with the program's own render pass into the layer's image. When that pass ends in the layout for presenting, the layer's image is put in a layout meant for window images only. The drivers tested accept this; the Khronos validation layer has not been run on such a program.
+- The measurement draws with the program's own render pass into the layer's image. When that pass ends in the layout for presenting, the layer's image is put in a layout meant for window images only. The drivers tested accept this; the Khronos validation layer has not been run on such a program. A program that composes with dynamic rendering does not have this case.
 
 ## Diagnostics
 
@@ -48,14 +61,15 @@ These are general Vulkan features that the layer does not follow yet. None is a 
 
 ## Checks and tests
 
-`cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release` in `vulkan-shader/` and in `shader-common/`. The tests cover how a measurement is read and how a picture is divided. `shaders/copy.vert` and `shaders/copy.frag` are committed with their SPIR-V; rebuild a changed one with `glslangValidator -V`.
+`cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release` in `vulkan-shader/` and in `shader-common/`. The tests cover how a measurement is read, how the shown part is found, how regions are kept and forgotten, and how a picture is divided. `shaders/copy.vert` and `shaders/copy.frag` are committed with their SPIR-V; rebuild a changed one with `glslangValidator -V`.
 
 What the layer does to a picture can only be tested with a running emulator. Judge by where pixels changed, never by average colour: `testing/opengl-shader/top-half.slangp` tints the top half of each screen, and a scanline preset must change brightness from row to row and not from column to column.
 
 | Program | Where | Result |
 | --- | --- | --- |
 | Azahar 2127.1 (community arm64 AppImage), Vulkan renderer, homebrew menu | Dev container, Mesa lavapipe (software Vulkan), 2026-12-15 | Two pictures of 240x400 and 240x320, measured as 400x240 and 320x240 on their side, and as 620x372 and 496x372 after the window was resized. The tint covers the top half of each screen. Scanlines run along the rows. The Khronos validation layer with synchronisation checks reports the same 8 messages as without the layer. |
-
+| DuckStation preview (arm64 AppImage, in place of a stable release), Vulkan renderer, OpenBIOS (in place of a Sony BIOS), 240p Test Suite PS1 | Dev container, Mesa lavapipe, 2026-12-15, layer of the branch `vulkan-shader-shown-part` | DuckStation composes with dynamic rendering. The picture is the 1024x512 video memory. Measured: 640x449 from (0, 15) during start, then two regions of 318x225 from (2, 7) and (2, 263), shown as 792x600. The tint covers the top half of the visible picture in each of 14 screenshots taken over 15 seconds; before this change it showed in every other frame only. Edges in the picture stay within one pixel of where they are without the layer. Scanlines run along the rows. The Khronos validation layer reports one message, which it also reports without the layer. **Not run on a GPU.** |
+| Azahar 2127.1 (same AppImage), Vulkan renderer, homebrew menu | Dev container, Mesa lavapipe, 2026-12-15, same layer | Run again after the change above: each of the four pictures is still measured whole, and the tint covers the top half of each screen. Dolphin was **not** run again with this layer. |
 | Azahar 2127.1 (same AppImage), Vulkan renderer, homebrew menu | Mac guest (Venus on KosmicKrisp), layer built from `32fa7cb`, 2026-12-15 | Both sets of pictures measured: 876x526 and 701x526, on their side. The tint covers the top half of each screen. With the scanline preset, brightness alternates from row to row. |
 | Dolphin 2609-380 (AppImage), Vulkan backend, 240p Test Suite GX | Same guest and build | Three 640x240 pictures behind 2D array views, each measured as 938x578 upright. The tint covers the top half of the picture, and the text Dolphin draws over the picture is not tinted. Before the array views were handled, the picture was black. |
 

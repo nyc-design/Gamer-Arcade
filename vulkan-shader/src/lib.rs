@@ -280,6 +280,7 @@ unsafe extern "system" fn create_image(
         device.state().image_created(
             *out,
             info.format,
+            info.samples,
             vk::Extent2D {
                 width: info.extent.width,
                 height: info.extent.height,
@@ -316,6 +317,7 @@ unsafe extern "system" fn create_image_view(
     if result == vk::Result::SUCCESS {
         let mut state = device.state();
         state.views.insert(*out, (*info).image);
+        state.view_formats.insert(*out, (*info).format);
         if (*info).view_type != vk::ImageViewType::TYPE_2D {
             let range = (*info).subresource_range;
             let shape = track::ViewShape {
@@ -339,6 +341,7 @@ unsafe extern "system" fn destroy_image_view(
     {
         let mut state = device.state();
         state.views.remove(&view);
+        state.view_formats.remove(&view);
         state.view_shapes.remove(&view);
         let pictures = state.pictures.remove(&view).into_iter().collect();
         device.retire(&mut state, pictures);
@@ -689,17 +692,27 @@ unsafe extern "system" fn begin_command_buffer(
 
 /// Starts a render pass of the program. The layer draws its shaded pictures first when the pass
 /// composes the window.
+#[allow(clippy::too_many_arguments)]
 unsafe fn pass_begun(
     device: &Device,
     command: vk::CommandBuffer,
     render_pass: vk::RenderPass,
     framebuffer: Option<vk::Framebuffer>,
     views: &[vk::ImageView],
+    shape: Option<track::PassShape>,
     area: vk::Rect2D,
     clears: &[vk::ClearValue],
 ) {
     let mut state = device.state();
-    if state.pass_begun(command, render_pass, framebuffer, views, area, clears) {
+    if state.pass_begun(
+        command,
+        render_pass,
+        framebuffer,
+        views,
+        shape,
+        area,
+        clears,
+    ) {
         // A panic must not cross into the program; the layer stops shading instead.
         let state = &mut *state;
         let shaded = catch_unwind(AssertUnwindSafe(|| device.before_pass(state, command)));
@@ -812,6 +825,7 @@ unsafe extern "system" fn cmd_begin_render_pass(
         info_ref.render_pass,
         framebuffer,
         &[],
+        None,
         info_ref.render_area,
         clears,
     );
@@ -833,6 +847,7 @@ unsafe extern "system" fn cmd_begin_render_pass2(
         info_ref.render_pass,
         framebuffer,
         &[],
+        None,
         info_ref.render_area,
         clears,
     );
@@ -849,6 +864,38 @@ unsafe extern "system" fn cmd_begin_rendering(
         .iter()
         .map(|attachment| attachment.image_view)
         .collect();
+    // Describe the targets as a render pass object would, so that a measurement can draw into
+    // images of its own in the same way. A depth or stencil target comes after the colours.
+    let shape = {
+        let state = device.state();
+        let described = |attachment: &vk::RenderingAttachmentInfo| {
+            let view = attachment.image_view;
+            let image = state
+                .views
+                .get(&view)
+                .and_then(|image| state.images.get(image));
+            (
+                state.view_formats.get(&view).copied().unwrap_or_default(),
+                image.map_or(vk::SampleCountFlags::TYPE_1, |image| image.samples),
+                attachment.image_layout,
+                attachment.image_layout,
+            )
+        };
+        let used = |attachment: &&vk::RenderingAttachmentInfo| {
+            attachment.image_view != vk::ImageView::null()
+        };
+        let others = [(*info).p_depth_attachment, (*info).p_stencil_attachment];
+        let others = others
+            .iter()
+            .filter_map(|other| other.as_ref())
+            .filter(used);
+        // A pass that is recorded in parts, or once for each of several views, is not repeated.
+        let whole = (*info).flags.is_empty() && (*info).view_mask == 0;
+        track::PassShape {
+            attachments: attachments.iter().chain(others).map(described).collect(),
+            subpasses: if whole { 1 } else { 0 },
+        }
+    };
     let none = vk::RenderPass::null();
     pass_begun(
         &device,
@@ -856,6 +903,7 @@ unsafe extern "system" fn cmd_begin_rendering(
         none,
         None,
         &views,
+        Some(shape),
         (*info).render_area,
         &[],
     );
@@ -881,8 +929,9 @@ unsafe extern "system" fn cmd_end_render_pass2(
 
 unsafe extern "system" fn cmd_end_rendering(command: vk::CommandBuffer) {
     let device = device_of(command);
-    device.state().pass_ended(command);
+    let probe = device.state().pass_ended(command);
     (device.core.fp_v1_3().cmd_end_rendering)(command);
+    pass_ended(&device, command, probe);
 }
 
 unsafe extern "system" fn cmd_bind_pipeline(
@@ -1378,7 +1427,11 @@ unsafe extern "system" fn queue_present(
         let mut state = device.state();
         state.queue = queue;
         state.settings = settings;
-        control::applied(version, state.status.take());
+        let status = state.status.take();
+        if let (true, Some(status)) = (state.debug, &status) {
+            eprintln!("gamer-vulkan-shader: {status}");
+        }
+        control::applied(version, status);
         device.read_probe(&mut state);
         let unused = state.presented();
         device.retire(&mut state, unused);

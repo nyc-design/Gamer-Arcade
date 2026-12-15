@@ -122,6 +122,8 @@ struct Screen {
 pub struct Shaded {
     screens: Vec<Screen>,
     composed: Option<Canvas>,
+    /// True once `composed` has been drawn into.
+    composed_drawn: bool,
     /// The image view to show in the picture's place.
     pub view: vk::ImageView,
     /// The layer's 2D view of the program's image, when the program's own view is a 2D array.
@@ -151,8 +153,9 @@ pub struct Gpu {
     layout: vk::PipelineLayout,
     vertex: vk::ShaderModule,
     fragment: vk::ShaderModule,
-    /// The render pass and pipeline that draw into a canvas of each format.
-    formats: HashMap<vk::Format, (vk::RenderPass, vk::Pipeline)>,
+    /// For a canvas of each format: the render pass that draws into it afresh, the render pass
+    /// that keeps what the canvas holds outside the pass's area, and the pipeline for both.
+    formats: HashMap<vk::Format, (vk::RenderPass, vk::RenderPass, vk::Pipeline)>,
 }
 
 /// True for a format that holds depth or stencil values, into which the layer never draws.
@@ -218,10 +221,10 @@ impl Gpu {
         };
         let sizes = [vk::DescriptorPoolSize::default()
             .ty(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
-            .descriptor_count(64)];
+            .descriptor_count(128)];
         let pool_info = vk::DescriptorPoolCreateInfo::default()
             .flags(vk::DescriptorPoolCreateFlags::FREE_DESCRIPTOR_SET)
-            .max_sets(64)
+            .max_sets(128)
             .pool_sizes(&sizes);
         let bindings = [vk::DescriptorSetLayoutBinding::default()
             .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
@@ -257,16 +260,17 @@ impl Gpu {
         })
     }
 
-    /// Returns the render pass and pipeline that draw into a canvas of `format`.
+    /// Returns the two render passes and the pipeline that draw into a canvas of `format`.
     unsafe fn pipeline(
         &mut self,
         device: &Device,
         format: vk::Format,
-    ) -> ash::prelude::VkResult<(vk::RenderPass, vk::Pipeline)> {
+    ) -> ash::prelude::VkResult<(vk::RenderPass, vk::RenderPass, vk::Pipeline)> {
         if let Some(found) = self.formats.get(&format) {
             return Ok(*found);
         }
         let core = &device.core;
+        let sampled = vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL;
         let attachments = [vk::AttachmentDescription::default()
             .format(format)
             .samples(vk::SampleCountFlags::TYPE_1)
@@ -274,7 +278,9 @@ impl Gpu {
             .store_op(vk::AttachmentStoreOp::STORE)
             .stencil_load_op(vk::AttachmentLoadOp::DONT_CARE)
             .stencil_store_op(vk::AttachmentStoreOp::DONT_CARE)
-            .final_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+            .final_layout(sampled)];
+        // Starting from the layout the canvas is in keeps what lies outside the pass's area.
+        let keeping_attachments = [attachments[0].initial_layout(sampled)];
         let references = [
             vk::AttachmentReference::default().layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
         ];
@@ -302,6 +308,14 @@ impl Gpu {
             .subpasses(&subpasses)
             .dependencies(&dependencies);
         let pass = core.create_render_pass(&pass_info, None)?;
+        let keeping_info = pass_info.attachments(&keeping_attachments);
+        let keeping = match core.create_render_pass(&keeping_info, None) {
+            Ok(keeping) => keeping,
+            Err(error) => {
+                core.destroy_render_pass(pass, None);
+                return Err(error);
+            }
+        };
         let stages = [
             vk::PipelineShaderStageCreateInfo::default()
                 .stage(vk::ShaderStageFlags::VERTEX)
@@ -347,11 +361,12 @@ impl Gpu {
             Ok(pipelines) => pipelines[0],
             Err(error) => {
                 core.destroy_render_pass(pass, None);
+                core.destroy_render_pass(keeping, None);
                 return Err(error);
             }
         };
-        self.formats.insert(format, (pass, pipeline));
-        Ok((pass, pipeline))
+        self.formats.insert(format, (pass, keeping, pipeline));
+        Ok((pass, keeping, pipeline))
     }
 
     /// Returns a memory type that is among `allowed`, a mask of type indices, and has `flags`.
@@ -429,7 +444,7 @@ impl Gpu {
                 .subresource_range(range);
             canvas.view = core.create_image_view(&view_info, None)?;
             if drawn {
-                let (pass, _) = self.pipeline(device, format)?;
+                let (pass, ..) = self.pipeline(device, format)?;
                 let views = [canvas.view];
                 let framebuffer_info = vk::FramebufferCreateInfo::default()
                     .render_pass(pass)
@@ -530,10 +545,8 @@ impl Gpu {
         let (multiple, areas, placements) = screens;
         let mut parameters_applied = 0;
         let mut kept: Vec<Vec<FilterChain>> = match old {
-            Some(old)
-                if old.presets_version == settings.presets_version
-                    && old.screens.len() == areas.len() =>
-            {
+            // The presets go to the screens in order. A screen beyond those kept loads its own.
+            Some(old) if old.presets_version == settings.presets_version => {
                 parameters_applied = old.parameters_applied;
                 old.screens
                     .iter_mut()
@@ -545,6 +558,7 @@ impl Gpu {
         let mut shaded = Shaded {
             screens: Vec::new(),
             composed: None,
+            composed_drawn: false,
             view: vk::ImageView::null(),
             source: vk::ImageView::null(),
             shown: vk::ImageView::null(),
@@ -653,7 +667,13 @@ impl Gpu {
         // upright screen that is the whole picture can be handed over as the presets drew it.
         // Anything else is put together in `composed`, which is the picture enlarged so that the
         // screen shown largest has one texel for each pixel it covers in the window.
-        let whole = areas.len() == 1 && placements[0].turn == Turn::UPRIGHT && !is_srgb(format);
+        let all = Area {
+            x: 0,
+            y: 0,
+            width: extent.width,
+            height: extent.height,
+        };
+        let whole = areas[..] == [all] && placements[0].turn == Turn::UPRIGHT && !is_srgb(format);
         if let (true, Some(last)) = (whole, shaded.screens[0].outputs.last()) {
             shaded.view = last.view;
             if shape.is_some() {
@@ -735,22 +755,46 @@ impl Gpu {
     /// Records one pass of the layer's pipeline into `canvas`. Each draw is the descriptor set to
     /// sample, the rectangle of the canvas to fill, the turn that takes a point of that rectangle
     /// to a point of the sampled image, and the `gamma` constant of `shaders/copy.frag`.
+    /// `keeping` is true to leave the canvas as it is outside the rectangles of the draws; the
+    /// canvas must then have been drawn into before.
     pub unsafe fn draw(
         &mut self,
         device: &Device,
         command: vk::CommandBuffer,
         canvas: &Canvas,
         draws: &[(vk::DescriptorSet, vk::Rect2D, Turn, f32)],
+        keeping: bool,
     ) {
-        let Ok((pass, pipeline)) = self.pipeline(device, canvas.format) else {
+        let Ok((fresh, kept, pipeline)) = self.pipeline(device, canvas.format) else {
             return;
         };
         let core = &device.core;
         let point = vk::PipelineBindPoint::GRAPHICS;
-        let area = vk::Rect2D {
+        let mut area = vk::Rect2D {
             offset: vk::Offset2D::default(),
             extent: canvas.extent,
         };
+        if keeping {
+            // The pass clears and draws only the smallest rectangle that holds every draw.
+            let (mut left, mut top, mut right, mut bottom) = (i32::MAX, i32::MAX, 0, 0);
+            for (_, place, ..) in draws {
+                left = left.min(place.offset.x);
+                top = top.min(place.offset.y);
+                right = right.max(place.offset.x + place.extent.width as i32);
+                bottom = bottom.max(place.offset.y + place.extent.height as i32);
+            }
+            if left >= right || top >= bottom {
+                return;
+            }
+            area = vk::Rect2D {
+                offset: vk::Offset2D { x: left, y: top },
+                extent: vk::Extent2D {
+                    width: (right - left) as u32,
+                    height: (bottom - top) as u32,
+                },
+            };
+        }
+        let pass = if keeping { kept } else { fresh };
         // Black where no screen is, such as the gap between two screens.
         let clears = [vk::ClearValue {
             color: vk::ClearColorValue {
@@ -833,7 +877,7 @@ impl Gpu {
             let gamma = if is_srgb(format) { 1.0 } else { 0.0 };
             let draws = [(screen.picture_set, whole, from_picture, gamma)];
             let input = screen.input;
-            self.draw(device, command, &input, &draws);
+            self.draw(device, command, &input, &draws, false);
 
             let screen = &mut shaded.screens[index];
             let output_size = Size::new(screen.placement.size.0, screen.placement.size.1);
@@ -937,8 +981,11 @@ impl Gpu {
                 )
             })
             .collect();
+        // The composed image can be far larger than what is shown of it, so after the first time
+        // only the screens' own rectangles are cleared and drawn.
         let composed = *composed;
-        self.draw(device, command, &composed, &draws);
+        self.draw(device, command, &composed, &draws, shaded.composed_drawn);
+        shaded.composed_drawn = true;
         Ok(())
     }
 
@@ -981,9 +1028,10 @@ impl Gpu {
 
     unsafe fn destroy(mut self, device: &Device) {
         let core = &device.core;
-        for (_, (pass, pipeline)) in self.formats.drain() {
+        for (_, (pass, keeping, pipeline)) in self.formats.drain() {
             core.destroy_pipeline(pipeline, None);
             core.destroy_render_pass(pass, None);
+            core.destroy_render_pass(keeping, None);
         }
         core.destroy_shader_module(self.vertex, None);
         core.destroy_shader_module(self.fragment, None);
