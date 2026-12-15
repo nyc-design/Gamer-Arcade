@@ -39,7 +39,77 @@ static void acknowledge(int client) {
     assert(send(client, response, sizeof response - 1, MSG_NOSIGNAL) == sizeof response - 1);
     close(client);
 }
-int main(void) {
+static _Thread_local unsigned draws;
+static void draw(VkCommandBuffer command, unsigned vertices, unsigned instances, unsigned first, unsigned base) {
+    assert(command && vertices == 3 && instances == 1 && !first && !base);
+    draws++;
+}
+static VkResult allocate(VkDevice device, const VkCommandBufferAllocateInfo *info, VkCommandBuffer *commands) {
+    (void)device;
+    (void)info;
+    (void)commands;
+    return VK_SUCCESS;
+}
+static void release(VkDevice device, VkCommandPool pool, unsigned count, const VkCommandBuffer *commands) {
+    (void)device;
+    (void)pool;
+    (void)count;
+    (void)commands;
+}
+static void *draw_many(void *command) {
+    draws = 0;
+    for (unsigned index = 0; index < 1000000; index++) trace_CmdDraw(command, 3, 1, 0, 0);
+    assert(draws == 1000000);
+    return NULL;
+}
+static void test_commands(bool benchmark) {
+    struct device device = {.CmdDraw = draw, .AllocateCommandBuffers = allocate, .FreeCommandBuffers = release};
+    device.key = &device;
+    devices = &device;
+    void *dispatches[500];
+    VkCommandBuffer commands[500];
+    for (unsigned index = 0; index < 500; index++) {
+        dispatches[index] = device.key;
+        commands[index] = (VkCommandBuffer)&dispatches[index];
+    }
+    VkDevice handle = (VkDevice)&device.key;
+    VkCommandBufferAllocateInfo info = {.commandBufferCount = 500};
+    assert(trace_AllocateCommandBuffers(handle, &info, commands) == VK_SUCCESS);
+    if (benchmark) {
+        // Allocation prepends to the old list. The first handle exercises all 500 entries on that implementation.
+        for (unsigned run = 0; run < 3; run++) {
+            struct timespec start, end;
+            clock_gettime(CLOCK_MONOTONIC, &start);
+            draw_many(commands[0]);
+            clock_gettime(CLOCK_MONOTONIC, &end);
+            printf("1,000,000 non-swapchain draws took %.3f ms.\n",
+                   1000.0 * (end.tv_sec - start.tv_sec) + (end.tv_nsec - start.tv_nsec) / 1e6);
+        }
+    } else {
+        pthread_t thread;
+        assert(!pthread_create(&thread, NULL, draw_many, commands[1]));
+        draw_many(commands[0]);
+        trace_FreeCommandBuffers(handle, NULL, 1, commands);
+        trace_CmdDraw(commands[0], 3, 1, 0, 0);
+        assert(draws == 1000001);
+        info.commandBufferCount = 1;
+        assert(trace_AllocateCommandBuffers(handle, &info, commands) == VK_SUCCESS);
+        trace_CmdDraw(commands[0], 3, 1, 0, 0);
+        assert(draws == 1000002);
+        assert(!pthread_join(thread, NULL));
+    }
+    trace_FreeCommandBuffers(handle, NULL, 500, commands);
+    devices = NULL;
+}
+int main(int argc, char **argv) {
+    bool benchmark = argc == 2 && !strcmp(argv[1], "--bench");
+    test_commands(benchmark);
+    if (benchmark) return 0;
+    trace_DestroyInstance(NULL, NULL);
+    trace_DestroyDevice(NULL, NULL);
+    trace_CmdDraw(NULL, 3, 1, 0, 0);
+    assert(trace_BeginCommandBuffer(NULL, NULL) == VK_ERROR_DEVICE_LOST);
+    assert(trace_QueuePresentKHR(NULL, NULL) == VK_ERROR_DEVICE_LOST);
     char directory[] = "/tmp/gamer-picture-XXXXXX";
     assert(mkdtemp(directory));
     setenv("XDG_RUNTIME_DIR", directory, 1);

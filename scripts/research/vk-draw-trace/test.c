@@ -17,8 +17,9 @@ int main(void) {
     device.key = &device;
     void *primary_dispatch = device.key, *secondary_dispatch = device.key, *queue_dispatch = device.key;
     struct recording secondary = {.handle = (VkCommandBuffer)&secondary_dispatch};
-    struct recording primary = {.handle = (VkCommandBuffer)&primary_dispatch, .next = &secondary};
-    device.commands = &primary;
+    struct recording primary = {.handle = (VkCommandBuffer)&primary_dispatch};
+    INSERT(device.commands[bucket(secondary.handle)], &secondary);
+    INSERT(device.commands[bucket(primary.handle)], &primary);
     struct swapchain swapchain = {.handle = (VkSwapchainKHR)1};
     struct image image = {.handle = (VkImage)2, .swapchain = &swapchain};
     struct image other = {.handle = (VkImage)3, .swapchain = &swapchain, .index = 1, .next = &image};

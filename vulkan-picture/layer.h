@@ -1,6 +1,9 @@
 // Shared Vulkan dispatch and recording hooks. The including file supplies the observation callbacks.
 #include <vulkan/vk_layer.h>
 #include <pthread.h>
+#include <stdatomic.h>
+
+#define COMMAND_BUCKETS 1024
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -56,7 +59,7 @@ struct device {
     struct view *views;
     struct framebuffer *framebuffers;
     struct pass *passes;
-    struct recording *commands;
+    struct recording *commands[COMMAND_BUCKETS];
     struct device *next;
 };
 struct instance {
@@ -72,6 +75,7 @@ static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
 
 // Dispatchable children share the first word of their parent handle. Never call another layer under the lock.
 static void *dispatch(const void *handle) {
+    if (!handle) return NULL;
     void *key;
     memcpy(&key, handle, sizeof key);
     return key;
@@ -87,9 +91,52 @@ static void *dispatch(const void *handle) {
         else { link = &item->next; } \
     } \
 } while (0)
-#define LOCK_DEVICE(handle) pthread_mutex_lock(&mutex); struct device *device = FIND(devices, key, dispatch(handle))
-#define LOCK_COMMAND() LOCK_DEVICE(command); struct recording *recording = FIND(device->commands, handle, command)
+#define LOCK_DEVICE(handle, name, ...) \
+    pthread_mutex_lock(&mutex); \
+    struct device *device = FIND(devices, key, dispatch(handle)); \
+    if (!device || !device->name) { pthread_mutex_unlock(&mutex); return __VA_ARGS__; }
+#define LOCK_COMMAND(name, ...) \
+    LOCK_DEVICE(command, name, __VA_ARGS__) \
+    struct recording *recording = find_command(device, command)
 #define FORWARD(name, ...) do { pthread_mutex_unlock(&mutex); device->name(__VA_ARGS__); } while (0)
+
+static unsigned bucket(VkCommandBuffer handle) {
+    uintptr_t bits = (uintptr_t)handle;
+    return ((bits >> 4) ^ (bits >> 14) ^ (bits >> 24)) % COMMAND_BUCKETS;
+}
+static struct recording *find_command(struct device *device, VkCommandBuffer command) {
+    return FIND(device->commands[bucket(command)], handle, command);
+}
+
+// Vulkan requires external synchronization of a recording command buffer, including its lifetime.
+// Other threads can free unrelated buffers. Invalidate all local copies before any handle can be reused.
+static atomic_uint_fast64_t generation;
+struct command_cache {
+    uint_fast64_t generation;
+    VkCommandBuffer handle;
+    struct recording *recording;
+    struct device *device;
+};
+
+// IMPLEMENTED: command_for_draw
+static inline struct command_cache command_for_draw(VkCommandBuffer command) {
+    // Reuse this thread's last recording while no command buffers have been freed.
+    static _Thread_local struct command_cache last;
+    uint_fast64_t current = atomic_load_explicit(&generation, memory_order_acquire);
+    if (last.generation == current && last.handle == command && command) return last;
+
+    // Look up the device and recording under the registry lock on a miss. Do not cache a missing record.
+    pthread_mutex_lock(&mutex);
+    struct device *device = FIND(devices, key, dispatch(command));
+    struct recording *recording = device ? find_command(device, command) : NULL;
+    last = (struct command_cache){current, recording ? command : NULL, recording, device};
+    pthread_mutex_unlock(&mutex);
+    return last;
+}
+#define DRAW_COMMAND(name) \
+    struct command_cache cached = command_for_draw(command); \
+    if (!cached.device || !cached.device->name) return; \
+    struct recording *recording = cached.recording
 
 static void swapchains_changed(void);
 static void presented(const struct device *device, const struct image *image, unsigned frame);
@@ -103,7 +150,7 @@ static void scissor(struct observation *events, unsigned index, VkRect2D value);
 
 static VkResult trace_CreateSwapchainKHR(VkDevice handle, const VkSwapchainCreateInfoKHR *info,
                                          const VkAllocationCallbacks *allocator, VkSwapchainKHR *out) {
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, CreateSwapchainKHR, VK_ERROR_DEVICE_LOST);
     pthread_mutex_unlock(&mutex);
     VkResult result = device->CreateSwapchainKHR(handle, info, allocator, out);
     if (result != VK_SUCCESS) return result;
@@ -121,7 +168,7 @@ static VkResult trace_CreateSwapchainKHR(VkDevice handle, const VkSwapchainCreat
 }
 
 static VkResult trace_GetSwapchainImagesKHR(VkDevice handle, VkSwapchainKHR chain, uint32_t *count, VkImage *images) {
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, GetSwapchainImagesKHR, VK_ERROR_DEVICE_LOST);
     pthread_mutex_unlock(&mutex);
     VkResult result = device->GetSwapchainImagesKHR(handle, chain, count, images);
     if (!images || (result != VK_SUCCESS && result != VK_INCOMPLETE)) return result;
@@ -141,7 +188,7 @@ static VkResult trace_GetSwapchainImagesKHR(VkDevice handle, VkSwapchainKHR chai
 }
 
 static void trace_DestroySwapchainKHR(VkDevice handle, VkSwapchainKHR chain, const VkAllocationCallbacks *allocator) {
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, DestroySwapchainKHR);
     REMOVE(device->images, item->swapchain->handle == chain, discard(&item->pending));
     REMOVE(device->swapchains, item->handle == chain, (void)0);
     swapchains_changed();
@@ -150,7 +197,7 @@ static void trace_DestroySwapchainKHR(VkDevice handle, VkSwapchainKHR chain, con
 
 #define CREATE(name, type, info_type, ...) \
 static VkResult trace_##name(VkDevice handle, const info_type *info, const VkAllocationCallbacks *allocator, type *out) { \
-    LOCK_DEVICE(handle); \
+    LOCK_DEVICE(handle, name, VK_ERROR_DEVICE_LOST); \
     pthread_mutex_unlock(&mutex); \
     VkResult result = device->name(handle, info, allocator, out); \
     if (result != VK_SUCCESS) return result; \
@@ -161,7 +208,7 @@ static VkResult trace_##name(VkDevice handle, const info_type *info, const VkAll
 }
 #define DESTROY(name, type, list, cleanup) \
 static void trace_##name(VkDevice handle, type object, const VkAllocationCallbacks *allocator) { \
-    LOCK_DEVICE(handle); \
+    LOCK_DEVICE(handle, name); \
     REMOVE(device->list, item->handle == object, cleanup); \
     FORWARD(name, handle, object, allocator); \
 }
@@ -224,7 +271,7 @@ static void clear_recording(struct recording *recording) {
     recording->last = recording->active = NULL;
 }
 static VkResult trace_AllocateCommandBuffers(VkDevice handle, const VkCommandBufferAllocateInfo *info, VkCommandBuffer *out) {
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, AllocateCommandBuffers, VK_ERROR_DEVICE_LOST);
     pthread_mutex_unlock(&mutex);
     VkResult result = device->AllocateCommandBuffers(handle, info, out);
     if (result != VK_SUCCESS) return result;
@@ -234,21 +281,24 @@ static VkResult trace_AllocateCommandBuffers(VkDevice handle, const VkCommandBuf
         if (!recording) break;
         recording->handle = out[index];
         recording->pool = info->commandPool;
-        INSERT(device->commands, recording);
+        INSERT(device->commands[bucket(recording->handle)], recording);
     }
     pthread_mutex_unlock(&mutex);
     return result;
 }
 static void trace_FreeCommandBuffers(VkDevice handle, VkCommandPool pool, uint32_t count, const VkCommandBuffer *commands) {
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, FreeCommandBuffers);
+    atomic_fetch_add(&generation, 1);
     for (unsigned index = 0; index < count; index++) {
-        REMOVE(device->commands, item->handle == commands[index], clear_recording(item));
+        REMOVE(device->commands[bucket(commands[index])], item->handle == commands[index], clear_recording(item));
     }
     FORWARD(FreeCommandBuffers, handle, pool, count, commands);
 }
 static void trace_DestroyCommandPool(VkDevice handle, VkCommandPool pool, const VkAllocationCallbacks *allocator) {
-    LOCK_DEVICE(handle);
-    REMOVE(device->commands, item->pool == pool, clear_recording(item));
+    LOCK_DEVICE(handle, DestroyCommandPool);
+    atomic_fetch_add(&generation, 1);
+    for (unsigned index = 0; index < COMMAND_BUCKETS; index++)
+        REMOVE(device->commands[index], item->pool == pool, clear_recording(item));
     FORWARD(DestroyCommandPool, handle, pool, allocator);
 }
 
@@ -264,7 +314,7 @@ static struct scope *add_scope(struct recording *recording, const struct scope *
     return added;
 }
 static VkResult trace_BeginCommandBuffer(VkCommandBuffer command, const VkCommandBufferBeginInfo *info) {
-    LOCK_COMMAND();
+    LOCK_COMMAND(BeginCommandBuffer, VK_ERROR_DEVICE_LOST);
     if (recording) {
         clear_recording(recording);
         if (info->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)
@@ -330,7 +380,7 @@ static void begin_rendering(struct device *device, struct recording *recording, 
 
 #define BEGIN(name, type, record, ...) \
 static void trace_##name(VkCommandBuffer command, const type *info, ##__VA_ARGS__) { \
-    LOCK_COMMAND(); \
+    LOCK_COMMAND(name); \
     if (recording) record(device, recording, info); \
     FORWARD(name, command, info, extra); \
 }
@@ -339,7 +389,7 @@ BEGIN(CmdBeginRenderPass2, VkRenderPassBeginInfo, begin_pass, const VkSubpassBeg
 BEGIN(CmdBeginRenderPass2KHR, VkRenderPassBeginInfo, begin_pass, const VkSubpassBeginInfo *extra)
 #define RENDERING(name) \
 static void trace_##name(VkCommandBuffer command, const VkRenderingInfo *info) { \
-    LOCK_COMMAND(); \
+    LOCK_COMMAND(name); \
     if (recording) begin_rendering(device, recording, info); \
     FORWARD(name, command, info); \
 }
@@ -347,7 +397,7 @@ RENDERING(CmdBeginRendering)
 RENDERING(CmdBeginRenderingKHR)
 #define END(name, parameters, ...) \
 static void trace_##name parameters { \
-    LOCK_COMMAND(); \
+    LOCK_COMMAND(name); \
     if (recording) recording->active = NULL; \
     FORWARD(name, command, ##__VA_ARGS__); \
 }
@@ -359,17 +409,17 @@ END(CmdEndRenderingKHR, (VkCommandBuffer command))
 
 #define STATE(name, type, record) \
 static void trace_##name(VkCommandBuffer command, uint32_t first, uint32_t count, const type *values) { \
-    LOCK_COMMAND(); \
+    DRAW_COMMAND(name); \
     if (recording && recording->active) \
         for (unsigned index = 0; index < count; index++) record(&recording->active->events, first + index, values[index]); \
-    FORWARD(name, command, first, count, values); \
+    cached.device->name(command, first, count, values); \
 }
 #define WITH_COUNT(name, type, record) \
 static void trace_##name(VkCommandBuffer command, uint32_t count, const type *values) { \
-    LOCK_COMMAND(); \
+    DRAW_COMMAND(name); \
     if (recording && recording->active) \
         for (unsigned index = 0; index < count; index++) record(&recording->active->events, index, values[index]); \
-    FORWARD(name, command, count, values); \
+    cached.device->name(command, count, values); \
 }
 STATE(CmdSetViewport, VkViewport, viewport)
 STATE(CmdSetScissor, VkRect2D, scissor)
@@ -380,12 +430,12 @@ WITH_COUNT(CmdSetScissorWithCountEXT, VkRect2D, scissor)
 
 #define DRAW(name, vertices, instances, parameters, ...) \
 static void trace_##name parameters { \
-    LOCK_COMMAND(); \
+    DRAW_COMMAND(name); \
     if (recording && recording->active) { \
         recording->active->draws++; \
         record_draw(recording->active, #name, vertices, instances); \
     } \
-    FORWARD(name, command, __VA_ARGS__); \
+    cached.device->name(command, __VA_ARGS__); \
 }
 DRAW(CmdDraw, vertices, instances, (VkCommandBuffer command, uint32_t vertices, uint32_t instances, uint32_t first, uint32_t base),
      vertices, instances, first, base)
@@ -404,9 +454,9 @@ COUNT(CmdDrawIndexedIndirectCount)
 COUNT(CmdDrawIndexedIndirectCountKHR)
 
 static void trace_CmdExecuteCommands(VkCommandBuffer command, uint32_t count, const VkCommandBuffer *commands) {
-    LOCK_COMMAND();
+    LOCK_COMMAND(CmdExecuteCommands);
     for (unsigned index = 0; recording && index < count; index++) {
-        struct recording *secondary = FIND(device->commands, handle, commands[index]);
+        struct recording *secondary = find_command(device, commands[index]);
         if (!secondary) continue;
         for (struct scope *scope = secondary->first; scope; scope = scope->next) {
             struct scope *destination = recording->active;
@@ -421,7 +471,7 @@ static void trace_CmdExecuteCommands(VkCommandBuffer command, uint32_t count, co
 // IMPLEMENTED: submit
 static void submit(struct device *device, VkCommandBuffer command) {
     // Visit recorded scopes in submission order, including each reuse of a command buffer.
-    struct recording *recording = FIND(device->commands, handle, command);
+    struct recording *recording = find_command(device, command);
     if (!recording) return;
 
     // Attach the dynamic state changes and draw counts to each affected swapchain image until presentation.
@@ -435,7 +485,7 @@ static void submit(struct device *device, VkCommandBuffer command) {
 }
 #define SUBMIT(name, type, length, buffer) \
 static VkResult trace_##name(VkQueue queue, uint32_t count, const type *submissions, VkFence fence) { \
-    LOCK_DEVICE(queue); \
+    LOCK_DEVICE(queue, name, VK_ERROR_DEVICE_LOST); \
     for (unsigned index = 0; index < count; index++) { \
         const type *info = &submissions[index]; \
         for (unsigned slot = 0; slot < info->length; slot++) submit(device, info->buffer); \
@@ -464,16 +514,18 @@ static void present(struct device *device, const VkPresentInfoKHR *info) {
     }
 }
 static VkResult trace_QueuePresentKHR(VkQueue queue, const VkPresentInfoKHR *info) {
-    LOCK_DEVICE(queue);
+    LOCK_DEVICE(queue, QueuePresentKHR, VK_ERROR_DEVICE_LOST);
     present(device, info);
     pthread_mutex_unlock(&mutex);
     return device->QueuePresentKHR(queue, info);
 }
 
 static void trace_DestroyDevice(VkDevice handle, const VkAllocationCallbacks *allocator) {
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, DestroyDevice);
     PFN_vkDestroyDevice destroy = device->DestroyDevice;
-    REMOVE(device->commands, 1, clear_recording(item));
+    atomic_fetch_add(&generation, 1);
+    for (unsigned index = 0; index < COMMAND_BUCKETS; index++)
+        REMOVE(device->commands[index], 1, clear_recording(item));
     REMOVE(device->passes, 1, (void)0);
     REMOVE(device->framebuffers, 1, free(item->views));
     REMOVE(device->views, 1, (void)0);
@@ -486,6 +538,7 @@ static void trace_DestroyDevice(VkDevice handle, const VkAllocationCallbacks *al
 static void trace_DestroyInstance(VkInstance handle, const VkAllocationCallbacks *allocator) {
     pthread_mutex_lock(&mutex);
     struct instance *instance = FIND(instances, handle, handle);
+    if (!instance || !instance->destroy) { pthread_mutex_unlock(&mutex); return; }
     PFN_vkDestroyInstance destroy = instance->destroy;
     REMOVE(instances, item == instance, (void)0);
     pthread_mutex_unlock(&mutex);
@@ -547,9 +600,8 @@ static VkResult trace_CreateDevice(VkPhysicalDevice physical, const VkDeviceCrea
 static PFN_vkVoidFunction trace_GetDeviceProcAddr(VkDevice handle, const char *request) {
     INTERCEPT(GetDeviceProcAddr)
     if (!handle) return NULL;
-    LOCK_DEVICE(handle);
+    LOCK_DEVICE(handle, lookup, NULL);
     pthread_mutex_unlock(&mutex);
-    if (!device) return NULL;
     PFN_vkVoidFunction original = device->lookup(handle, request);
     if (!original) return NULL;
     DEVICE_HOOKS(INTERCEPT)
