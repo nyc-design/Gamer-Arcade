@@ -166,3 +166,14 @@ A fresh guest from `gamer-image-8` with main's procedures (not pull request 17).
 | melonDS, shader with `opengl: true` | `libvkslang` and `libvulkan_virtio` | Window opened. The log shows "vkSlang info: compiled scanline.slangp in 371.63ms" and "running scanline.slangp", a Zink warning that `have_EXT_custom_border_color` is missing, and "MESA: error: zink: could not create swapchain" twice. Screenshot `a17-melonds-shader.jpg` given to the user, who judges whether the scanlines show. |
 
 Still untested in A17: frame rate and latency with and without `opengl: true` (step 3), the Windows PC (step 4), and a Vulkan emulator with an appearance (step 5). Whether the melonDS shader screenshot shows scanlines is the user's call.
+
+## A1. The tray package installed on the Mac (partly)
+
+The Mac checkout was at main 8fa5cf1. The agent was built on the Mac with `cargo build --release --features tray`, with `GAMER_BACKEND_URL=http://127.0.0.1:8780` so the enrol dialog would start with the mock backend's address. `packaging/package.sh macos-arm64` then made `Gamer-Arcade-0.1.0-macos-arm64.dmg`. The app was copied from the mounted dmg to `/Applications` and is signed ad hoc. It was built locally, so it carries no quarantine mark.
+
+- The mock backend (`testing/mock_backend/server.py`, Redis in Docker on port 6399) gave the code. `config.json` in `~/Library/Application Support/gamer-arcade-agent` holds the test key `test-1`. Enrolment ran with the app's binary on the command line (`enrol --name mac-m4`), so the tray's "Enrol with a code…" dialog was not used.
+- `open "/Applications/Gamer Arcade.app"` started the tray. It wrote `~/Library/LaunchAgents/com.gamer.arcade-agent.plist` (Aqua only, `AbandonProcessGroup`, `RunAtLoad`) and `autostart-registered`. Its log shows `subscribed channel="arcade:mac-arcade"`, and `GET /admin/online/mac-arcade` returned `{"online":true}`.
+- A host command with its own script text (`"script"` in `/admin/commands`) ran through the installed agent. It succeeded in 15 s, with both its markers reported. This means ad hoc scripts can be sent through the installed agent.
+- The user saw the icon in the menu bar.
+
+Not tested yet: the enrol dialog, the menu's status line while a guest runs, `boot` through the installed agent, starting at login after signing out and in, and the Windows installer.
