@@ -167,6 +167,23 @@ A fresh guest from `gamer-image-8` with main's procedures (not pull request 17).
 
 Still untested in A17: frame rate and latency with and without `opengl: true` (step 3), the Windows PC (step 4), and a Vulkan emulator with an appearance (step 5). Whether the melonDS shader screenshot shows scanlines is the user's call.
 
+### A17 again on a local build with Mesa `26.3.2-g4` (Mac, through the installed agent)
+
+The CI image build for commit 8fa5cf1 failed on both architectures. Each job got a 404 while downloading `gamer-mesa-26.3.2-g4`, about a minute after the Mesa release was published, even though the workflow's wait step had passed. The same file downloads now. The arm64 image was therefore built on the Mac from main 8fa5cf1 (`docker buildx build`, then `image/build-disk.sh`), in about 10 minutes. Its `vulkan-virtio` package has the build date of the g4 Mesa workflow (2026-12-14 23:55).
+
+Every step went through the installed `Gamer Arcade.app` agent (arcade `mac-arcade`) against the mock backend and mock WebDAV: `boot` with `image_dir` set to the local build, `mount`, `cache`, `stream`, `launch`, `action` (`list_windows`, `screenshot`), `stop`, `unmount` and `shutdown`. Two ad hoc scripts were sent through the same agent: one wrote melonDS's configuration (`UseGL = true`, `Renderer = 1`), and one listed the emulator's loaded libraries, its variables and the guest journal's vkSlang, Zink and EGL lines. A probe device was connected before each emulator started. Main now sets `DISPLAY` itself, so the launch environment only added `QT_QPA_PLATFORM=xcb` and `APPIMAGE_EXTRACT_AND_RUN=1`.
+
+| Case | Result on g4 |
+|---|---|
+| mGBA, plain | Window fullscreen, title "mGBA - (BIOS) (59.9 fps)". The screenshot is byte-identical to the one from `gamer-image-8`. |
+| mGBA, shader with `opengl: true` | **Still fails.** Zink and the vkSlang layer load, then Qt prints "Cannot find EGLConfig, returning null config" and "Unable to find an X11 visual which matches EGL config 0", and no window opens. The g4 patch does not change this failure. |
+| melonDS, plain | Window fullscreen, title "[60/60] melonDS 1.1". |
+| melonDS, shader with `opengl: true` | The window opens at 60/60. The process has `libgallium`, `libvkslang` and `libvulkan_virtio` loaded. **The swapchain error is gone:** the journal shows "compiled scanline.slangp in 162.56ms" and "running scanline.slangp", and no "could not create swapchain". But vkSlang reports "processing swapchain 32x32 B8G8R8A8_UNORM" twice and no swapchain of the window's size (2400x1504). The screenshot is byte-identical (same MD5) to a plain melonDS screenshot. So the shader is not applied to the picture that is streamed. |
+
+Runs: three boots of the g4 image, with melonDS's shader case run three times. The 32x32 swapchain size was seen in the one run whose journal was read. Both melonDS screenshots were given to the user.
+
+The x86-64 container image also built on the Windows PC from main 8fa5cf1. Turning it into VM files failed, because Docker Desktop's engine then answered every request with "500 Internal Server Error". So nothing ran on the Windows PC.
+
 ## A1. The tray package installed on the Mac (partly)
 
 The Mac checkout was at main 8fa5cf1. The agent was built on the Mac with `cargo build --release --features tray`, with `GAMER_BACKEND_URL=http://127.0.0.1:8780` so the enrol dialog would start with the mock backend's address. `packaging/package.sh macos-arm64` then made `Gamer-Arcade-0.1.0-macos-arm64.dmg`. The app was copied from the mounted dmg to `/Applications` and is signed ad hoc. It was built locally, so it carries no quarantine mark.
