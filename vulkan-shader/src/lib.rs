@@ -1,11 +1,13 @@
 //! Vulkan layer that follows the game's picture from the image the emulator renders it into
 //! to the draw that puts it in the window. This stage only records what it sees (`trace`).
 
-mod trace;
+mod shade;
+mod track;
 
 use ash::vk::{self, Handle};
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 
 /// `VkLayerInstanceLink` and `VkLayerDeviceLink` from `vk_layer.h`; only the last field differs.
@@ -32,10 +34,12 @@ struct Instance {
 
 struct Device {
     lookup: vk::PFN_vkGetDeviceProcAddr,
+    instance: ash::Instance,
+    physical: vk::PhysicalDevice,
     core: ash::Device,
     swapchain: ash::khr::swapchain::DeviceFn,
     push: ash::khr::push_descriptor::DeviceFn,
-    state: Mutex<trace::State>,
+    state: Mutex<track::State>,
 }
 
 static INSTANCES: RwLock<Vec<(usize, Arc<Instance>)>> = RwLock::new(Vec::new());
@@ -59,7 +63,7 @@ unsafe fn device_of<T: Handle>(handle: T) -> Arc<Device> {
 }
 
 impl Device {
-    fn state(&self) -> MutexGuard<'_, trace::State> {
+    fn state(&self) -> MutexGuard<'_, track::State> {
         self.state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -185,12 +189,24 @@ unsafe extern "system" fn create_device(
         }
         std::ptr::null()
     };
+    let instance_lookup = link.instance_lookup;
+    // The loader that ends the instance chain crashes when it is asked for vkGetDeviceProcAddr,
+    // and the right answer for this device is the link's function in any case.
+    let load_instance = |name: &CStr| -> *const c_void {
+        if name == c"vkGetDeviceProcAddr" {
+            return lookup as *const c_void;
+        }
+        instance_lookup(instance.handle, name.as_ptr())
+            .map_or(std::ptr::null(), |function| function as *const c_void)
+    };
     let device = Arc::new(Device {
         lookup,
+        instance: ash::Instance::load_with(load_instance, instance.handle),
+        physical,
         core: ash::Device::load_with(load, handle),
         swapchain: ash::khr::swapchain::DeviceFn::load(load),
         push: ash::khr::push_descriptor::DeviceFn::load(load),
-        state: Mutex::new(trace::State::new()),
+        state: Mutex::new(track::State::new()),
     });
     DEVICES
         .write()
@@ -211,6 +227,7 @@ unsafe extern "system" fn destroy_device(
         .as_mut()
         .and_then(|devices| devices.remove(&key));
     if let Some(device) = device {
+        device.collect(&mut device.state(), true);
         (device.core.fp_v1_0().destroy_device)(handle, allocator);
     }
 }
@@ -258,8 +275,10 @@ unsafe extern "system" fn create_image(
         device.state().image_created(
             *out,
             info.format,
-            info.extent.width,
-            info.extent.height,
+            vk::Extent2D {
+                width: info.extent.width,
+                height: info.extent.height,
+            },
             info.usage,
             false,
         );
@@ -273,7 +292,11 @@ unsafe extern "system" fn destroy_image(
     allocator: *const vk::AllocationCallbacks,
 ) {
     let device = device_of(handle);
-    device.state().images.remove(&image);
+    {
+        let mut state = device.state();
+        let pictures = state.image_destroyed(image);
+        device.retire(&mut state, pictures);
+    }
     (device.core.fp_v1_0().destroy_image)(handle, image, allocator);
 }
 
@@ -297,7 +320,12 @@ unsafe extern "system" fn destroy_image_view(
     allocator: *const vk::AllocationCallbacks,
 ) {
     let device = device_of(handle);
-    device.state().views.remove(&view);
+    {
+        let mut state = device.state();
+        state.views.remove(&view);
+        let pictures = state.pictures.remove(&view).into_iter().collect();
+        device.retire(&mut state, pictures);
+    }
     (device.core.fp_v1_0().destroy_image_view)(handle, view, allocator);
 }
 
@@ -375,7 +403,14 @@ unsafe extern "system" fn create_graphics_pipelines(
                         .first()
                         .copied()
                 });
-            state.pipelines.insert(*pipeline, (viewport, scissor));
+            state.pipelines.insert(
+                *pipeline,
+                track::Pipeline {
+                    layout: info.layout,
+                    viewport,
+                    scissor,
+                },
+            );
         }
     }
     result
@@ -392,38 +427,134 @@ unsafe extern "system" fn update_descriptor_sets(
     {
         let mut state = device.state();
         for write in slice(writes, write_count) {
-            if let Some(views) = image_views(write) {
+            let kind = write.descriptor_type;
+            if IMAGE_DESCRIPTORS.contains(&kind) {
+                let infos = slice(write.p_image_info, write.descriptor_count);
                 state.set_written(
                     write.dst_set,
                     write.dst_binding,
                     write.dst_array_element,
-                    &views,
+                    kind,
+                    infos,
                 );
             }
         }
-        if copy_count > 0 {
-            state.note(
-                None,
-                format!("vkUpdateDescriptorSets copies {copy_count} ranges (not followed)"),
-            );
+        // The layer does not follow copies, so it no longer knows what the destination holds.
+        for copy in slice(copies, copy_count) {
+            state.sets.remove(&copy.dst_set);
         }
     }
     (device.core.fp_v1_0().update_descriptor_sets)(handle, write_count, writes, copy_count, copies);
 }
 
 /// Returns the image views of a descriptor write, or nothing when the write is not of images.
-unsafe fn image_views(write: &vk::WriteDescriptorSet) -> Option<Vec<vk::ImageView>> {
-    let images = [
-        vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-        vk::DescriptorType::SAMPLED_IMAGE,
-        vk::DescriptorType::INPUT_ATTACHMENT,
-    ];
-    images.contains(&write.descriptor_type).then(|| {
-        slice(write.p_image_info, write.descriptor_count)
+/// The descriptor types through which a shader samples an image.
+const IMAGE_DESCRIPTORS: [vk::DescriptorType; 2] = [
+    vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+    vk::DescriptorType::SAMPLED_IMAGE,
+];
+
+unsafe extern "system" fn allocate_descriptor_sets(
+    handle: vk::Device,
+    info: *const vk::DescriptorSetAllocateInfo,
+    out: *mut vk::DescriptorSet,
+) -> vk::Result {
+    let device = device_of(handle);
+    let result = (device.core.fp_v1_0().allocate_descriptor_sets)(handle, info, out);
+    if result == vk::Result::SUCCESS {
+        // A new set can get the handle of a freed one; what the layer knew of that one is void.
+        let mut state = device.state();
+        for set in slice(out, (*info).descriptor_set_count) {
+            state.sets.remove(set);
+        }
+    }
+    result
+}
+
+unsafe extern "system" fn create_descriptor_set_layout(
+    handle: vk::Device,
+    info: *const vk::DescriptorSetLayoutCreateInfo,
+    allocator: *const vk::AllocationCallbacks,
+    out: *mut vk::DescriptorSetLayout,
+) -> vk::Result {
+    static IDS: AtomicU64 = AtomicU64::new(1);
+    let device = device_of(handle);
+    let result = (device.core.fp_v1_0().create_descriptor_set_layout)(handle, info, allocator, out);
+    if result == vk::Result::SUCCESS {
+        let info = &*info;
+        let bindings: Vec<_> = slice(info.p_bindings, info.binding_count)
             .iter()
-            .map(|info| info.image_view)
-            .collect()
-    })
+            .map(|binding| {
+                (
+                    binding.binding,
+                    binding.descriptor_type,
+                    binding.descriptor_count,
+                )
+            })
+            .collect();
+        // Flags and extension structures change how a set is allocated or updated; the layer
+        // copies only plain sets.
+        let copyable = info.flags.is_empty()
+            && info.p_next.is_null()
+            && bindings
+                .iter()
+                .all(|(_, kind, _)| *kind != vk::DescriptorType::MUTABLE_EXT);
+        let id = IDS.fetch_add(1, Ordering::Relaxed);
+        device.state().set_layouts.insert(
+            *out,
+            track::SetLayout {
+                id,
+                bindings,
+                copyable,
+            },
+        );
+    }
+    result
+}
+
+unsafe extern "system" fn destroy_descriptor_set_layout(
+    handle: vk::Device,
+    layout: vk::DescriptorSetLayout,
+    allocator: *const vk::AllocationCallbacks,
+) {
+    let device = device_of(handle);
+    {
+        let mut state = device.state();
+        let frame = state.frame;
+        let clones = state
+            .set_layouts
+            .remove(&layout)
+            .and_then(|found| state.clones.remove(&found.id));
+        state
+            .retired_clones
+            .extend(clones.into_iter().flatten().map(|clone| (frame, clone)));
+    }
+    (device.core.fp_v1_0().destroy_descriptor_set_layout)(handle, layout, allocator);
+}
+
+unsafe extern "system" fn create_pipeline_layout(
+    handle: vk::Device,
+    info: *const vk::PipelineLayoutCreateInfo,
+    allocator: *const vk::AllocationCallbacks,
+    out: *mut vk::PipelineLayout,
+) -> vk::Result {
+    let device = device_of(handle);
+    let result = (device.core.fp_v1_0().create_pipeline_layout)(handle, info, allocator, out);
+    if result == vk::Result::SUCCESS {
+        let layouts = slice((*info).p_set_layouts, (*info).set_layout_count).to_vec();
+        device.state().pipeline_layouts.insert(*out, layouts);
+    }
+    result
+}
+
+unsafe extern "system" fn destroy_pipeline_layout(
+    handle: vk::Device,
+    layout: vk::PipelineLayout,
+    allocator: *const vk::AllocationCallbacks,
+) {
+    let device = device_of(handle);
+    device.state().pipeline_layouts.remove(&layout);
+    (device.core.fp_v1_0().destroy_pipeline_layout)(handle, layout, allocator);
 }
 
 unsafe extern "system" fn update_descriptor_set_with_template(
@@ -433,11 +564,101 @@ unsafe extern "system" fn update_descriptor_set_with_template(
     data: *const c_void,
 ) {
     let device = device_of(handle);
-    device.state().note(
-        None,
-        "vkUpdateDescriptorSetWithTemplate (not followed)".into(),
-    );
+    {
+        // The layer does not read templates, so it no longer knows what the set holds.
+        let mut state = device.state();
+        state.sets.remove(&set);
+        state.note(
+            None,
+            "vkUpdateDescriptorSetWithTemplate (not followed)".into(),
+        );
+    }
     (device.core.fp_v1_1().update_descriptor_set_with_template)(handle, set, template, data);
+}
+
+unsafe extern "system" fn allocate_command_buffers(
+    handle: vk::Device,
+    info: *const vk::CommandBufferAllocateInfo,
+    out: *mut vk::CommandBuffer,
+) -> vk::Result {
+    let device = device_of(handle);
+    let result = (device.core.fp_v1_0().allocate_command_buffers)(handle, info, out);
+    if result == vk::Result::SUCCESS {
+        let mut state = device.state();
+        for command in slice(out, (*info).command_buffer_count) {
+            let secondary = (*info).level == vk::CommandBufferLevel::SECONDARY;
+            let recording = track::Recording::new((*info).command_pool, secondary);
+            state.recordings.insert(*command, recording);
+        }
+    }
+    result
+}
+
+/// Forgets what the program recorded in the command buffers that `chosen` accepts.
+/// `forget` is true when the command buffers themselves are gone.
+fn reset_commands(
+    device: &Device,
+    forget: bool,
+    chosen: impl Fn(vk::CommandBuffer, &track::Recording) -> bool,
+) {
+    let mut state = device.state();
+    let commands: Vec<_> = state
+        .recordings
+        .iter()
+        .filter(|(command, recording)| chosen(**command, recording))
+        .map(|(command, _)| *command)
+        .collect();
+    for command in commands {
+        let Some(mut recording) = state.recordings.remove(&command) else {
+            continue;
+        };
+        device.release(&mut state, &mut recording);
+        if !forget {
+            let fresh = track::Recording::new(recording.pool, recording.secondary);
+            state.recordings.insert(command, fresh);
+        }
+    }
+}
+
+unsafe extern "system" fn free_command_buffers(
+    handle: vk::Device,
+    pool: vk::CommandPool,
+    count: u32,
+    commands: *const vk::CommandBuffer,
+) {
+    let device = device_of(handle);
+    let freed = slice(commands, count);
+    reset_commands(&device, true, |command, _| freed.contains(&command));
+    (device.core.fp_v1_0().free_command_buffers)(handle, pool, count, commands);
+}
+
+unsafe extern "system" fn reset_command_buffer(
+    command: vk::CommandBuffer,
+    flags: vk::CommandBufferResetFlags,
+) -> vk::Result {
+    let device = device_of(command);
+    reset_commands(&device, false, |other, _| other == command);
+    (device.core.fp_v1_0().reset_command_buffer)(command, flags)
+}
+
+unsafe extern "system" fn reset_command_pool(
+    handle: vk::Device,
+    pool: vk::CommandPool,
+    flags: vk::CommandPoolResetFlags,
+) -> vk::Result {
+    let device = device_of(handle);
+    reset_commands(&device, false, |_, recording| recording.pool == pool);
+    (device.core.fp_v1_0().reset_command_pool)(handle, pool, flags)
+}
+
+unsafe extern "system" fn destroy_command_pool(
+    handle: vk::Device,
+    pool: vk::CommandPool,
+    allocator: *const vk::AllocationCallbacks,
+) {
+    let device = device_of(handle);
+    reset_commands(&device, true, |_, recording| recording.pool == pool);
+    (device.core.fp_v1_0().destroy_command_pool)(handle, pool, allocator);
 }
 
 unsafe extern "system" fn begin_command_buffer(
@@ -445,11 +666,23 @@ unsafe extern "system" fn begin_command_buffer(
     info: *const vk::CommandBufferBeginInfo,
 ) -> vk::Result {
     let device = device_of(command);
-    device
-        .state()
-        .recordings
-        .insert(command, trace::Recording::default());
+    reset_commands(&device, false, |other, _| other == command);
     (device.core.fp_v1_0().begin_command_buffer)(command, info)
+}
+
+/// Starts a render pass of the program. The layer draws its shaded pictures first when the pass
+/// composes the window.
+unsafe fn pass_begun(
+    device: &Device,
+    command: vk::CommandBuffer,
+    framebuffer: Option<vk::Framebuffer>,
+    views: &[vk::ImageView],
+    area: vk::Rect2D,
+) {
+    let mut state = device.state();
+    if state.pass_begun(command, framebuffer, views, area) {
+        device.before_pass(&mut state, command);
+    }
 }
 
 unsafe extern "system" fn cmd_begin_render_pass(
@@ -458,9 +691,13 @@ unsafe extern "system" fn cmd_begin_render_pass(
     contents: vk::SubpassContents,
 ) {
     let device = device_of(command);
-    device
-        .state()
-        .pass_begun(command, Some((*info).framebuffer), &[], (*info).render_area);
+    pass_begun(
+        &device,
+        command,
+        Some((*info).framebuffer),
+        &[],
+        (*info).render_area,
+    );
     (device.core.fp_v1_0().cmd_begin_render_pass)(command, info, contents);
 }
 
@@ -470,9 +707,13 @@ unsafe extern "system" fn cmd_begin_render_pass2(
     subpass: *const vk::SubpassBeginInfo,
 ) {
     let device = device_of(command);
-    device
-        .state()
-        .pass_begun(command, Some((*info).framebuffer), &[], (*info).render_area);
+    pass_begun(
+        &device,
+        command,
+        Some((*info).framebuffer),
+        &[],
+        (*info).render_area,
+    );
     (device.core.fp_v1_2().cmd_begin_render_pass2)(command, info, subpass);
 }
 
@@ -486,9 +727,7 @@ unsafe extern "system" fn cmd_begin_rendering(
         .iter()
         .map(|attachment| attachment.image_view)
         .collect();
-    device
-        .state()
-        .pass_begun(command, None, &views, (*info).render_area);
+    pass_begun(&device, command, None, &views, (*info).render_area);
     (device.core.fp_v1_3().cmd_begin_rendering)(command, info);
 }
 
@@ -539,15 +778,47 @@ unsafe extern "system" fn cmd_bind_descriptor_sets(
     offsets: *const u32,
 ) {
     let device = device_of(command);
+    let mut replaced = None;
     if point == vk::PipelineBindPoint::GRAPHICS {
-        if let Some(recording) = device.state().recordings.get_mut(&command) {
-            for (index, set) in slice(sets, count).iter().enumerate() {
-                if let Some(slot) = recording.sets.get_mut(first as usize + index) {
-                    *slot = trace::Bound::Set(*set);
-                }
+        let mut state = device.state();
+        let state = &mut *state;
+        let sets = slice(sets, count);
+        if let Some(recording) = state.recordings.get_mut(&command) {
+            // The offsets are for the dynamic buffers of all the sets in order, so the layer needs
+            // each set's layout to know which offsets belong to it.
+            let layouts = state.pipeline_layouts.get(&layout);
+            let mut remaining = slice(offsets, offset_count);
+            for (index, set) in sets.iter().enumerate() {
+                let slot = first as usize + index;
+                let dynamic = layouts
+                    .and_then(|layouts| layouts.get(slot))
+                    .and_then(|layout| state.set_layouts.get(layout))
+                    .map(|layout| layout.dynamic_buffers());
+                let Some(bound) = recording.sets.get_mut(slot) else {
+                    continue;
+                };
+                recording.binds += 1;
+                // Without the layout the layer cannot bind the set again, so it forgets the slot.
+                *bound = match dynamic.filter(|dynamic| *dynamic <= remaining.len()) {
+                    Some(dynamic) => {
+                        let (own, rest) = remaining.split_at(dynamic);
+                        remaining = rest;
+                        track::BoundSet {
+                            sequence: recording.binds,
+                            layout,
+                            set: *set,
+                            offsets: own.to_vec(),
+                        }
+                    }
+                    None => track::BoundSet::default(),
+                };
+            }
+            if recording.composing {
+                replaced = device.substitute(state, command, layout, first, sets);
             }
         }
     }
+    let sets = replaced.as_ref().map_or(sets, |replaced| replaced.as_ptr());
     (device.core.fp_v1_0().cmd_bind_descriptor_sets)(
         command,
         point,
@@ -560,6 +831,21 @@ unsafe extern "system" fn cmd_bind_descriptor_sets(
     );
 }
 
+unsafe extern "system" fn cmd_push_constants(
+    command: vk::CommandBuffer,
+    layout: vk::PipelineLayout,
+    stages: vk::ShaderStageFlags,
+    offset: u32,
+    size: u32,
+    values: *const c_void,
+) {
+    let device = device_of(command);
+    if let Some(recording) = device.state().recordings.get_mut(&command) {
+        recording.pushed_constants(layout, stages, offset, slice(values.cast::<u8>(), size));
+    }
+    (device.core.fp_v1_0().cmd_push_constants)(command, layout, stages, offset, size, values);
+}
+
 unsafe extern "system" fn cmd_push_descriptor_set(
     command: vk::CommandBuffer,
     point: vk::PipelineBindPoint,
@@ -569,20 +855,10 @@ unsafe extern "system" fn cmd_push_descriptor_set(
     writes: *const vk::WriteDescriptorSet,
 ) {
     let device = device_of(command);
-    if point == vk::PipelineBindPoint::GRAPHICS {
-        let mut state = device.state();
-        for write in slice(writes, count) {
-            if let Some(views) = image_views(write) {
-                state.pushed(
-                    command,
-                    set,
-                    write.dst_binding,
-                    write.dst_array_element,
-                    &views,
-                );
-            }
-        }
-    }
+    device.state().note(
+        Some(command),
+        format!("vkCmdPushDescriptorSetKHR set {set} (not followed)"),
+    );
     (device.push.cmd_push_descriptor_set_khr)(command, point, layout, set, count, writes);
 }
 
@@ -894,7 +1170,12 @@ unsafe extern "system" fn queue_present(
     info: *const vk::PresentInfoKHR,
 ) -> vk::Result {
     let device = device_of(queue);
-    device.state().presented();
+    {
+        let mut state = device.state();
+        let unused = state.presented();
+        device.retire(&mut state, unused);
+        device.collect(&mut state, false);
+    }
     (device.swapchain.queue_present_khr)(queue, info)
 }
 
@@ -911,6 +1192,17 @@ fn device_hook(name: &[u8]) -> Option<*const ()> {
         b"vkCreateFramebuffer" => create_framebuffer as *const (),
         b"vkDestroyFramebuffer" => destroy_framebuffer as *const (),
         b"vkCreateGraphicsPipelines" => create_graphics_pipelines as *const (),
+        b"vkAllocateDescriptorSets" => allocate_descriptor_sets as *const (),
+        b"vkCreateDescriptorSetLayout" => create_descriptor_set_layout as *const (),
+        b"vkDestroyDescriptorSetLayout" => destroy_descriptor_set_layout as *const (),
+        b"vkCreatePipelineLayout" => create_pipeline_layout as *const (),
+        b"vkDestroyPipelineLayout" => destroy_pipeline_layout as *const (),
+        b"vkAllocateCommandBuffers" => allocate_command_buffers as *const (),
+        b"vkFreeCommandBuffers" => free_command_buffers as *const (),
+        b"vkResetCommandBuffer" => reset_command_buffer as *const (),
+        b"vkResetCommandPool" => reset_command_pool as *const (),
+        b"vkDestroyCommandPool" => destroy_command_pool as *const (),
+        b"vkCmdPushConstants" => cmd_push_constants as *const (),
         b"vkUpdateDescriptorSets" => update_descriptor_sets as *const (),
         b"vkUpdateDescriptorSetWithTemplate" | b"vkUpdateDescriptorSetWithTemplateKHR" => {
             update_descriptor_set_with_template as *const ()
