@@ -67,7 +67,7 @@ def powershell(command: str) -> str:
 
 
 def host_facts() -> dict:
-    """Returns what the launcher derives from this machine: {"problems": [...], "memory_mb": the largest guest that fits now, "cpus": physical cores}.
+    """Returns what the launcher derives from this machine: {"problems": [...], "memory_mb": the largest guest that fits now, "memory_advice": what to do when that is too small (optional), "cpus": physical cores}.
 
     "memory_mb" is measured now and not reserved, so a second environment gets what the first one is not using.
     """
@@ -87,7 +87,12 @@ def host_facts() -> dict:
         # Windows charges a guest's whole size to its commit limit at start, and supplies physical
         # memory as the guest uses it, so both must fit. About 0.5 GB goes to QEMU beyond the
         # guest's memory and 1 GB is left to Windows (measured on a 16 GB handheld).
-        return {"problems": problems, "memory_mb": min(facts["available"], facts["commit"]) - RESERVE_MB, "cpus": facts["cores"]}
+        if facts["commit"] < facts["available"]:
+            # Free physical memory does not help then, so the refusal below must name the page file.
+            memory_advice = f'Windows can commit only {facts["commit"]} MB more, although {facts["available"]} MB of memory are free. Let Windows manage the page file size, or enlarge the page file.'
+        else:
+            memory_advice = ""
+        return {"problems": problems, "memory_mb": min(facts["available"], facts["commit"]) - RESERVE_MB, "memory_advice": memory_advice, "cpus": facts["cores"]}
     total_mb = int(run("sysctl", "-n", "hw.memsize").stdout) // 2**20
     performance_cores = run("sysctl", "-n", "hw.perflevel0.physicalcpu", check=False).stdout.strip() or run("sysctl", "-n", "hw.physicalcpu").stdout.strip()
     if platform.machine() != "arm64":
@@ -241,7 +246,7 @@ if facts["problems"]:
     fail(" ".join(facts["problems"]))
 memory_mb = min(values.get("maximum_memory_mb", 6144), facts["memory_mb"] // 512 * 512)
 if memory_mb < 3072:
-    fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. Close other programs, or end another session on this arcade.")
+    fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. {facts.get('memory_advice') or 'Close other programs, or end another session on this arcade.'}")
 cpus = min(8, facts["cpus"])  # the guest gains nothing beyond 8 today
 address = stream_address()
 if address is None:
