@@ -273,6 +273,12 @@ fn with_renderer<R>(action: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
     })
 }
 
+/// True when `GAMER_OPENGL_SHADER_DEBUG` is set; the hook then describes what it sees on standard error.
+fn debug() -> bool {
+    static DEBUG: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DEBUG.get_or_init(|| std::env::var_os("GAMER_OPENGL_SHADER_DEBUG").is_some())
+}
+
 fn texture_name(texture: Option<glow::Texture>) -> u32 {
     texture.map_or(0, |texture| texture.0.get())
 }
@@ -291,6 +297,12 @@ impl Renderer {
         let version = gl.version().clone();
         let needed = if version.is_embedded { (3, 0) } else { (3, 3) };
         let usable = (version.major, version.minor) >= needed;
+        if debug() {
+            eprintln!(
+                "gamer-opengl-shader: context with {}, usable {usable}",
+                gl.get_parameter_string(glow::VERSION)
+            );
+        }
         if !usable {
             wanted().status = format!(
                 "unsupported OpenGL context: {}",
@@ -361,6 +373,13 @@ impl Renderer {
         for unit in 0..4 {
             gl.active_texture(glow::TEXTURE0 + unit);
             let name = texture_name(gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
+            if debug() && self.frame % 120 == 0 {
+                let record = self.textures.get(&name).copied().unwrap_or_default();
+                eprintln!(
+                    "gamer-opengl-shader: frame {} window draw, unit {unit} texture {name}, changed in {} frames, last in frame {}, window {:?}",
+                    self.frame, record.updated_frames, record.updated_frame, self.window_size
+                );
+            }
             if self.is_game_picture(name) {
                 let width =
                     gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_WIDTH) as u32;
