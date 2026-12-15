@@ -9,7 +9,7 @@ starts (default: the session's work folder). Each of these may hold the placehol
 extracted folder, or the file itself.
 
 `appearance` turns on the session's shader pass in the emulator: `preset`, the path of a .slangp
-file, and optionally `source_resolution`, such as "320x240", the size of the game's own picture.
+file, and optionally `source_resolution`, such as "320x240", the size of one screen of the system.
 vkSlang, a Vulkan layer, draws the pass in an emulator that presents with Vulkan. For an emulator
 that presents with OpenGL, such as mGBA or melonDS, add `opengl: true`: the image's OpenGL shader
 hook is then preloaded into the emulator and draws the same preset. The `apply` procedure can

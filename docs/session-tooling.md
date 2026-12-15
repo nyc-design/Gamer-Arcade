@@ -102,7 +102,7 @@ One finding from the test: Hyprland's `window.float` dispatcher with `action='se
 
 ## Shaders for emulators that draw with OpenGL
 
-vkSlang is a Vulkan layer, so it sees only a program that presents its picture with Vulkan. An emulator that presents with OpenGL, such as mGBA or melonDS, is launched with `appearance.opengl: true`. `launch` then preloads the image's OpenGL shader hook, `/usr/lib/gamer/libgamer_opengl_shader.so`, into the emulator and does not switch vkSlang on. The hook draws the same preset before each buffer swap and answers the same control socket requests, so `apply` works unchanged. [opengl-shader.md](opengl-shader.md) describes the hook, its limits and its tests.
+vkSlang is a Vulkan layer, so it sees only a program that presents its picture with Vulkan. An emulator that presents with OpenGL, such as mGBA or melonDS, is launched with `appearance.opengl: true`. `launch` then preloads the image's OpenGL shader hook, `/usr/lib/gamer/libgamer_opengl_shader.so`, into the emulator and does not switch vkSlang on. The hook runs the same presets over the game's picture before the emulator draws that picture into its window, and answers the same control socket requests, so `apply` works unchanged. `appearance.source_resolution` is the size of one screen of the system, such as `256x192` for the DS; with it the hook gives each of two screens its own pass and reduces a picture that the emulator enlarged. [opengl-shader.md](opengl-shader.md) describes the hook, its limits and its tests.
 
 The emulator's own configuration must select its OpenGL display. melonDS needs `UseGL = true` under `[Screen]`; without it melonDS paints its window in software and no shader appears.
 

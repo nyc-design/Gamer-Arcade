@@ -133,16 +133,17 @@ These are in the design and not built. Each needs a short design note agreed wit
 4. Run `stop` on an emulator that shows a "really quit?" dialog. The result should be `running`, and the backend then cancels `launch`.
 5. Run `action` and `stop` through the agent rather than by hand.
 
-### A17. Shaders on OpenGL emulators (added 2026-12-14, rewritten the same day)
+### A17. Shaders on OpenGL emulators (added 2026-12-14, rewritten 2026-12-15)
 
-The Zink route was dropped. `launch` with `appearance.opengl: true` now preloads the OpenGL shader hook (`docs/opengl-shader.md`), which was tested in the Mac guest with melonDS and the packaged mGBA by comparing screenshots.
+`launch` with `appearance.opengl: true` preloads the OpenGL shader hook (`docs/opengl-shader.md`). Since 2026-12-15 the hook runs the presets over the game's picture before the emulator draws it into its window. It was tested in the Mac guest with the packaged mGBA and with melonDS.
 
-1. On the first image that contains the hook, run `testing/opengl-shader/guest-test.sh` for melonDS and mGBA through `launch`, and have the user look at the pictures.
-2. Measure the frame rate and the stream latency of each with and without the pass.
-3. Repeat on the Windows PC with the x86-64 image.
-4. Launch one more Vulkan emulator besides Dolphin (Azahar or PCSX2) with an appearance.
-5. The arm64 mGBA AppImage shows a black window in the guest. Find an mGBA build for arm64 that presents with OpenGL (Arch's `mgba-qt` package does) and report the choice to the user; do not switch to a RetroArch core without asking.
-6. Ask the user whether Mesa patch 0007 should be removed, now that nothing uses Zink.
+1. On the first image that contains this hook, run `testing/opengl-shader/guest-test.sh` for every OpenGL emulator Gamer supports, with `VKSLANG_SOURCE_RES` set to the size of one screen and `GAMER_OPENGL_SHADER_DEBUG=1`. For each, record the line `picture texture … is shown as …` from the hook's log, and check in the `top-half` screenshot that exactly the top half of each screen of the game is tinted. Have the user look at the pictures.
+2. For an emulator that gets no presets, run it with `scripts/research/gl-draw-trace/gltrace.c` preloaded and record frame 121 of the log; that shows how the emulator draws its picture.
+3. Try the other screen layouts of melonDS and of each two-screen emulator, and record which get the presets.
+4. Measure the frame rate and the stream latency of each with and without the presets.
+5. Repeat on the Windows PC with the x86-64 image.
+6. The arm64 mGBA AppImage shows a black window in the guest. Find an mGBA build for arm64 that presents with OpenGL (Arch's `mgba-qt` package does) and report the choice to the user; do not switch to a RetroArch core without asking.
+7. Ask the user whether Mesa patch 0007 should be removed, now that nothing uses Zink.
 
 ### A18. Memory for a second environment (added 2026-12-14)
 
