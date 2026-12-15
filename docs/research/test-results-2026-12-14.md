@@ -210,3 +210,62 @@ The arm64 image was built on the Mac from main 5ad5e89, which holds the Vulkan s
 **PPSSPP v2.0 arm64 AppImage, Vulkan.** The only PSP content found so far, the "NES 240pee" `EBOOT.PBP`, is a PS1-format package, and PPSSPP refuses it ("PS1 games need the PS1 emulator in the PSP's firmware"). PPSSPP still needs native PSP homebrew to test.
 
 **Dolphin 2609-380, Vulkan, Pokémon Colosseum (the user's disc image).** The layer measures three 640x480 pictures as 724x578 upright in a 1078x578 window (the window was not fullscreen). Some 320x240 pictures are also seen and give no measurement. Screenshots plain, with `top-half.slangp` and with `crt/crt-guest-advanced.slangp` from libretro's slang-shaders were given to the user to judge. Frame rate not measured yet.
+
+## Emulator matrix on main 8ca0205 (Mac, 2026-12-15)
+
+**What ran.** The arm64 image built on the Mac from main 8ca0205 (`local-8ca0205`, Gamer Mesa `26.3.2-g5`), the runtime `rt-ringq`, and the installed Gamer Arcade agent with the mock backend. Content came from the session WebDAV (the mock), exactly as in a session. A test aid outside the repository (`~/gamer-build/matrix/matrix.py`, later `matrix2.py`) ran each emulator plain, then with `appearance` set to the test aid `top-half.slangp` on each graphics API it supports. For each run it took a screenshot of the 2400x1504 stream, listed the windows and read the guest journal. The user judged every picture; this page reports their verdicts and what the logs show.
+
+**A first run that is discarded.** The first full run sent the procedures of a December 14 build, not main's. The mock backend signs and serves the scripts from `procedures/dist` of the checkout that holds its `server.py`, and it had been started from an older checkout. That `launch.py` forced Zink for `opengl: true` and turned on vkSlang instead of the Vulkan shader layer. So none of its shader cases tested main. The backend was restarted from the main checkout, and the served `launch.py` hash was checked against main's build (`08fa7631…`). Lesson for the next run: check which `launch.py` the backend serves before trusting any shader result.
+
+**Test-side fixes before the results below.** ares was given `--system "Nintendo 64"`; melonDS was given the DS BIOS and firmware; ARMSX2 was given its own full default settings file instead of a 12-line stub, which had shown "settings failed to load"; RetroArch was given the gambatte core from the libretro buildbot; and Eden and Ryujinx were given keys up to key generation 16 and firmware 23.5.0, after keys up to 12 had failed with "key area … crypto revision". The test aid was also changed to stop waiting when an emulator exits and to take extra screenshots at 15 s and halfway.
+
+### Results
+
+"Shader shows" means the user saw the top-half tint on the game picture.
+
+| Emulator (arm64 AppImage) | Plain | Vulkan + shader | OpenGL + shader |
+|---|---|---|---|
+| SameBoy 1.0.5 | Runs | — | Shader shows |
+| mGBA 0.10.5 | Game runs (title 59.8 fps) but the window shows no picture | — | No picture; the hook saw no texture |
+| melonDS 1.1 | Runs (needs the DS BIOS files) | — | Tint shows, but **red and blue are swapped** (the red tint appears blue) |
+| Dolphin 2609b | Runs | Shader shows | **No shader**: the hook never found the picture |
+| DuckStation (stable) | "Process Startup Failed", empty dialog | same | same |
+| PPSSPP 2.0 | Runs | Shader shows | Shader shows |
+| Flycast 2.7 | Runs | Shader shows | Shader shows |
+| Azahar 2127.1 | Exits: `Failed to create context: 3009` (EGL_BAD_MATCH) | Shader shows, on both screens | Exits, same error |
+| ares v148 | Game loads (window title); not yet judged | — | Hook active, never found the picture; not yet judged |
+| Cemu 2.6 | Vulkan fails to start (its bundled Mesa 25.3.4) | same | Crashes with signal 4 (SIGILL) |
+| ARMSX2 nightly 2026-12-14 | Runs (Vulkan renderer) | Black, and **the layer logs nothing** | Tint over a black picture; ARMSX2 on OpenGL without the hook is also black at times, so not conclusive. Extra shots from the rerun are not yet judged |
+| Eden 0.2.1 | "Error initializing the video core": `VK_ERROR_OUT_OF_HOST_MEMORY` | same | Needs OpenGL 4.6; the guest offers 4.1 |
+| Ryujinx 1.4.0 | Game boots on Venus, GPU stalls (`WaitOnSyncpoint … took more than 1000ms`), exits after 12–18 s with no window | same | — |
+| RetroArch 1.22.2 + gambatte | Runs; the plain shot is spoiled by another program's leftover windows | **The layer logs nothing**; not yet judged | Hook found the picture; not yet judged |
+| Vita3K | Firmware installs; blocked on the missing PS Vita font package (not on hand) | — | — |
+| RPCS3 0.0.44 | Starts to its welcome screen; no PS3 game on hand | — | — |
+
+Not tested: Mupen64Plus and DeSmuME (no arm64 Linux build found: upstream and the AUR have only x86-64 or source builds), Citra (discontinued; Azahar replaces it).
+
+Frame rate: only mGBA shows it in its window title (59.8 fps plain). No other emulator's frame rate was measured.
+
+### What fails in the guest, independent of the shaders
+
+1. **Vulkan on Venus fails for three emulators.** Eden cannot create its device (`VK_ERROR_OUT_OF_HOST_MEMORY`). Ryujinx gets `AppleVirtio-GPU Venus (Apple M4)`, Vulkan 1.4.334, boots the game, then its GPU work stalls and the process exits. Cemu cannot start Vulkan on its bundled Mesa 25.3.4. Vulkan works for Dolphin, PPSSPP, Flycast, Azahar and ARMSX2.
+2. **OpenGL and EGL.** Azahar's OpenGL context fails with EGL_BAD_MATCH without any shader. The guest offers OpenGL 4.1, so Eden has no OpenGL fallback.
+3. **mGBA's picture never reaches its window**, without any shader.
+4. **DuckStation stable does not start** ("Process Startup Failed", empty). PR 26's DuckStation fix is therefore still untested on a GPU.
+5. **AppImages bring their own Mesa.** SameBoy, PPSSPP, Flycast, RetroArch and ares run on Mesa 26.3.1, and Cemu on 25.3.4. The image's patched Mesa is not used by those programs.
+6. **Shutdown takes 61 s every time** (5 of 5), which looks like a timeout rather than a clean power-off.
+
+### What fails in the shader layer and hook
+
+- **The OpenGL hook does not find the picture** in Dolphin and ares (active, frames counted, no "shown as" line), and sees no texture in mGBA.
+- **The OpenGL hook's output is channel-swapped in melonDS:** the red tint appears blue. melonDS likely keeps its screens in BGRA order and swaps them back when it draws.
+- **The Vulkan layer is silent in ARMSX2 and RetroArch**, even with `GAMER_VULKAN_SHADER_DEBUG=1`. Likely cause, not proven: these AppImages bundle a Vulkan loader that does not see the image's layer.
+- **PPSSPP:** the layer and the hook both shade PPSSPP's upscaled 2400x1360 output, not the 480x272 PSP picture.
+
+### Mouse cursor in the stream
+
+Programs that run under Xwayland show a black arrow; native Wayland programs show Hyprland's own blue cursor, because they never set one. `hyprctl clients` confirmed this for Eden (`xwayland=True`, black) and ARMSX2 and Vita3K (`xwayland=False`, blue). The cursor is cosmetic, but nothing hides it from the stream.
+
+### Still untested from this matrix
+
+The Windows PC (not started), ARMSX2's and RetroArch's shader runs and ares's screenshots (shot, not yet judged), Vita3K's game (needs the font package), RPCS3 (needs a PS3 game), and every emulator's frame rate except mGBA's.
