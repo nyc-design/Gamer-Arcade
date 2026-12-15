@@ -1,0 +1,20 @@
+[package]
+name = "gamer-opengl-shader"
+version = "0.1.0"
+edition = "2021"
+description = "Preloaded library that draws the session's RetroArch shader preset in an emulator that presents with OpenGL."
+license = "MPL-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+glow = "0.17"
+libc = "0.2"
+librashader = { version = "0.12", default-features = false, features = ["runtime-gl", "presets"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+strip = true

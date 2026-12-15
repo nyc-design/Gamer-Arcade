@@ -121,6 +121,12 @@ RUN mkdir -p /home/builder/out \
  && cp target/release/libvkslang.so /home/builder/out/ \
  && sed 's|"library_path": "[^"]*"|"library_path": "/usr/lib/vkslang/libvkslang.so"|' layer/vkslang.json > /home/builder/out/vkslang.json
 
+# The preloaded library that draws shader presets in a program that presents with OpenGL (opengl-shader/).
+FROM builder AS build-opengl-shader
+COPY --chown=builder opengl-shader /home/builder/opengl-shader
+WORKDIR /home/builder/opengl-shader
+RUN cargo build --release --locked
+
 # --- The image -------------------------------------------------------------------------------------
 FROM base AS image
 ARG TARGETARCH
@@ -161,6 +167,7 @@ RUN if [ "$TARGETARCH" = amd64 ]; then \
 COPY --from=punktfunk-files / /
 COPY --from=build-vkslang /home/builder/out/libvkslang.so /usr/lib/vkslang/libvkslang.so
 COPY --from=build-vkslang /home/builder/out/vkslang.json /usr/share/vulkan/implicit_layer.d/vkslang.json
+COPY --from=build-opengl-shader /home/builder/opengl-shader/target/release/libgamer_opengl_shader.so /usr/lib/gamer/libgamer_opengl_shader.so
 
 RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \
  && echo 'gamer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/gamer && chmod 440 /etc/sudoers.d/gamer \

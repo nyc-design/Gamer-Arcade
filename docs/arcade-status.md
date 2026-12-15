@@ -20,6 +20,7 @@ Updated 2026-12-14. This page says what exists, what has been run where, and how
 | Storage test, 21 cases on a real rclone mount | Passed 2026-12-14 | Not run | Not run |
 | Whole session through the mock backend, 26 steps | Passed 2026-12-14 | Passed 2026-12-14 | Not run |
 | A program launched by the agent, streamed to a Punktfunk client at 2400x1504 and 165 Hz | 4,038 frames in 30 s, none mismatched, latency 18.5 ms median | 3,324 frames in 30 s, none mismatched, latency 28.2 ms median | Not run |
+| Shader preset on an OpenGL emulator, through the OpenGL shader hook ([opengl-shader.md](opengl-shader.md)) | melonDS and packaged mGBA changed as expected in screenshots, 2026-12-14, with a library built in the guest; nobody has looked at the picture | Not run | Not run |
 | The agent's connections into the guest cut during play; the program keeps running and is still cancelled afterwards | Passed 2026-12-14 | Not run (added after the Windows run) | Not run |
 | Dolphin's own arm64 AppImage (development build 2609-380), served from the WebDAV, cached by SHA-256, launched by the agent with its user folder on the session's mount, streamed | Ran for the whole 30 s stream, 1,279 frames, none mismatched | Not run | Not run |
 | Boot downloads the image through a release manifest (`gamer-image-2`, arm64, two parts) and the whole session then passes | Passed 2026-12-14 | Not run | Not run |
