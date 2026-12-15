@@ -6,7 +6,7 @@
 
 No existing project was found that does this (searched GitHub on 2026-12-14 for a library that replaces `glXSwapBuffers` or `eglSwapBuffers` and draws with librashader). RetroArch does not solve the problem either: a libretro core hands each frame to the frontend with its size, which a standalone emulator does not. Two routes without code of our own were tried first and dropped:
 
-- **Zink**, Mesa's OpenGL-on-Vulkan driver, so that vkSlang sees the emulator. `glxgears` worked after Mesa patch 0007, but the mGBA AppImage could not start its OpenGL display under Zink, and Zink drew `glxgears` at about 630 frames per second against about 3,900 on the guest's normal OpenGL driver.
+- **Zink**, Mesa's OpenGL-on-Vulkan driver, so that vkSlang sees the emulator. `glxgears` worked after a Mesa patch that has since been removed, but the mGBA AppImage could not start its OpenGL display under Zink, and Zink drew `glxgears` at about 630 frames per second against about 3,900 on the guest's normal OpenGL driver.
 - **gamescope**, the route vkSlang's README names. Every run in the Mac guest stopped at an assertion in `CVulkanTexture::BInit`, before a window opened. gamescope also shows one window only, which rules out melonDS with its two screens in two windows.
 
 The library is about 2,000 lines. All shader work is done by the `librashader` crate, the same shader runtime that vkSlang uses.
