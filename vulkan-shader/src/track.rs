@@ -7,8 +7,9 @@
 //!
 //! `GAMER_VULKAN_TRACE` names a file that gets one report for each new frame shape.
 
-use crate::shade::{Clone, Gpu, Target};
+use crate::shade::{Clone, Gpu, Placement, Shaded};
 use ash::vk;
+use gamer_shader_common::control::{native_size, Settings};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs::File;
@@ -96,10 +97,14 @@ pub struct Picture {
     pub layout: vk::ImageLayout,
     /// The last frame in which a composition pass sampled the picture.
     used: u64,
-    /// The layer's shaded copy; nothing until the first composition pass after the picture was found.
-    pub target: Option<Target>,
-    /// True after the layer failed to make `target`, so that it does not retry every frame.
-    pub failed: bool,
+    /// The presets and images for the picture; nothing until the first composition pass after
+    /// the picture was found.
+    pub shaded: Option<Shaded>,
+    /// The version of the presets with which the layer failed to shade the picture, so that it
+    /// does not retry every frame.
+    pub failed: Option<u64>,
+    /// Where the program shows each screen of the picture; empty until that is measured.
+    pub placements: Vec<Placement>,
 }
 
 /// What the layer needs to know of a graphics pipeline.
@@ -180,6 +185,8 @@ pub struct Recording {
     pub constants: Vec<Constants>,
     pub viewport: Option<vk::Viewport>,
     pub scissor: Option<vk::Rect2D>,
+    /// The buffer and offset at vertex binding 0.
+    pub vertex_buffer: Option<(vk::Buffer, vk::DeviceSize)>,
 }
 
 impl Recording {
@@ -208,12 +215,20 @@ pub struct State {
     /// Window images and the images that are copied into them.
     composition: HashSet<vk::Image>,
     pub pictures: HashMap<vk::ImageView, Picture>,
+    /// What the control socket asked for, as of the last present.
+    pub settings: Settings,
+    /// What happened since the last present, for the control socket to report.
+    pub status: Option<String>,
+    /// A queue of the program; librashader wants one but the layer never submits to it.
+    pub queue: vk::Queue,
+    /// The size of one screen of the system in its own pixels, when the session gave it.
+    pub native: Option<(u32, u32)>,
     pub gpu: Option<Gpu>,
     pub gpu_failed: bool,
     /// Free descriptor sets of the layer, by the `id` of the program's layout they were made from.
     pub clones: HashMap<u64, Vec<Clone>>,
     /// Objects of the layer that are no longer used, with the frame in which they were retired.
-    pub retired_targets: Vec<(u64, Target)>,
+    pub retired: Vec<(u64, Shaded)>,
     pub retired_clones: Vec<(u64, Clone)>,
     events: Vec<Event>,
     shapes: HashSet<u64>,
@@ -245,7 +260,11 @@ impl State {
             gpu: None,
             gpu_failed: false,
             clones: HashMap::new(),
-            retired_targets: Vec::new(),
+            retired: Vec::new(),
+            settings: Settings::default(),
+            status: None,
+            queue: vk::Queue::null(),
+            native: native_size(),
             retired_clones: Vec::new(),
             events: Vec::new(),
             shapes: HashSet::new(),
@@ -456,8 +475,9 @@ impl State {
             image,
             layout: info.image_layout,
             used: self.frame,
-            target: None,
-            failed: false,
+            shaded: None,
+            failed: None,
+            placements: Vec::new(),
         };
         self.pictures.insert(info.image_view, picture);
     }

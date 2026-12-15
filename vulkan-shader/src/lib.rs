@@ -5,10 +5,12 @@ mod shade;
 mod track;
 
 use ash::vk::{self, Handle};
+use gamer_shader_common::control;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, Once, RwLock};
 
 /// `VkLayerInstanceLink` and `VkLayerDeviceLink` from `vk_layer.h`; only the last field differs.
 #[repr(C)]
@@ -208,6 +210,8 @@ unsafe extern "system" fn create_device(
         push: ash::khr::push_descriptor::DeviceFn::load(load),
         state: Mutex::new(track::State::new()),
     });
+    static SOCKET: Once = Once::new();
+    SOCKET.call_once(|| control::start_control_socket("vulkan"));
     DEVICES
         .write()
         .unwrap()
@@ -681,7 +685,13 @@ unsafe fn pass_begun(
 ) {
     let mut state = device.state();
     if state.pass_begun(command, framebuffer, views, area) {
-        device.before_pass(&mut state, command);
+        // A panic must not cross into the program; the layer stops shading instead.
+        let state = &mut *state;
+        let shaded = catch_unwind(AssertUnwindSafe(|| device.before_pass(state, command)));
+        if shaded.is_err() {
+            state.gpu_failed = true;
+            state.status = Some("error: the shader layer failed and is switched off".into());
+        }
     }
 }
 
@@ -844,6 +854,22 @@ unsafe extern "system" fn cmd_push_constants(
         recording.pushed_constants(layout, stages, offset, slice(values.cast::<u8>(), size));
     }
     (device.core.fp_v1_0().cmd_push_constants)(command, layout, stages, offset, size, values);
+}
+
+unsafe extern "system" fn cmd_bind_vertex_buffers(
+    command: vk::CommandBuffer,
+    first: u32,
+    count: u32,
+    buffers: *const vk::Buffer,
+    offsets: *const vk::DeviceSize,
+) {
+    let device = device_of(command);
+    if first == 0 && count > 0 {
+        if let Some(recording) = device.state().recordings.get_mut(&command) {
+            recording.vertex_buffer = Some((*buffers, *offsets));
+        }
+    }
+    (device.core.fp_v1_0().cmd_bind_vertex_buffers)(command, first, count, buffers, offsets);
 }
 
 unsafe extern "system" fn cmd_push_descriptor_set(
@@ -1171,7 +1197,12 @@ unsafe extern "system" fn queue_present(
 ) -> vk::Result {
     let device = device_of(queue);
     {
+        // Take over what the control socket asked for, and report what the last frame did.
+        let (settings, version) = control::current_settings();
         let mut state = device.state();
+        state.queue = queue;
+        state.settings = settings;
+        control::applied(version, state.status.take());
         let unused = state.presented();
         device.retire(&mut state, unused);
         device.collect(&mut state, false);
@@ -1203,6 +1234,7 @@ fn device_hook(name: &[u8]) -> Option<*const ()> {
         b"vkResetCommandPool" => reset_command_pool as *const (),
         b"vkDestroyCommandPool" => destroy_command_pool as *const (),
         b"vkCmdPushConstants" => cmd_push_constants as *const (),
+        b"vkCmdBindVertexBuffers" => cmd_bind_vertex_buffers as *const (),
         b"vkUpdateDescriptorSets" => update_descriptor_sets as *const (),
         b"vkUpdateDescriptorSetWithTemplate" | b"vkUpdateDescriptorSetWithTemplateKHR" => {
             update_descriptor_set_with_template as *const ()
