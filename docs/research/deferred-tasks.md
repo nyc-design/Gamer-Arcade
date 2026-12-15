@@ -153,3 +153,7 @@ These are in the design and not built. Each needs a short design note agreed wit
 2. Three more pairs on the Mac of 60 seconds each, to settle whether the device costs about 1 ms at the 99th percentile.
 3. Fill the host's memory with another program and check that `boot` refuses with its message, on both hosts.
 4. Run a guest for 30 minutes with an emulator and record how much of its memory is file cache. If that is large, report it; do not add a cache-dropping step without asking.
+
+### A19. Check Vulkan picture framing across emulators (added 2026-12-15)
+
+A lower-cost testing model can repeat these checks on each Vulkan emulator Gamer supports, including PCSX2, Azahar, DuckStation, PPSSPP and Dolphin. Use the [trace instructions](vulkan-game-picture.md) with `VKTRACE_START=300` and record frame 300, the emulator version, game and layout. Check the [implicit picture layer](../vulkan-picture.md) with `top-half.slangp` by measuring the tint boundary and both picture edges in screenshots before and after resizing. Check both screens on dual-screen systems. Measure uncapped frame rate with and without the layer on the same gameplay scene, with vkSlang off, and flag results below 95% of the baseline. Record misses rather than adding emulator-specific rules.

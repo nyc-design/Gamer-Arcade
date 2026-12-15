@@ -1,0 +1,13 @@
+{
+  "file_format_version": "1.2.0",
+  "layer": {
+    "name": "VK_LAYER_GAMER_picture",
+    "type": "GLOBAL",
+    "library_path": "/usr/lib/gamer/libgamer_vulkan_picture.so",
+    "enable_environment": { "ENABLE_GAMER_VULKAN_PICTURE": "1" },
+    "disable_environment": { "DISABLE_GAMER_VULKAN_PICTURE": "1" },
+    "api_version": "1.3.0",
+    "implementation_version": "1",
+    "description": "Measure one Vulkan picture for vkSlang"
+  }
+}

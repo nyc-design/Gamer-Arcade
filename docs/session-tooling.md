@@ -107,3 +107,7 @@ vkSlang is a Vulkan layer, so it sees only a program that presents its picture w
 The emulator's own configuration must select its OpenGL display. melonDS needs `UseGL = true` under `[Screen]`; without it melonDS paints its window in software and no shader appears.
 
 Before the hook, `appearance.opengl` ran the emulator's OpenGL on Mesa's Zink driver so that vkSlang could see it. That route was dropped on 2026-12-14: no emulator got a shader under it, and it was about six times slower. Mesa patch `0007-wsi-no-input-attachment-usage.patch` was written for that route and is still in the Mesa packages; nothing in Gamer needs it now.
+
+## Shaders for emulators that draw with Vulkan
+
+For a Vulkan appearance, `launch` enables stock vkSlang and the [Vulkan picture layer](vulkan-picture.md). The layer measures one picture rectangle and tells vkSlang to read and draw there. The preset still sees the composed image, including text over the picture. vkSlang clears the area outside the rectangle. `appearance.source_resolution` sets the input grid. When no rectangle matches, vkSlang shades the whole window.
