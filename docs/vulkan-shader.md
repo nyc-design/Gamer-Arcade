@@ -59,4 +59,15 @@ What the layer does to a picture can only be tested with a running emulator. Jud
 | Azahar 2127.1 (same AppImage), Vulkan renderer, homebrew menu | Mac guest (Venus on KosmicKrisp), layer built from `32fa7cb`, 2026-12-15 | Both sets of pictures measured: 876x526 and 701x526, on their side. The tint covers the top half of each screen. With the scanline preset, brightness alternates from row to row. |
 | Dolphin 2609-380 (AppImage), Vulkan backend, 240p Test Suite GX | Same guest and build | Three 640x240 pictures behind 2D array views, each measured as 938x578 upright. The tint covers the top half of the picture, and the text Dolphin draws over the picture is not tinted. Before the array views were handled, the picture was black. |
 
-Not tested: the Windows guest, an x86-64 build, any other emulator, a game with 3D content, the validation layer on Dolphin, and the cost per frame. Azahar on OpenGL could not be tested with this AppImage in the Mac guest: its bundled Mesa cannot create an OpenGL context there, with or without the hook.
+Frame rate in the same guest, Dolphin with the speed limit and vertical sync off, from Dolphin's own `render_times.txt`, 15 seconds each, run twice:
+
+| Run | Frames per second |
+| --- | --- |
+| Without the layer | 398, 397 |
+| Layer enabled, no preset | 395, 394 |
+| `top-half.slangp` | 392, 394 |
+| `scanline.slangp` | 393, 390 |
+
+So the layer with a light preset keeps 98 to 99% of the frame rate on this light scene. A heavy game and a heavy preset are not measured.
+
+Not tested: the Windows guest, an x86-64 build, any other emulator, a game with 3D content, and the validation layer on Dolphin. Azahar on OpenGL could not be tested with this AppImage in the Mac guest: its bundled Mesa cannot create an OpenGL context there, with or without the hook.
