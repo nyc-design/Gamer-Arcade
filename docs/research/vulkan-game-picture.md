@@ -1,0 +1,90 @@
+# Finding the game's picture in a Vulkan emulator
+
+**The pinned vkSlang can crop and position one picture. It cannot take the game's texture as input.** A crop can align scanlines for a single picture of known resolution, but the crop still includes anything the emulator has drawn over the game. Cropping to one screen of a dual-screen game can erase the other screen.
+
+## What the image already ships
+
+I checked out `Ataraxsys/vkSlang` at `061ebe2f2359a43b61e63454510b8bfc868f04ca`, the pin in `image/Dockerfile:115–122`. The licence is Mozilla Public License 2.0 (`Cargo.toml:8` and `LICENSE:1`). Unless otherwise noted the paths below are under `crates/vkslang/src/` at that commit.
+
+* `lib.rs:31–51,61–116` negotiates the loader interface and intercepts `vkGetInstanceProcAddr`, `vkGetDeviceProcAddr`, `vkCreateInstance`, `vkDestroyInstance`, `vkCreateDevice`, `vkDestroyDevice`, `vkGetDeviceQueue`, `vkGetDeviceQueue2`, `vkCreateSwapchainKHR`, `vkDestroySwapchainKHR` and `vkQueuePresentKHR`. There is no draw, descriptor, command buffer recording or application queue submission hook.
+* `hooks.rs:352–355,389–425,491–510` checks for colour attachment and transfer source support, adds those usage flags and obtains the swapchain images. `hooks.rs:541–601` synchronizes the controls at present, takes the application's swapchain and image index pairs, then calls `render` for each. The first filter submission consumes the application's wait semaphores. The forwarded present waits on the filter's semaphores instead. Extra presentations are optional (`hooks.rs:603–613`).
+* `render.rs:1193–1201,1227–1298,1408–1450` reads the selected **already composed** swapchain image, with a staging path for format handling. `vkCmdCopyImage` copies the source rectangle if the sizes match. Otherwise `vkCmdBlitImage` resamples the rectangle into a layer-owned image. Optional pixel duplication uses a second blit (`render.rs:1452–1497`). No emulator image view is passed to the filter chain.
+* `render.rs:1577–1597` calls `active.chain.frame` with that source image and a viewport on the **same swapchain image**. The final pass clears the outside area and vkSlang repaints bars opaque black when possible (`render.rs:1549–1550,1599–1604,1651–1676`). It transitions back to `PRESENT_SRC_KHR` and submits the commands with `vkQueueSubmit` (`render.rs:1679–1735`). This works on the current frame, not a readback of the previous one.
+
+`VKSLANG_SOURCE_RES` sets the size of the filter input before optional duplication. `native` means the selected region's size in swapchain pixels, not the console's resolution. `320x240` sets a fixed size. `/2`, `1/2` and `50%` divide both dimensions by two, rounding to at least one pixel. The default filter is nearest. See `config.rs:54–59,142–166,240–261,468–486` and `render.rs:357–394`. Rescaling a previously filtered or upscaled picture cannot recover the original texels.
+
+`VKSLANG_SOURCE_RECT` chooses the region to read and `VKSLANG_DISPLAY_RECT` independently chooses where to draw. Both accept `full`, an aspect ratio or an explicit `X,Y,WxH` in swapchain pixels. Both default to `full`. Source and display scales are separate. See `config.rs:169–187,240–248,272–298,498–546`. For example, if measurements show a 960 by 720 picture at (160,0) in a 1280 by 720 window, set **both** rectangles to `160,0,960x720`. Setting only the source rectangle stretches the crop over the window.
+
+## What a second layer could send
+
+Protocol 15 uses `$XDG_RUNTIME_DIR/vkslang/<pid>.sock`. Each JSON line gets one reply containing the current state or an error. See `crates/vkslang-ipc/src/lib.rs:1–56,161–227,322–333` and `ipc.rs:68–123`. Gamer sets `VKSLANG_SOURCE_RES` in `procedures/launch.py:42–43`. `procedures/apply.py:54–58` sends the first three commands below. The values here are examples, not a measured layout.
+
+```json
+{"cmd":"load_presets","paths":["/example/scanlines.slangp"]}
+{"cmd":"set_param","name":"strength","value":0.5}
+{"cmd":"set_enabled","enabled":true}
+{"cmd":"get_state"}
+{"cmd":"reset_params"}
+{"cmd":"set_source","source":{"rect":"160,0,960x720","display":"160,0,960x720","res":{"mode":"fixed","size":[320,240]}}}
+{"cmd":"set_hdr","hdr":{"brightness_nits":200.0,"expand_gamut":0}}
+{"cmd":"set_subframes","subframes":1,"black":false}
+{"cmd":"capture","max_width":640}
+```
+
+`load_presets` starts a background load. `capture` requests a later snapshot, not an input image. `set_source` replaces the whole settings object, so preserve existing `filter`, `duplicate`, `source_scale` and `display_scale` values if needed. It is process-wide. A change increments `source_gen` (`ipc.rs:106–114`). At the next sync vkSlang waits for its outstanding frame fences and rebuilds the source images for **all** swapchains (`render.rs:896–907,939–943`).
+
+A separate layer **above** vkSlang could send `set_source` on a layout change and wait for the reply before forwarding that same present, provided no other writer races it. Below vkSlang, that present is already filtered. The socket is useful for a controlled single-window experiment, not a per-draw interface. Blocking on the socket and rebuilding sources can stall presentation. Sending asynchronously risks applying the wrong rectangle. No command takes a `VkImage`, a swapchain identity, a list of regions or a request to preserve pixels outside the display. Do not run two layers that both shade the same frame.
+
+## Which design to try
+
+**Measure composition first. Use a measured rectangle only for a single confirmed picture with a known row count and expendable borders.** For the general solution, substitute a filtered image before composition on supported draws. Leave ambiguous frames alone rather than treating the window, the first draw or a centred aspect ratio as the game's picture.
+
+There is a specific reason to measure the first draw, not a rule that identifies it. In `dolphin-emu/dolphin` at `a33da0457293a4eafff6f7f2aabd86c739f4b58c`, `Source/Core/VideoCommon/Present.cpp:874–902,937–972` binds the backbuffer, draws the picture if available and then draws the interface. Stereo can use two draws. `VideoCommon/PostProcessing.cpp:590–604` sets the converted destination viewport and scissor and draws three vertices. `VideoCommon/AbstractGfx.cpp:99–105` sets both from the same rectangle. `VideoBackends/Vulkan/StateTracker.cpp:406–409` emits dirty dynamic state and `VideoBackends/Vulkan/VKGfx.cpp:586–598` issues the draw. This is source evidence, not proof of the guest's build, game or layout.
+
+For a crop experiment, match **submitted** scopes to the presented image. Compare every draw, not just the first. Normalize negative viewport heights and intersect with the scissor, render area and image bounds. A viewport describes a coordinate transform and a scissor limits drawing. Neither proves coverage. A shader can position two quads in a full-window viewport. A clear, menu, overlay, second screen, intermediate target or transfer-only presentation can defeat the inference. Check screenshots and the trace across resizes and gameplay changes. If the picture is one uninterrupted region and the rest is black, test both explicit rectangles and a known source size on stock vkSlang first. This can align rows but still shades overlaid text. A size supplied once cannot follow a game that changes video modes.
+
+For actual substitution, the important boundary is **before the composition render pass starts**, not present time. A Vulkan draw records commands, unlike the OpenGL hook's immediate substitution. By the time a layer observes a draw, the render pass may already be recorded. A submitted command buffer cannot be edited in place. A separate submission before the emulator's buffer is too early if that same buffer produces the texture.
+
+1. Track image creation, views and subresources, writes, layout transitions, render targets, pipeline layouts and descriptor bindings. Identify repeated producers sampled during composition. Track candidates independently so two screens can have different resolutions and separate filter histories. A 400 by 240 texture and a 320 by 240 texture need not fill their allocations. Neither allocation sizes nor update rates prove the active texture coordinates, native resolution or screen identity.
+2. Start with a single primary recording on one graphics queue and immutable, fully understood bindings. Defer forwarding a supported composition scope until its draws are known, owning copies of command arguments. Record the filter after the producer and its required dependencies, outside rendering, using a separate output image. Replay the scope in order with a compatible layer-owned descriptor set for the selected draw, then restore application state. Preserve layout, synchronization, lifetimes and dynamic offsets. Keep resources alive across command buffer reuse and in-flight submissions. If the source is not ready at scope entry or any command cannot be replayed exactly, forward the original scope unchanged.
+3. Recording order is not execution order. A secondary can continue a render pass and execute repeatedly under different primaries. Do not assume that the secondary inherits the primary's viewport or descriptor sets. Ordinary descriptor updates can invalidate recorded buffers. Update-after-bind descriptors can change after recording, and dynamic indexing can select a different image at execution. A descriptor write is not evidence of a sample. Do not edit the application's sets or freeze unknown bindings. Skip unsupported secondaries, mutable or bindless resources, unresolved dependencies and ambiguous draws. Replaying every Vulkan command for arbitrary applications would be a large and fragile project.
+
+For the state and descriptor rules, see `KhronosGroup/Vulkan-Docs` at `5adf3d5f0c06dabf6c532aa263d2dcade334341a`, `chapters/cmdbuffers.adoc:29–48` and `chapters/descriptorsets.adoc:2997–3006,4700–4717`.
+
+Keep the tracer independent. A production substitution layer would need its own librashader integration with vkSlang disabled, or an upstream vkSlang extension. A smaller upstream experiment would accept per-image regions in-process, preserve other pixels and reuse resources when only offsets change. Multiple regions require independent chains and history. Neither a rectangle API nor a private fork alone solves pre-composition substitution. Establish representative traces, same-frame tests and performance measurements before committing to either renderer. No extra frame should be queued. The uncapped target of over 130 frames per second needs measurement on the guest with tracing off.
+
+## Running the diagnostic layer
+
+Build in a temporary directory with GCC and `vulkan-headers`. Run from the repository root. Replace `program` and its arguments with the normal guest command for a Vulkan application. Set the environment on that command, not on the entire desktop session.
+
+```sh
+trace=$(mktemp -d)
+source_dir=scripts/research/vk-draw-trace
+cp "$source_dir/VkLayer_GAMER_draw_trace.json" "$trace/"
+gcc -std=gnu11 -O2 -Wall -Wextra -Werror -fPIC -shared -pthread "$source_dir/vktrace.c" -o "$trace/libvktrace.so"
+gcc -std=gnu11 -O2 -Wall -Wextra -Werror -pthread "$source_dir/test.c" -o "$trace/test"
+"$trace/test"
+DISABLE_VKSLANG=1 VK_LAYER_PATH="$trace" VK_INSTANCE_LAYERS=VK_LAYER_GAMER_draw_trace \
+    VKTRACE_START=120 program 2>"$trace/stderr.log"
+```
+
+The layer prints three consecutive presentations per swapchain to standard error. The default first index is 120, counting from zero. The index restarts on swapchain recreation. Disable other overlays while measuring. The layer adds no GPU commands or waits, but locks and formats diagnostic text on the CPU even outside those three frames. Do not benchmark with the layer enabled.
+
+The tracer follows `vkGetSwapchainImagesKHR`, views, framebuffer attachments and colour or resolve slots across subpasses. It also accepts imageless framebuffers and dynamic rendering. It saves events per command buffer, copies secondary events at `vkCmdExecuteCommands` and associates scopes with the target image at `vkQueueSubmit` or `vkQueueSubmit2`. A reused recording contributes once per submission. Presenting one image does not discard another image's pending events.
+
+These are **host calls**, not GPU timestamps. The log assumes successful submissions and presents and does not reconstruct ordering between independent queues. It counts direct, indexed and indirect draw calls, not the GPU's indirect draw counts, mesh shader commands or generated commands. The trace groups subpasses by render pass. It prints dynamic viewport and scissor commands issued inside each scope, not static pipeline values or state set earlier. `no matching scopes` can mean a transfer to the swapchain, not a blank frame. The tracer handles the first 64 attachment indices and up to 16 swapchain images per scope. Event text stops growing after about 64 KiB per scope or presented image. It deliberately does not report sampled extents because a descriptor alone cannot establish what a shader actually sampled.
+
+## What ran
+
+I built and ran the layer in a temporary Debian arm64 container in the development workspace with GCC 12.2, Vulkan headers 1.3.239, Xvfb and Mesa llvmpipe. `test.c` passed with warnings as errors and separately with AddressSanitizer and UndefinedBehaviorSanitizer. The test simulates dynamic resolves, secondary reuse, submission through `vkQueueSubmit2`, independent image presentation and imageless attachments. The loader smoke test used `xvfb-run -a vkcube --width 640 --height 360 --c 125` with the layer enabled. It printed presentations 120 through 122. This is the first one:
+
+```text
+vktrace: swapchain=1 frame=120 image=0
+  pass area=0,0 640x360
+    viewport[0]=140,0 360x360
+    scissor[0]=0,0 640x360
+    CmdDraw
+    draws=1
+```
+
+A separate six-frame run with `VKTRACE_START=1` printed only frames 1 through 3. These are **vkcube** results, not emulator measurements. Dolphin, Venus, the guest toolchain, real dynamic rendering and secondary submissions, socket changes, row alignment, latency and uncapped performance remain untested.
