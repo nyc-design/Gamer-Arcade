@@ -175,5 +175,6 @@ The Mac checkout was at main 8fa5cf1. The agent was built on the Mac with `cargo
 - `open "/Applications/Gamer Arcade.app"` started the tray. It wrote `~/Library/LaunchAgents/com.gamer.arcade-agent.plist` (Aqua only, `AbandonProcessGroup`, `RunAtLoad`) and `autostart-registered`. Its log shows `subscribed channel="arcade:mac-arcade"`, and `GET /admin/online/mac-arcade` returned `{"online":true}`.
 - A host command with its own script text (`"script"` in `/admin/commands`) ran through the installed agent. It succeeded in 15 s, with both its markers reported. This means ad hoc scripts can be sent through the installed agent.
 - The user saw the icon in the menu bar.
+- Afterwards the user enrolled again through the tray's "Enrol with a code…" dialog with a fresh code. The tray logged `enrolled arcade_id="mac-arcade"` and subscribed again, the backend reported it online, and a test command sent after that succeeded with the new credential.
 
-Not tested yet: the enrol dialog, the menu's status line while a guest runs, `boot` through the installed agent, starting at login after signing out and in, and the Windows installer.
+Not tested yet: the menu's status line while a guest runs, `boot` through the installed agent, starting at login after signing out and in, and the Windows installer.
