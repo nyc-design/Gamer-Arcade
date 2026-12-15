@@ -637,6 +637,16 @@ impl Renderer {
             gl.disable(glow::FRAMEBUFFER_SRGB);
         }
         gl.color_mask(true, true, true, true);
+        // The program may be in the middle of drawing with blending or a depth test on, and a game picture's alpha
+        // is often 0. The presets must draw plainly.
+        for switch in [
+            glow::BLEND,
+            glow::DEPTH_TEST,
+            glow::STENCIL_TEST,
+            glow::CULL_FACE,
+        ] {
+            gl.disable(switch);
+        }
 
         // librashader takes row 0 of a texture as the top of the picture. A picture that the emulator uploaded has
         // its top row first already. A picture that the emulator drew has its bottom row first, so it is turned
