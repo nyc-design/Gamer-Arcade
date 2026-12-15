@@ -844,6 +844,16 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
     let (settings, version) = current_settings();
     let status = with_renderer(|renderer| {
         renderer.frame += 1;
+        if debug() && renderer.frame.is_multiple_of(120) {
+            eprintln!(
+                "gamer-opengl-shader: frame {}, active {}, draw framebuffer {}, {} textures seen, attachments {:?}",
+                renderer.frame,
+                renderer.active(),
+                renderer.draw_framebuffer,
+                renderer.textures.len(),
+                renderer.attachments
+            );
+        }
         renderer.settings = settings;
         renderer.window_size = binding.drawable_size(display, drawable);
         renderer.status.take()
