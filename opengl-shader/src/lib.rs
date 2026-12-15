@@ -679,10 +679,7 @@ fn answer_request(line: &str) -> serde_json::Value {
 pub unsafe extern "C" fn glXSwapBuffers(display: *mut c_void, drawable: c_ulong) {
     let mut real = REAL_GLX_SWAP_BUFFERS.load(Ordering::Relaxed);
     if real == 0 {
-        real = real_dlsym(libc::RTLD_NEXT, c"glXSwapBuffers") as usize;
-        if real == 0 {
-            real = library_symbol(Binding::Glx.library(), c"glXSwapBuffers") as usize;
-        }
+        real = real_function(Binding::Glx, c"glXSwapBuffers") as usize;
         if real == 0 {
             return;
         }
@@ -700,10 +697,7 @@ pub unsafe extern "C" fn glXSwapBuffers(display: *mut c_void, drawable: c_ulong)
 pub unsafe extern "C" fn eglSwapBuffers(display: *mut c_void, surface: *mut c_void) -> c_uint {
     let mut real = REAL_EGL_SWAP_BUFFERS.load(Ordering::Relaxed);
     if real == 0 {
-        real = real_dlsym(libc::RTLD_NEXT, c"eglSwapBuffers") as usize;
-        if real == 0 {
-            real = library_symbol(Binding::Egl.library(), c"eglSwapBuffers") as usize;
-        }
+        real = real_function(Binding::Egl, c"eglSwapBuffers") as usize;
         if real == 0 {
             return 0;
         }
@@ -722,9 +716,20 @@ fn replacement(name: &CStr, original: GenericFunction) -> GenericFunction {
     }
 }
 
+/// Finds the real function `name` of `binding`'s library. A program that loaded the library through a plug-in
+/// (Qt does) keeps it out of the order that `RTLD_NEXT` searches, so the library is then asked by its own name.
+unsafe fn real_function(binding: Binding, name: &CStr) -> *mut c_void {
+    let symbol = real_dlsym(libc::RTLD_NEXT, name);
+    if symbol.is_null() {
+        library_symbol(binding.library(), name)
+    } else {
+        symbol
+    }
+}
+
 /// Calls the real function named `lookup_name`, which looks up an OpenGL function by name, and replaces a swap function in its answer.
-unsafe fn looked_up(lookup_name: &CStr, name: *const c_char) -> GenericFunction {
-    let lookup = real_dlsym(libc::RTLD_NEXT, lookup_name);
+unsafe fn looked_up(binding: Binding, lookup_name: &CStr, name: *const c_char) -> GenericFunction {
+    let lookup = real_function(binding, lookup_name);
     if lookup.is_null() || name.is_null() {
         return std::ptr::null();
     }
@@ -737,21 +742,21 @@ unsafe fn looked_up(lookup_name: &CStr, name: *const c_char) -> GenericFunction 
 /// Called by the program in place of the real function, with that function's arguments.
 #[no_mangle]
 pub unsafe extern "C" fn glXGetProcAddress(name: *const c_char) -> GenericFunction {
-    looked_up(c"glXGetProcAddress", name)
+    looked_up(Binding::Glx, c"glXGetProcAddress", name)
 }
 
 /// # Safety
 /// Called by the program in place of the real function, with that function's arguments.
 #[no_mangle]
 pub unsafe extern "C" fn glXGetProcAddressARB(name: *const c_char) -> GenericFunction {
-    looked_up(c"glXGetProcAddressARB", name)
+    looked_up(Binding::Glx, c"glXGetProcAddressARB", name)
 }
 
 /// # Safety
 /// Called by the program in place of the real function, with that function's arguments.
 #[no_mangle]
 pub unsafe extern "C" fn eglGetProcAddress(name: *const c_char) -> GenericFunction {
-    looked_up(c"eglGetProcAddress", name)
+    looked_up(Binding::Egl, c"eglGetProcAddress", name)
 }
 
 /// Replaces `dlsym`, because a program that loads OpenGL with `dlopen` (melonDS does) asks `dlsym` for the
