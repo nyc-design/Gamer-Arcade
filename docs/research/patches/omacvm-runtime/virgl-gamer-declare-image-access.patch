@@ -1,0 +1,219 @@
+--- a/src/venus/vkr_limits.h
++++ b/src/venus/vkr_limits.h
+@@ -35,6 +35,9 @@
+    uint32_t uab_samplers, uab_uniform_buffers, uab_uniform_buffers_dynamic, uab_storage_buffers,
+       uab_storage_buffers_dynamic, uab_sampled_images, uab_storage_images, uab_input_attachments;
+    bool pipeline_statistics_query;
++   /* Gamer (virgl-gamer-declare-image-access.patch) */
++   bool storage_image_read_without_format;
++   bool storage_image_write_without_format;
+    bool index_type_uint8;
+    bool advanced_blend;
+    bool ray_tracing;
+--- a/src/venus/vkr_physical_device.c
++++ b/src/venus/vkr_physical_device.c
+@@ -550,6 +550,8 @@
+    l->uab_storage_images = p12.maxDescriptorSetUpdateAfterBindStorageImages;
+    l->uab_input_attachments = p12.maxDescriptorSetUpdateAfterBindInputAttachments;
+    l->pipeline_statistics_query = features.pipelineStatisticsQuery;
++   l->storage_image_read_without_format = features.shaderStorageImageReadWithoutFormat;
++   l->storage_image_write_without_format = features.shaderStorageImageWriteWithoutFormat;
+    l->index_type_uint8 =
+       vkr_physical_device_lists(physical_dev, VK_KHR_INDEX_TYPE_UINT8_EXTENSION_NAME) ||
+       vkr_physical_device_lists(physical_dev, VK_EXT_INDEX_TYPE_UINT8_EXTENSION_NAME);
+--- a/src/venus/vkr_pipeline.c
++++ b/src/venus/vkr_pipeline.c
+@@ -43,6 +43,53 @@
+    return true;
+ }
+ 
++/* Gamer (virgl-gamer-declare-image-access.patch): Ryujinx's shaders read and write storage
++ * images of no format without declaring the capability; drivers take that, spirv-val does
++ * not. When the device has the feature, the create info gets a copy that declares it, and
++ * the copy is scanned and validated like any module. False when the copy could not be
++ * made (the decoder is then fatal). */
++static bool
++vkr_shader_code_declare_image_access(struct vkr_context *ctx,
++                                     const struct vkr_physical_device *physical_dev,
++                                     VkShaderModuleCreateInfo *info)
++{
++   if (!info || info->codeSize > VKR_SPIRV_MAX_CODE_SIZE)
++      return true;
++   uint32_t declare = vkr_spirv_undeclared_image_access(info->pCode, info->codeSize);
++   if (!physical_dev->limits.storage_image_read_without_format)
++      declare &= ~(uint32_t)VKR_SPIRV_IMAGE_READ;
++   if (!physical_dev->limits.storage_image_write_without_format)
++      declare &= ~(uint32_t)VKR_SPIRV_IMAGE_WRITE;
++   if (!declare)
++      return true;
++   const size_t bytes = info->codeSize + 8 * (size_t)util_bitcount(declare);
++   /* temp memory lives as long as the decoded command, as the code it replaces does */
++   uint32_t *code = vkr_cs_decoder_alloc_temp(&ctx->decoder, bytes);
++   if (!code)
++      return false;
++   vkr_spirv_declare_image_access(info->pCode, info->codeSize, declare, code);
++   info->pCode = code;
++   info->codeSize = bytes;
++   return true;
++}
++
++/* the same for the code chained into each stage of a pipeline */
++static bool
++vkr_stages_declare_image_access(struct vkr_context *ctx,
++                                const struct vkr_physical_device *physical_dev,
++                                const VkPipelineShaderStageCreateInfo *stages,
++                                uint32_t stage_count)
++{
++   for (uint32_t i = 0; stages && i < stage_count; i++) {
++      const VkShaderModuleCreateInfo *code =
++         vkr_find_struct(stages[i].pNext, VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
++      if (!vkr_shader_code_declare_image_access(ctx, physical_dev,
++                                                (VkShaderModuleCreateInfo *)code))
++         return false;
++   }
++   return true;
++}
++
+ static void
+ vkr_dispatch_vkCreateShaderModule(struct vn_dispatch_context *dispatch,
+                                   struct vn_command_vkCreateShaderModule *args)
+@@ -81,6 +128,10 @@
+     * compilers ended QEMU on malformed SPIR-V */
+    /* OmacVM (virgl-venus-refusal-text.patch): 512, so that spirv-val's message (about 300
+     * characters with the instruction) is not cut in qemu.log (#710) */
++   const struct vkr_device *dev = vkr_device_from_handle(args->device);
++   if (!vkr_shader_code_declare_image_access(ctx, dev->physical_device,
++                                             (VkShaderModuleCreateInfo *)args->pCreateInfo))
++      return;
+    char why[512];
+    struct vkr_spirv_info *spirv =
+       vkr_spirv_scan(args->pCreateInfo->pCode, args->pCreateInfo->codeSize, why, sizeof(why));
+@@ -90,7 +141,6 @@
+    }
+    /* then the validator (virgl-venus-spirv-validate.patch): the scan let through 66 modules
+     * that ended QEMU in the Mac's compilers */
+-   const struct vkr_device *dev = vkr_device_from_handle(args->device);
+    if (!vkr_spirv_valid(dev->physical_device, spirv, args->pCreateInfo->pCode,
+                         args->pCreateInfo->codeSize, why, sizeof(why))) {
+       vkr_spirv_free(spirv);
+@@ -1129,6 +1179,13 @@
+       return;
+    }
+    for (uint32_t i = 0; i < args->createInfoCount; i++) {
++      if (!vkr_stages_declare_image_access(ctx, dev->physical_device,
++                                           args->pCreateInfos[i].pStages,
++                                           args->pCreateInfos[i].stageCount)) {
++         free(used);
++         free(draws);
++         return;
++      }
+       if (!vkr_graphics_pipeline_ok(dev, &args->pCreateInfos[i], &used[i], why, sizeof(why))) {
+          vkr_context_refuse(ctx, true, "vkCreateGraphicsPipelines", "pipeline %u: %s", i, why);
+          free(used);
+@@ -1196,6 +1253,10 @@
+       return;
+    for (uint32_t i = 0; i < args->createInfoCount; i++) {
+       const VkComputePipelineCreateInfo *info = &args->pCreateInfos[i];
++      if (!vkr_stages_declare_image_access(ctx, dev->physical_device, &info->stage, 1)) {
++         free(used);
++         return;
++      }
+       const VkPipelineCreationFeedbackCreateInfo *feedback =
+          vkr_find_struct(info->pNext, VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO);
+       const struct vkr_pipeline_layout *layout = vkr_pipeline_layout_from_handle(info->layout);
+--- a/src/venus/vkr_spirv.c
++++ b/src/venus/vkr_spirv.c
+@@ -918,6 +918,67 @@
+    return true;
+ }
+ 
++/* Gamer (virgl-gamer-declare-image-access.patch) */
++enum {
++   SPV_OP_CAPABILITY = 17,
++   SPV_OP_TYPE_IMAGE = 25,
++   SPV_OP_IMAGE_READ = 98,
++   SPV_OP_IMAGE_WRITE = 99,
++   SPV_CAPABILITY_IMAGE_READ_WITHOUT_FORMAT = 55,
++   SPV_CAPABILITY_IMAGE_WRITE_WITHOUT_FORMAT = 56,
++   SPV_DIM_SUBPASS_DATA = 6,
++};
++
++uint32_t
++vkr_spirv_undeclared_image_access(const uint32_t *code, size_t bytes)
++{
++   const size_t words = bytes / 4;
++   if (!code || bytes % 4 || words < 5 || code[0] != SPV_MAGIC)
++      return 0;
++   uint32_t declared = 0, used = 0;
++   bool storage_image_without_format = false;
++   for (size_t at = 5; at < words;) {
++      const uint32_t opcode = code[at] & 0xffff;
++      const size_t length = code[at] >> 16;
++      if (!length || length > words - at)
++         return 0;
++      if (opcode == SPV_OP_CAPABILITY && length == 2) {
++         if (code[at + 1] == SPV_CAPABILITY_IMAGE_READ_WITHOUT_FORMAT)
++            declared |= VKR_SPIRV_IMAGE_READ;
++         else if (code[at + 1] == SPV_CAPABILITY_IMAGE_WRITE_WITHOUT_FORMAT)
++            declared |= VKR_SPIRV_IMAGE_WRITE;
++      } else if (opcode == SPV_OP_TYPE_IMAGE && length >= 9) {
++         /* words: result, sampled type, dimension, depth, arrayed, multisampled, sampled
++          * (2 is a storage image), format (0 is Unknown) */
++         if (code[at + 3] != SPV_DIM_SUBPASS_DATA && code[at + 7] == 2 && code[at + 8] == 0)
++            storage_image_without_format = true;
++      } else if (opcode == SPV_OP_IMAGE_READ) {
++         used |= VKR_SPIRV_IMAGE_READ;
++      } else if (opcode == SPV_OP_IMAGE_WRITE) {
++         used |= VKR_SPIRV_IMAGE_WRITE;
++      }
++      at += length;
++   }
++   return storage_image_without_format ? used & ~declared : 0;
++}
++
++void
++vkr_spirv_declare_image_access(const uint32_t *code, size_t bytes, uint32_t declare, uint32_t *out)
++{
++   /* capabilities are the first instructions of a module, in any order */
++   memcpy(out, code, 5 * sizeof(*code));
++   size_t at = 5;
++   if (declare & VKR_SPIRV_IMAGE_READ) {
++      out[at++] = 2u << 16 | SPV_OP_CAPABILITY;
++      out[at++] = SPV_CAPABILITY_IMAGE_READ_WITHOUT_FORMAT;
++   }
++   if (declare & VKR_SPIRV_IMAGE_WRITE) {
++      out[at++] = 2u << 16 | SPV_OP_CAPABILITY;
++      out[at++] = SPV_CAPABILITY_IMAGE_WRITE_WITHOUT_FORMAT;
++   }
++   memcpy(out + at, code + 5, bytes - 5 * sizeof(*code));
++}
++
+ struct vkr_spirv_info *
+ vkr_spirv_scan(const uint32_t *code, size_t bytes, char *why, size_t why_size)
+ {
+--- a/src/venus/vkr_spirv.h
++++ b/src/venus/vkr_spirv.h
+@@ -222,6 +222,23 @@
+    bool flat;
+ };
+ 
++/* Gamer (virgl-gamer-declare-image-access.patch): the capabilities a module uses without
++ * declaring them, which drivers accept and spirv-val refuses (Ryujinx's shaders do) */
++enum {
++   VKR_SPIRV_IMAGE_READ = 1 << 0,  /* StorageImageReadWithoutFormat */
++   VKR_SPIRV_IMAGE_WRITE = 1 << 1, /* StorageImageWriteWithoutFormat */
++};
++
++/* which of VKR_SPIRV_IMAGE_* the module needs and does not declare; 0 for anything that
++ * is not well-formed SPIR-V, which is left for vkr_spirv_scan to refuse */
++uint32_t
++vkr_spirv_undeclared_image_access(const uint32_t *code, size_t bytes);
++
++/* copies the module to out with the capabilities in declare added after the header; out
++ * holds bytes + 8 for each capability */
++void
++vkr_spirv_declare_image_access(const uint32_t *code, size_t bytes, uint32_t declare, uint32_t *out);
++
+ /* the scan of `bytes` bytes of SPIR-V; NULL with a reason in why (malformed or too big) */
+ struct vkr_spirv_info *
+ vkr_spirv_scan(const uint32_t *code, size_t bytes, char *why, size_t why_size);

@@ -1,0 +1,25 @@
+The Mac host has 16 KiB pages, so its virtio-gpu device offers VIRTIO_GPU_F_BLOB_ALIGNMENT and the
+guest kernel refuses a blob whose size is not a multiple of 16 KiB. Mesa before 26.3 does not align
+its blobs, so a program that carries such a Mesa (Eden 0.2.1 has 26.1.1, Cemu 2.6 has 25.3.4) could
+not create a Vulkan instance: RESOURCE_CREATE_BLOB failed with EINVAL (checked 2026-12-15).
+The kernel now rounds the size up, which is what it already does for the page size.
+
+--- a/drivers/gpu/drm/virtio/virtgpu_ioctl.c	2026-12-15 21:09:07.312054988 +0000
++++ b/drivers/gpu/drm/virtio/virtgpu_ioctl.c	2026-12-15 21:09:07.327859554 +0000
+@@ -539,9 +539,13 @@
+ 	params->blob_flags = rc_blob->blob_flags;
+ 	params->blob_hints = rc_blob->blob_hints;
+ 
+-	if (vgdev->has_blob_alignment &&
+-	    !IS_ALIGNED(params->size, vgdev->blob_alignment))
+-		return -EINVAL;
++	/*
++	 * Gamer: round the size up to the device's alignment instead of refusing
++	 * it, as virtio_gpu_vram_create() already does for the page size. A Mesa
++	 * older than 26.3 does not know VIRTGPU_PARAM_BLOB_ALIGNMENT.
++	 */
++	if (vgdev->has_blob_alignment && vgdev->blob_alignment)
++		params->size = roundup(params->size, vgdev->blob_alignment);
+ 
+ 	return 0;
+ }

@@ -8,6 +8,9 @@ This repository is the arcade side of Gamer: the Gamer image (`image/`), the Arc
 - **The host and the agent stay light.** Emulators and tools are not installed on the host or baked into the image; they come from the session WebDAV.
 - **Hardware encode only**, and only vendor-neutral paths (no AMF). Punktfunk is used unmodified.
 - **Mesa patches:** adding or removing a patch under `docs/research/patches/mesa/` requires raising `MESA_BUILD` in `image/Dockerfile` in the same commit, then running the `Gamer guest Mesa packages` workflow before an image build.
+- **Kernel patches:** a patch under `docs/research/patches/linux/` is applied to the `virtio-gpu` module by the stage `build-virtio-gpu` in `image/Dockerfile`; nothing else of the kernel is rebuilt.
+- **No symbolic links under `image/rootfs/`.** Git for Windows checks one out as a text file, which broke Punktfunk in images built on Windows. Create the link in `image/Dockerfile` instead.
+- **Testing an emulator's AppImage:** do not set `APPIMAGE_EXTRACT_AND_RUN=1` for every emulator. DuckStation refuses to start with it.
 - **Builds during development** run on the user's machines (arm64 on the Mac, x86-64 on the Windows PC with Docker Desktop). CI builds are for published images.
 - **Say what is untested.** A host OS is not done until a second machine and a second GPU vendor have run the result.
 - **Where things stand:** [docs/arcade-status.md](docs/arcade-status.md) lists what exists, what was tested on which host, and the test commands. Update it after every test run.

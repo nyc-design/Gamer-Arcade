@@ -23,6 +23,9 @@ docker export "$container" | docker run --rm -i -v "$output_dir":/out alpine:3.2
   # docker export leaves these two as empty files, because Docker mounts over them.
   echo gamer > /rootfs/etc/hostname
   ln -sf ../run/systemd/resolve/stub-resolv.conf /rootfs/etc/resolv.conf
+  # The marker file of Docker makes systemd treat the booted VM as a container: it then skips swap,
+  # time synchronisation and the random seed.
+  rm -f /rootfs/.dockerenv
   # An empty machine-id makes systemd create one at boot without treating the boot as a first
   # boot, which would reapply unit presets and ask setup questions on the console.
   : > /rootfs/etc/machine-id

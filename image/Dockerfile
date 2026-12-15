@@ -125,6 +125,25 @@ COPY --chown=builder opengl-shader /home/builder/opengl-shader
 WORKDIR /home/builder/opengl-shader
 RUN cargo build --release --locked
 
+# --- Kernel: the virtio-gpu module with Gamer's patches (docs/research/patches/linux) ------------
+# Only this one module is rebuilt, from the source of the kernel release that pacman installed.
+FROM base AS build-virtio-gpu
+ARG TARGETARCH
+RUN kernel_package=$( [ "$TARGETARCH" = amd64 ] && echo linux || echo linux-aarch64 ) \
+ && pacman -Syu --noconfirm --needed base-devel git bc zstd "$kernel_package" "$kernel_package-headers" \
+ && pacman -Scc --noconfirm
+COPY docs/research/patches/linux /patches
+RUN release=$(ls /usr/lib/modules | head -1) && version=${release%%-*} && version=${version%.0} \
+ && git clone --depth 1 --filter=blob:none --sparse --branch "v$version" \
+      https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git /linux \
+ && cd /linux && git sparse-checkout set drivers/gpu/drm/virtio \
+ && for patch in /patches/*.patch; do patch -p1 < "$patch" || exit 1; done \
+ # The driver's trace header is included by a path relative to the kernel's include/trace.
+ && mkdir -p include/trace \
+ && make -C "/usr/lib/modules/$release/build" M=/linux/drivers/gpu/drm/virtio KCFLAGS=-I/linux/include/trace modules \
+ && mkdir /out && zstd -19 drivers/gpu/drm/virtio/virtio-gpu.ko -o /out/virtio-gpu.ko.zst \
+ && echo "$release" > /out/release
+
 # --- The image -------------------------------------------------------------------------------------
 FROM base AS image
 ARG TARGETARCH
@@ -135,7 +154,7 @@ RUN pacman -Syu --noconfirm --needed \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
       rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
-      python-evdev grim wf-recorder ffmpeg tailscale \
+      python-evdev grim wf-recorder ffmpeg tailscale zram-generator \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 
@@ -166,6 +185,7 @@ COPY --from=punktfunk-files / /
 COPY --from=build-vulkan-shader /home/builder/vulkan-shader/target/release/libgamer_vulkan_shader.so /usr/lib/gamer/libgamer_vulkan_shader.so
 COPY --from=build-vulkan-shader /home/builder/vulkan-shader/VkLayer_GAMER_shader.json /usr/share/vulkan/implicit_layer.d/VkLayer_GAMER_shader.json
 COPY --from=build-opengl-shader /home/builder/opengl-shader/target/release/libgamer_opengl_shader.so /usr/lib/gamer/libgamer_opengl_shader.so
+COPY --from=build-virtio-gpu /out/ /usr/lib/gamer/virtio-gpu/
 
 RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \
  && echo 'gamer ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/gamer && chmod 440 /etc/sudoers.d/gamer \
@@ -173,7 +193,10 @@ RUN useradd -m -u 1000 -G video,input,render,audio,wheel gamer \
 COPY image/rootfs/ /
 # CI passes the release name; a local build is "dev".
 ARG GAMER_IMAGE_VERSION=dev
-RUN chown -R gamer:gamer /home/gamer \
+# The link is made here and not kept in image/rootfs, because Git for Windows checks a symlink
+# out as a text file, and Punktfunk then cannot create its folder.
+RUN ln -s /var/lib/gamer/punktfunk /home/gamer/.config/punktfunk \
+ && chown -R gamer:gamer /home/gamer \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
@@ -181,6 +204,10 @@ RUN chown -R gamer:gamer /home/gamer \
  && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
  && systemctl --global enable punktfunk-host.service gamer-screens.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \
+ # depmod prefers a module under updates/ to the kernel package's own.
+ && [ "$(cat /usr/lib/gamer/virtio-gpu/release)" = "$kernel" ] \
+ && install -D /usr/lib/gamer/virtio-gpu/virtio-gpu.ko.zst "/usr/lib/modules/$kernel/updates/virtio-gpu.ko.zst" \
+ && depmod "$kernel" \
  && mkinitcpio -k "$kernel" -g /boot/initramfs-gamer.img \
  && pacman -Q > /usr/share/gamer-image-packages.txt
 

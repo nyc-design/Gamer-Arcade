@@ -57,6 +57,29 @@ On the test Mac the runtime is `~/gamer-build/rt-ringq` and the image built from
 - When the backend or the WebDAV is unreachable, the game keeps running and saves wait on the arcade's data disk until they can upload.
 - A command is a fixed, tested procedure plus its values as signed JSON.
 
+## Emulators in the guest, 2026-12-15
+
+The emulator list was run on both hosts, and the failures were traced. The branch `guest-compatibility` holds the fixes.
+
+| Fault | Cause | State |
+|---|---|---|
+| Eden and Cemu fail with `VK_ERROR_OUT_OF_HOST_MEMORY` on the Mac | Their AppImages carry a Mesa older than 26.3, which does not round GPU memory sizes to the Mac's 16 KB pages, and the guest kernel refused such sizes | Fixed in the image's `virtio-gpu` module ([patch](research/patches/linux/README.md)). Tested on the M4 Mac. |
+| Ryujinx aborts when a game starts on the Mac | The Mac runtime's shader check refused Ryujinx's shaders for a missing capability declaration | Fixed by a [runtime patch](research/patches/omacvm-runtime/README.md) that adds the declaration and keeps the check. Tested on the M4 Mac: a game ran for 70 s. The patched runtime is a hand-built folder on the test Mac. |
+| Eden and Ryujinx are killed for lack of memory, on both hosts | A Switch emulator maps 4 GiB for the console's memory, and the guest had no swap | The image now has compressed swap in memory. Tested on the Mac with Ryujinx in a 3.9 GB guest. Not tested on Windows. |
+| Swap, time synchronisation and the random seed were skipped at every boot | `build-disk.sh` left Docker's marker file `/.dockerenv` on the disk, so systemd treated the VM as a container | Fixed in `build-disk.sh`. Tested on the Mac. |
+| Punktfunk does not start in an image built on Windows | A symbolic link in `image/rootfs` was checked out as a text file | The Dockerfile now creates the link. Not yet rebuilt on Windows. |
+| DuckStation shows "Process Startup Failed" | The test set `APPIMAGE_EXTRACT_AND_RUN=1`, which DuckStation's AppImage does not support | Not a fault of the guest. It runs on both hosts without the variable. |
+
+Still open:
+
+- **Eden on the Mac** now gets a Vulkan device and starts the game, and then crashes about 2 seconds in, inside its own CPU emulation. With Eden's native-code backend a CPU thread reads address `0x1b0`; with its Dynarmic backend an assertion in Dynarmic fails. The cause is not known, and Eden has not run in a large enough guest on Windows to compare.
+- **Cemu on the Mac** stops with "Unable to create a logical device". The Mac's Vulkan driver (KosmicKrisp) does not offer `geometryShader`, `fillModeNonSolid`, `depthBounds`, `wideLines` and several other features that Cemu requires. Cemu runs on Windows.
+- **OpenGL on the Mac** is version 4.1 (OpenGL ES 3.0). Azahar's OpenGL renderer and Eden's OpenGL renderer need more. Windows offers OpenGL 4.6.
+- **mGBA on the Mac** shows an empty window; it runs on Windows. Not diagnosed.
+- **Stream latency on Windows** was 81.5 ms at the median at 60 Hz, against 28.2 ms at 165 Hz the day before. Both are about 4.5 frames, which points to a queue of fixed depth. No controlled comparison has been run yet.
+- **Shutdown on the Mac** takes 61 s. Not diagnosed.
+- On Windows, none of the fixes above has been tested, and no shader case has been run.
+
 ## Known gaps
 
 - **A real game and its save.** Dolphin ran the homebrew program Swiss, which writes no save, so no Dolphin save has gone through the mount to the server yet. Dolphin was started with `--user {mount}/users/dolphin` and `APPIMAGE_EXTRACT_AND_RUN=1`; whether the folders it created there stayed local was not checked. The shader layer was not turned on in this run.
