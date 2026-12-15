@@ -45,6 +45,8 @@ if appearance:
     if appearance.get("opengl"):
         # The hook goes last, so a library that the launch already preloads stays first.
         environment["LD_PRELOAD"] = " ".join(filter(None, [environment.get("LD_PRELOAD"), OPENGL_SHADER_HOOK]))
+        # An AppImage packaged with sharun drops LD_PRELOAD unless this is set. Other programs ignore it.
+        environment["SHARUN_ALLOW_LD_PRELOAD"] = "1"
     else:
         environment["ENABLE_GAMER_VULKAN_SHADER"] = "1"
 
