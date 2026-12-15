@@ -195,3 +195,18 @@ The Mac checkout was at main 8fa5cf1. The agent was built on the Mac with `cargo
 - Afterwards the user enrolled again through the tray's "Enrol with a code…" dialog with a fresh code. The tray logged `enrolled arcade_id="mac-arcade"` and subscribed again, the backend reported it online, and a test command sent after that succeeded with the new credential.
 
 Not tested yet: the menu's status line while a guest runs, `boot` through the installed agent, starting at login after signing out and in, and the Windows installer.
+
+## A19 and A17 on main 5ad5e89 (Mac, 2026-12-15, in progress)
+
+The arm64 image was built on the Mac from main 5ad5e89, which holds the Vulkan shader layer and the OpenGL hook, and booted through the installed agent. Emulators and content were copied into the guest and run over SSH with a test aid that takes a screenshot after a set time. The x86-64 image is being built on the Windows PC from the same commit; nothing has run there yet.
+
+**DuckStation, stable arm64 AppImage (release `latest`, 2026-12-12).**
+- First attempt, with the user working on the Mac and the guest sized at 4 CPUs and 3.5 GB: the guest stopped answering SSH within a minute (QEMU at about 730% CPU), and `shutdown` through the agent was needed.
+- Second attempt, with the user's windows closed and the guest at 6 GB: no hang, but DuckStation shows a 174x101 dialog titled "Process Startup Failed" with no text and no game window. With `-earlyconsole` its log ends after "Memory allocation took 2.3 ms", and `strace` shows no failing system call. The cause was not found.
+- The preview AppImage (release `preview`, 0.1-13236) starts. Its first-run "create a launcher shortcut" prompt blocks the game until `NoDesktopFile = true` is set under `[Main]`. Using the preview build is a substitution.
+
+**DuckStation preview, Vulkan renderer, PS1 240p Test Suite (the PSP-packaged `EBOOT.PBP`), OpenBIOS from pcsx-redux CI instead of a Sony BIOS (a substitution).** The game runs. With `top-half.slangp` the layer logs pictures of 1024x512 (the emulator's VRAM) and "no measurement, the pass is not a plain one", and the screenshot shows no tint. **Not shaded.** The trace (`GAMER_VULKAN_TRACE_START=300`) shows why: the window pass draws the 1024x512 VRAM texture with a 4-vertex draw and a scissor of 1638x1240+293+0, and the draws into VRAM sample a texture that the trace reports as "never written".
+
+**PPSSPP v2.0 arm64 AppImage, Vulkan.** The only PSP content found so far, the "NES 240pee" `EBOOT.PBP`, is a PS1-format package, and PPSSPP refuses it ("PS1 games need the PS1 emulator in the PSP's firmware"). PPSSPP still needs native PSP homebrew to test.
+
+**Dolphin 2609-380, Vulkan, Pokémon Colosseum (the user's disc image).** The layer measures three 640x480 pictures as 724x578 upright in a 1078x578 window (the window was not fullscreen). Some 320x240 pictures are also seen and give no measurement. Screenshots plain, with `top-half.slangp` and with `crt/crt-guest-advanced.slangp` from libretro's slang-shaders were given to the user to judge. Frame rate not measured yet.
