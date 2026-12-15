@@ -373,7 +373,7 @@ impl Renderer {
         for unit in 0..4 {
             gl.active_texture(glow::TEXTURE0 + unit);
             let name = texture_name(gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
-            if debug() && self.frame % 120 == 0 {
+            if debug() && self.frame.is_multiple_of(120) {
                 let record = self.textures.get(&name).copied().unwrap_or_default();
                 eprintln!(
                     "gamer-opengl-shader: frame {} window draw, unit {unit} texture {name}, changed in {} frames, last in frame {}, window {:?}",
