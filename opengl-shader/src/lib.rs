@@ -13,49 +13,18 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr, CString};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixListener;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Once};
 
+use gamer_shader_common::areas::{screen_areas, Area};
+use gamer_shader_common::control::{self, current_settings, wanted, Settings};
 use glow::HasContext;
 use librashader::presets::{ShaderFeatures, ShaderPreset};
 use librashader::runtime::gl::{FilterChain, FilterChainOptions, GLImage};
 use librashader::runtime::{FilterChainParameters, Size, Viewport};
 
 type GenericFunction = *const c_void;
-/// What the control socket asks for, and what the drawing thread last did about it.
-struct Wanted {
-    presets: Vec<String>,
-    parameters: Vec<(String, f32)>,
-    enabled: bool,
-    /// Raised by every change to `presets`; a `Renderer` reloads its presets when its copy differs.
-    presets_version: u64,
-    /// Raised by every change at all; `applied_version` follows it once a frame has been drawn with the change.
-    version: u64,
-    applied_version: u64,
-    status: String,
-}
-
-static WANTED: Mutex<Wanted> = Mutex::new(Wanted {
-    presets: Vec::new(),
-    parameters: Vec::new(),
-    enabled: true,
-    presets_version: 0,
-    version: 0,
-    applied_version: 0,
-    status: String::new(),
-});
-
-fn wanted() -> std::sync::MutexGuard<'static, Wanted> {
-    WANTED
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
 /// Calls the C library's own `dlsym`. This library defines `dlsym`, so the original is found by its symbol version.
 unsafe fn real_dlsym(handle: *mut c_void, name: &CStr) -> *mut c_void {
     static ORIGINAL: AtomicUsize = AtomicUsize::new(0);
@@ -183,89 +152,6 @@ const GAME_PICTURE_FRAMES: u32 = 3;
 const GAME_PICTURE_MINIMUM: u32 = 64;
 /// How many game pictures get the pass at once. A system with two screens in two textures needs two.
 const MAXIMUM_SOURCES: usize = 4;
-
-/// A rectangle of texels inside a game picture that holds one screen of the system.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Area {
-    x: u32,
-    y: u32,
-    width: u32,
-    height: u32,
-}
-
-impl Area {
-    /// Where this area of a picture of `size` texels lies once the picture is `destination` texels large.
-    fn scaled(self, size: (u32, u32), destination: (u32, u32)) -> Area {
-        let along = |position: u32, from: u32, to: u32| {
-            ((position as u64 * to as u64 + from as u64 / 2) / from.max(1) as u64) as u32
-        };
-        let x = along(self.x, size.0, destination.0);
-        let y = along(self.y, size.1, destination.1);
-        Area {
-            x,
-            y,
-            width: (along(self.x + self.width, size.0, destination.0) - x).max(1),
-            height: (along(self.y + self.height, size.1, destination.1) - y).max(1),
-        }
-    }
-}
-
-/// Says how a game picture of `size` texels is made up, given the `native` size of one screen of the system.
-/// Returns the multiple by which the emulator enlarged the picture (1 when none), and the area of each screen.
-///
-/// An emulator of a system with two screens may keep both in one texture, one above the other or side by side,
-/// with a few texels between them: melonDS keeps two 256x192 screens in 256x386. Each is then its own area, so
-/// that a preset sees one screen at its native size. Any other picture is one area.
-fn screen_areas(size: (u32, u32), native: Option<(u32, u32)>) -> (u32, Vec<Area>) {
-    let whole = Area {
-        x: 0,
-        y: 0,
-        width: size.0,
-        height: size.1,
-    };
-    let Some(native) = native else {
-        return (1, vec![whole]);
-    };
-    // Two screens above each other: the width is a whole multiple of one screen, the height holds two screens
-    // and a gap smaller than half a screen.
-    if size.0.is_multiple_of(native.0) {
-        let multiple = size.0 / native.0;
-        let screen_height = native.1 * multiple;
-        if size.1 >= 2 * screen_height && size.1 - 2 * screen_height < screen_height / 2 {
-            let second = Area {
-                y: size.1 - screen_height,
-                height: screen_height,
-                ..whole
-            };
-            let first = Area {
-                height: screen_height,
-                ..whole
-            };
-            return (multiple, vec![first, second]);
-        }
-    }
-    // Two screens side by side, by the same rule with width and height exchanged.
-    if size.1.is_multiple_of(native.1) {
-        let multiple = size.1 / native.1;
-        let screen_width = native.0 * multiple;
-        if size.0 >= 2 * screen_width && size.0 - 2 * screen_width < screen_width / 2 {
-            let second = Area {
-                x: size.0 - screen_width,
-                width: screen_width,
-                ..whole
-            };
-            let first = Area {
-                width: screen_width,
-                ..whole
-            };
-            return (multiple, vec![first, second]);
-        }
-    }
-    if size.0.is_multiple_of(native.0) && size.0 / native.0 >= 2 {
-        return (size.0 / native.0, vec![whole]);
-    }
-    (1, vec![whole])
-}
 
 /// Where the program shows one screen of a game picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -434,26 +320,6 @@ impl Source {
     }
 }
 
-/// What `WANTED` held at the last swap, so that a draw does not take the lock.
-#[derive(Default, Clone)]
-struct Settings {
-    enabled: bool,
-    presets: Vec<String>,
-    presets_version: u64,
-    parameters: Vec<(String, f32)>,
-}
-
-fn current_settings() -> (Settings, u64) {
-    let wanted = wanted();
-    let settings = Settings {
-        enabled: wanted.enabled,
-        presets: wanted.presets.clone(),
-        presets_version: wanted.presets_version,
-        parameters: wanted.parameters.clone(),
-    };
-    (settings, wanted.version)
-}
-
 /// What a draw wrapper must put back after the program's own draw: the program's texture on `unit`.
 struct Substituted {
     unit: u32,
@@ -538,7 +404,7 @@ fn texture_handle(name: u32) -> Option<glow::Texture> {
 impl Renderer {
     unsafe fn new(binding: Binding) -> Renderer {
         static START: Once = Once::new();
-        START.call_once(start_control_socket);
+        START.call_once(|| control::start_control_socket("opengl"));
         let gl = Arc::new(glow::Context::from_loader_function(|name| {
             binding.function_address(name)
         }));
@@ -557,16 +423,11 @@ impl Renderer {
                 gl.get_parameter_string(glow::VERSION)
             );
         }
-        let native_size = std::env::var("VKSLANG_SOURCE_RES").ok().and_then(|text| {
-            let (width, height) = text.split_once('x')?;
-            Some((width.trim().parse().ok()?, height.trim().parse().ok()?))
-                .filter(|&(width, height)| width > 0 && height > 0)
-        });
         Renderer {
             gl,
             usable,
             embedded: version.is_embedded,
-            native_size,
+            native_size: control::native_size(),
             settings: current_settings().0,
             frame: 1,
             window_size: None,
@@ -1412,99 +1273,7 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
         renderer.window_size = binding.drawable_size(display, drawable);
         renderer.status.take()
     });
-    let mut wanted = wanted();
-    if let Some(Some(status)) = status {
-        wanted.status = status;
-    }
-    wanted.applied_version = wanted.applied_version.max(version);
-}
-
-/// Opens the control socket and answers it from a thread of its own. The first preset comes from `VKSLANG_PRESET`.
-fn start_control_socket() {
-    if let Ok(preset) = std::env::var("VKSLANG_PRESET") {
-        let mut wanted = wanted();
-        wanted.presets = vec![preset];
-        wanted.presets_version = 1;
-        wanted.version = 1;
-    }
-    let Some(runtime_directory) = std::env::var_os("XDG_RUNTIME_DIR") else {
-        return;
-    };
-    let directory = PathBuf::from(runtime_directory).join("vkslang");
-    let path = directory.join(format!("opengl-{}.sock", std::process::id()));
-    let _ = std::fs::create_dir_all(&directory);
-    let _ = std::fs::remove_file(&path);
-    let Ok(listener) = UnixListener::bind(&path) else {
-        return;
-    };
-    std::thread::spawn(move || {
-        for connection in listener.incoming().flatten() {
-            let mut line = String::new();
-            if BufReader::new(&connection).read_line(&mut line).is_err() {
-                continue;
-            }
-            let answer = answer_request(&line);
-            let _ = (&connection).write_all(format!("{answer}\n").as_bytes());
-        }
-    });
-}
-
-/// Carries out one request from the control socket and returns the answer, which holds the whole state.
-///
-/// The requests are vkSlang's: `load_presets` with `paths`, `set_param` with `name` and `value`,
-/// `set_enabled` with `enabled`. Any other request only reports the state.
-fn answer_request(line: &str) -> serde_json::Value {
-    let request: serde_json::Value = serde_json::from_str(line).unwrap_or_default();
-    let mut error = None;
-    let version = {
-        let mut wanted = wanted();
-        match request["cmd"].as_str().unwrap_or("") {
-            "load_presets" => match request["paths"].as_array() {
-                Some(paths) => {
-                    wanted.presets = paths
-                        .iter()
-                        .filter_map(|path| path.as_str().map(str::to_string))
-                        .collect();
-                    wanted.parameters.clear();
-                    wanted.presets_version += 1;
-                    wanted.version += 1;
-                }
-                None => error = Some("load_presets needs paths"),
-            },
-            "set_param" => match (request["name"].as_str(), request["value"].as_f64()) {
-                (Some(name), Some(value)) => {
-                    wanted.parameters.push((name.to_string(), value as f32));
-                    wanted.version += 1;
-                }
-                _ => error = Some("set_param needs name and value"),
-            },
-            "set_enabled" => match request["enabled"].as_bool() {
-                Some(enabled) => {
-                    wanted.enabled = enabled;
-                    wanted.version += 1;
-                }
-                None => error = Some("set_enabled needs enabled"),
-            },
-            _ => {}
-        }
-        wanted.version
-    };
-    // The change is drawn by the program's own thread at its next swap, so the answer waits for that.
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while wanted().applied_version < version && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    let wanted = wanted();
-    serde_json::json!({
-        "ok": error.is_none() && !wanted.status.starts_with("error"),
-        "error": error,
-        "renderer": "opengl",
-        "enabled": wanted.enabled,
-        "presets": wanted.presets,
-        "parameters": wanted.parameters.iter().map(|(name, value)| (name.clone(), serde_json::json!(value))).collect::<serde_json::Map<_, _>>(),
-        "applied": wanted.applied_version >= version,
-        "status": wanted.status,
-    })
+    control::applied(version, status.flatten());
 }
 
 /// Gives the real OpenGL function `$name` as a function of type `$kind`. It is taken from the system's dispatch
@@ -1995,63 +1764,6 @@ pub unsafe extern "C" fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn area(x: u32, y: u32, width: u32, height: u32) -> Area {
-        Area {
-            x,
-            y,
-            width,
-            height,
-        }
-    }
-
-    #[test]
-    fn one_screen_is_one_area() {
-        assert_eq!(
-            screen_areas((240, 160), None),
-            (1, vec![area(0, 0, 240, 160)])
-        );
-        assert_eq!(
-            screen_areas((240, 160), Some((240, 160))),
-            (1, vec![area(0, 0, 240, 160)])
-        );
-        assert_eq!(
-            screen_areas((720, 480), Some((240, 160))),
-            (3, vec![area(0, 0, 720, 480)])
-        );
-        // A size that is no multiple of the native size is left alone.
-        assert_eq!(
-            screen_areas((1000, 700), Some((240, 160))),
-            (1, vec![area(0, 0, 1000, 700)])
-        );
-    }
-
-    #[test]
-    fn two_screens_in_one_texture_are_two_areas() {
-        // melonDS: two 256x192 screens with 2 rows between them, and the same enlarged 3 times.
-        assert_eq!(
-            screen_areas((256, 386), Some((256, 192))),
-            (1, vec![area(0, 0, 256, 192), area(0, 194, 256, 192)])
-        );
-        assert_eq!(
-            screen_areas((768, 1158), Some((256, 192))),
-            (3, vec![area(0, 0, 768, 576), area(0, 582, 768, 576)])
-        );
-        assert_eq!(
-            screen_areas((512, 192), Some((256, 192))),
-            (1, vec![area(0, 0, 256, 192), area(256, 0, 256, 192)])
-        );
-    }
-
-    #[test]
-    fn scaled_areas_fill_the_output() {
-        let (_, areas) = screen_areas((256, 386), Some((256, 192)));
-        let first = areas[0].scaled((256, 386), (369, 556));
-        let second = areas[1].scaled((256, 386), (369, 556));
-        assert_eq!(first, area(0, 0, 369, 277));
-        assert_eq!(second.y + second.height, 556);
-        assert!(second.y >= first.height);
-    }
 
     /// A window with the probe pattern in the rectangle from (`left`, `bottom`), `size` pixels large, brightest
     /// in its last row when `brighter_upwards` is true.
