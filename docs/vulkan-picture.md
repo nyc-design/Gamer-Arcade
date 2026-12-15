@@ -22,13 +22,13 @@ After three matching presentations a worker sends `set_source` to the process's 
 
 ## Tests
 
-On 2026-12-15 I ran Dolphin 2609-380 with Vulkan and the Wii 240p Test Suite on the six-CPU Mac guest. I built the library in the guest. The desktop showed each window pixel twice in both directions. The [research record](research/vulkan-game-picture.md) gives the trace, test picture and row profiles.
+Tested on 2026-12-15 with Dolphin 2609-380 on Vulkan and the Wii 240p Test Suite, in the six-CPU Mac guest, with the library built in the guest. Nobody has looked at the pictures by eye yet; each result was read from screenshot pixels by position. The desktop showed each window pixel twice in both directions. The [research record](research/vulkan-game-picture.md) gives the trace, test picture and row profiles.
 
 | Check | Result |
 | --- | --- |
 | Both implicit layers, with `top-half.slangp` and fixed `640x480` | The loader placed vkSlang above the observer. The measured rectangle changed from `187,0,704x578` to `183,0,755x620` on fullscreen. At screenshot x=416 and x=366 respectively, green was 51 above y=620 and 102 below. The adjacent bar was zero. |
-| Scanlines with the earlier explicit observer | At 1200 window rows, the visible 600 rows contained 240 cycles. At 578 and 620 rows I measured aliases of 98 and 140 cycles. |
-| Uncapped Dolphin with no preset and vkSlang off | After eight seconds I sampled three successive three-second intervals in Dolphin's `render_times.txt`. With no observer I measured 396.99, 397.83 and 398.52 fps. The old observer gave 397.78, 397.32 and 393.28 fps. The new one gave 399.93, 395.83 and 401.36 fps. The suite is too light to distinguish these rates. |
+| Scanlines with the earlier explicit observer | At 1200 window rows, the visible 600 rows contained 240 cycles. At 578 and 620 rows the profile showed aliases of 98 and 140 cycles. |
+| Uncapped Dolphin with no preset and vkSlang off | Three successive three-second intervals of Dolphin's `render_times.txt` were sampled after eight seconds. With no observer the rate was 396.99, 397.83 and 398.52 fps. The old observer gave 397.78, 397.32 and 393.28 fps. The new one gave 399.93, 395.83 and 401.36 fps. The suite is too light to distinguish these rates. |
 | One million non-swapchain draws using the first of 500 allocated handles | The old list lookup took 369.367, 371.687 and 367.983 ms. The new hash table and per-thread cache took 2.002, 1.973 and 1.962 ms. This is the worst list position and a warm cache, not an emulator workload. |
 
 Not tested: a complete new image, a second GPU vendor, Windows or Linux hosts, other Vulkan emulators, reversed implicit order, stream latency or the 95% frame-rate target in demanding gameplay.
