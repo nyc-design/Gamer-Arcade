@@ -268,32 +268,62 @@ Programs that run under Xwayland show a black arrow; native Wayland programs sho
 
 ### Still untested from this matrix
 
-The Windows PC (not started), ARMSX2's and RetroArch's shader runs and ares's screenshots (shot, not yet judged), Vita3K's game (needs the font package), RPCS3 (needs a PS3 game), and every emulator's frame rate except mGBA's.
+The Windows PC's shader cases (plain runs are in the next section), ARMSX2's and RetroArch's shader runs and ares's screenshots (shot, not yet judged), Vita3K's game (needs the font package), RPCS3 (needs a PS3 game), and every emulator's frame rate except mGBA's.
 
-## Emulator matrix on main 8ca0205 (Windows PC, 2026-12-15, blocked before the first emulator)
+## Emulator matrix on main 8ca0205 (Windows PC, 2026-12-15, plain runs)
 
-**What ran.** The x86-64 image built on the Windows PC (Ryzen 5800H, AMD Radeon, 12.9 GB RAM) from main 8ca0205 (`local-8ca0205`, Gamer Mesa `26.3.2-g5`), the WINQ runtime `gamer-runtime-r31-g13`, the command-line agent 0.1.0 (`agent-v0.1.0-rc1`), and the mock backend and mock WebDAV started from the 8ca0205 checkout. The test aid is `matrix2.py` adapted for Windows (plain cases only, x86-64 file names, PCSX2 in place of ARMSX2, no `APPIMAGE_EXTRACT_AND_RUN` for DuckStation). Plain runs only; no shader cases.
+**What ran.** The CI image `gamer-image-16` (x86-64, built from 8ca0205487…), the WINQ runtime `gamer-runtime-r31-g13` (QEMU with virglrenderer on the host's OpenGL 4.6, video encode advertised), the command-line agent 0.1.0 (`agent-v0.1.0-rc1`), and the mock backend and mock WebDAV started from the 8ca0205 checkout. The PC: Ryzen 5800H, AMD Radeon, 12.9 GB RAM. `boot` gave the guest 8 CPUs and 4,608 to 5,632 MB (the Mac guest got up to 6,144 MB). The test aid is `matrix2.py` adapted for Windows: x86-64 file names, PCSX2 in place of ARMSX2, no `APPIMAGE_EXTRACT_AND_RUN` for DuckStation, plain cases only (no shader), and a list of the Mesa libraries loaded in the guest during each case. Five batches, one boot each; the guest was powered off after every batch. Picture verdicts are the user's; this section records only what the logs and the window list show.
 
-**Content.** The x86-64 AppImages were fetched from the same publishers and versions as the Mac's arm64 ones: SameBoy 1.0.5-1, Dolphin 2609b, Cemu 2.6-4, Azahar 2127.1, Flycast 2.7, ares v148 and RetroArch 1.22.2 (pkgforge-dev "anylinux"); mGBA 0.10.5, melonDS 1.1, PPSSPP 2.0, Eden 0.2.1 (amd64, gcc), Ryujinx 1.4.0, DuckStation (latest), PCSX2 2.8.2, Vita3K (continuous) and RPCS3 0.0.44-20769 (upstream releases); the gambatte core from the libretro nightly buildbot. Games and firmware: 394 files, 22.6 GB, copied in full and size-checked.
+**Content.** The x86-64 AppImages were fetched from the same publishers and versions as the Mac's arm64 ones: SameBoy 1.0.5-1, Dolphin 2609b, Cemu 2.6-4, Azahar 2127.1, Flycast 2.7, ares v148 and RetroArch 1.22.2 (pkgforge-dev "anylinux"); mGBA 0.10.5, melonDS 1.1, PPSSPP 2.0, Eden 0.2.1 (amd64, gcc), Ryujinx 1.4.0, DuckStation (latest), PCSX2 2.8.2, Vita3K (continuous) and RPCS3 0.0.44-20769 (upstream releases); the gambatte core from the libretro nightly buildbot. Mupen64Plus 2.6.0 and DeSmuME 0.9.13 were installed in the guest from Arch's repository before their case (the image's Mesa stayed at 26.3.2). Games and firmware: 394 files, 22.6 GB, copied in full and size-checked.
 
-**The `launch.py` served.** `procedures/build.py` on Windows writes CRLF line endings, so `procedures/dist/launch.py` hashes to `fcb5536e…` there, and so does a fresh build from `git archive 8ca0205`. The mock backend reads it as text, which drops the CRs, and serves `08fa7631…`, the same hash as the Mac run.
+**The `launch.py` served.** `procedures/build.py` on Windows writes CRLF line endings, so `procedures/dist/launch.py` hashes to `fcb5536e…` there, and so does a fresh build from `git archive 8ca0205`. The mock backend reads it as text, which drops the CRs, and serves `08fa7631…`, the same hash as the Mac run. The agent refuses a script whose hash differs, and every launch ran.
 
-### What happened
+### Results (plain)
 
-1. **Image build, first try: Docker Desktop stalled.** The Rust build of the shader layer ran Docker's VM (about 6 GB, its default half of RAM) out of memory, and the engine stopped answering. The earlier 5ad5e89 build stopped at the same step. Adding 16 GB of WSL swap let the build finish (`build-exit=0`).
-2. **Disk build in Git Bash: `cp: can't create '/out/vmlinuz'`.** Git Bash rewrites the container side of `docker run -v "$output_dir":/out` to `C:/Program Files/Git/out`. With `MSYS_NO_PATHCONV=1` `image/build-disk.sh` works (`disk-exit=0`). Worth a note in the build instructions for Windows.
-3. **Docker Desktop would not start** until two stale socket files left in `%LOCALAPPDATA%\Docker\run` (`dockerInference`, `userAnalyticsOtlpHttp.sock`) were deleted. `wsl --shutdown` alone did not clear them.
-4. **`boot` refused on free commit, not on RAM.** With Redis in a Docker or WSL VM, that VM's memory counts against Windows' commit limit, and the auto-sized pagefile was 2.2 GB: `boot` reported "0 MB can be given" with 5.2 GB of RAM available. `boot` takes the smaller of available RAM and free commit, but an auto-managed pagefile grows on demand, so this check can refuse a guest that Windows would run. Redis then ran natively on Windows and the user enlarged the pagefile; `boot` then gave the guest 4,608 MB and 8 CPUs.
-5. **The agent's ssh fails when the agent is started from Git Bash:** `command-line line 0: invalid quotes`. The agent takes the first `ssh` on PATH, which there is Git's MSYS ssh, and that one does not accept `UserKnownHostsFile="C:\…\known_hosts"`. Started from PowerShell it uses Windows OpenSSH and works. The agent could name Windows' own ssh, or the docs could say so.
-6. **`stream` fails: Punktfunk is not running in the guest.** Boot and mount succeed, then `stream` fails with `Punktfunk did not arm pairing` and `punktfunk-host ctl: no host certificate in /home/gamer/.config/punktfunk (looked for native-cert.pem, then cert.pem)… Has the host ever run on this machine?`. Sixty seconds later a second `stream` fails with `Punktfunk is not running`. So the Punktfunk host never created its certificate and is not running. Seen on two boots. No emulator case could run, because the stream is needed for the screenshots and the probe. On 2026-12-14 the same PC passed the whole session with the CI image `gamer-image-2`; this is the first Windows run of a locally built 8ca0205 image. The cause is not known.
-7. **Ad hoc scripts sent as `configure` commands finish with exit 0 and print nothing** (no result marker, empty log tail, within 2 s), while the procedures from `procedures/dist` work. On the Mac the same kind of script worked. The matrix needs these scripts to write emulator settings and to read the journal. Not investigated.
+| Emulator (x86-64) | Started | Window title (fullscreen) | xwayland | GPU and Mesa | Mac result |
+|---|---|---|---|---|---|
+| SameBoy 1.0.5 | Yes | `SameBoy v1.0.5` (yes) | False | Its own Mesa 26.3.1 | Runs |
+| mGBA 0.10.5 | Yes | `mGBA - POKEMON RUBY (60.1 fps) - 0.10.5` (yes) | False | Image's Mesa | Game runs, no picture in the window |
+| melonDS 1.1 | Yes | `[60/60] melonDS 1.1` (yes) | True | Image's Mesa. Logs `416 Requested Range Not Satisfiable` for the ROM, as on the Mac | Runs (with BIOS) |
+| Dolphin 2609b | Yes | `Dolphin 2609b \| JIT64 SC \| OpenGL \| HLE \| Pokemon Colosseum (GC6E01)` (yes) | True | Its own Mesa 26.3.1 | Runs |
+| DuckStation (latest) | Yes | `DuckStation 0.1-13173` and `Digimon World` (the game window fullscreen) | False | Image's Mesa | Did not start (the test aid's `APPIMAGE_EXTRACT_AND_RUN`) |
+| PPSSPP 2.0 | Yes | `NPJH50686 : デジモンアドベンチャー` (yes) | False | Its own Mesa 26.3.1. Vulkan devices offered: `Virtio-GPU Venus (AMD Radeon(TM) Graphics)` and two `Venus (Microsoft Direct3D12 …)` | Runs |
+| Flycast 2.7 | Yes | `Flycast - Sonic Adventure` (yes) | False | `virgl (AMD Radeon(TM) Graphics)`, OpenGL 4.3 core, its own Mesa 26.3.1 | Runs |
+| Azahar 2127.1 | Yes | `Azahar b354888 \| Pokémon X` (yes) | False | Its own Mesa 26.3.1 (default renderer, OpenGL). No EGL error | **Exits: EGL_BAD_MATCH** |
+| Mupen64Plus 2.6.0 (Arch) | Yes | `Mupen64Plus OpenGL Video Plugin by Rice v2.6.0` (yes) | False | `virgl (AMD Radeon(TM) Graphics) - 4.3 (Compatibility Profile) Mesa 26.3.2`, the image's | Not tested |
+| DeSmuME 0.9.13 (Arch) | Yes | `DeSmuME - 60fps, 0 skipped, draw: 43–46fps` (yes) | False | Image's Mesa. Same `416` log line for the ROM | Not tested |
+| ares v148 | Yes | `Pokemon Stadium (USA) (Rev 2)` (yes), plus an empty window | True | OpenGL 4.3 core, its own Mesa 26.3.1 | Opens, game loads (not judged) |
+| Cemu 2.6-4 | Yes | `Cemu 2.6 - FPS: 60.13 [Vulkan] [AMD GPU] … POKKÉN TOURNAMENT [US v64]` (yes) | False | Vulkan through its own `libvulkan_virtio` (Venus) | **Vulkan fails to start** |
+| PCSX2 2.8.2, Vulkan | Yes | `Digimon World 4` (yes) | False | Image's Mesa and `libvulkan_virtio` | ARMSX2 runs |
+| PCSX2 2.8.2, OpenGL | Yes | `Digimon World 4` (yes) | False | Image's Mesa | ARMSX2 OpenGL black at times |
+| Eden 0.2.1 | **Killed by the guest's out-of-memory killer after 23 s**, no window | — | — | Image's Mesa | `VK_ERROR_OUT_OF_HOST_MEMORY` |
+| Ryujinx 1.4.0 | Game services start, then **killed by the OOM killer after 97 s**; no window in the list at the end | — | — | `AMDVirtio-GPU Venus (AMD Radeon(TM) Graphics) (Vulkan v1.3.260, Driver: Venus Mesa 26.3.2)`, 3,072 MiB. An X11 `BadMatch` is logged, as on the Mac | GPU stall, exits after 12–18 s |
+| Vita3K (continuous) | Yes, but **the firmware install failed** (`installed: false`, no error lines) | `Vita3K v0.2.1 4648-a4adf0e8f` and `Missing Firmware` | False | Its own Mesa 26.3.1 and Vulkan loader | Firmware installs; blocked on the font package |
+| RPCS3 0.0.44 | Yes | `Welcome to RPCS3` (not fullscreen; no PS3 game) | False | Image's Vulkan loader | Welcome screen |
+| RetroArch 1.22.2 + gambatte | Yes | `RetroArch Gambatte v0.5.0-netlink c29be25` (yes) | False | Its own Mesa 26.3.1 | Runs |
 
-The guest's QEMU and virglrenderer logs show virglrenderer on the host's OpenGL 4.6 with video encode advertised (H.264 and HEVC), so this runtime is the WINQ virgl one.
+Frame rate from the window title: mGBA 60.1 fps, Cemu 60.05–60.13 fps, DeSmuME 60 fps (draws 43–46). No other emulator shows one.
 
-### Comparison with the Mac failures
+The library list covers every process in the guest, so the image's Mesa always appears (the compositor uses it). "Its own Mesa" means a copy from the AppImage was loaded; for Mupen64Plus and RPCS3 a leftover window from the previous case (Azahar, Vita3K) was still open, so only their own log lines count.
 
-None can be compared yet: no emulator ran on Windows. Every Mac failure (Vulkan on Venus in Eden, Ryujinx and Cemu; Azahar's EGL_BAD_MATCH; mGBA's missing picture; DuckStation stable) is still unknown on Windows.
+### What the Windows run says about the Mac failures
+
+- **Cemu's Vulkan failure does not happen here.** Cemu runs on Venus at 60 fps. The brief traced the Mac failure to the Mac host's 16K-page alignment; that fits.
+- **Azahar's EGL_BAD_MATCH does not happen here.** Azahar stays up on its default OpenGL renderer.
+- **DuckStation starts here**, as expected once `APPIMAGE_EXTRACT_AND_RUN` is not set.
+- **mGBA:** the game runs (60.1 fps); whether the picture reaches the window is for the screenshots.
+- **Eden and Ryujinx fail differently here: the guest runs out of memory.** Eden is killed after 23 s and Ryujinx after 97 s, both by the guest's OOM killer, with a 5,120 MB guest. Ryujinx gets a Venus device on the AMD GPU and boots the game first. This is a new finding with a new cause, and it is tied to the guest's memory size on a 12.9 GB host, not to the GPU path.
+
+### Problems in the test setup on Windows, and in the build on Windows
+
+1. **An image built locally on Windows has no working Punktfunk.** The checkout turns a symbolic link into a plain file, so `stream` fails with `Punktfunk did not arm pairing` (`no host certificate in /home/gamer/.config/punktfunk`) and then `Punktfunk is not running`, and ad hoc `configure` scripts print nothing. CI's `gamer-image-16` of the same commit works. The build should create that link itself or fail when it arrives as a file.
+2. **Docker Desktop and the image build.** The Rust build of the shader layer ran Docker's VM out of memory (about 6 GB) and the engine stalled; 16 GB of WSL swap let it finish. Docker would not start until two stale socket files in `%LOCALAPPDATA%\Docker\run` were deleted.
+3. **Git Bash rewrites paths.** `image/build-disk.sh` failed (`cp: can't create '/out/vmlinuz'`) until run with `MSYS_NO_PATHCONV=1`; a mock WebDAV started from Git Bash got `--synced "C:/Program Files/Git/outputs"` and refused screenshot uploads with 403; and the agent started from Git Bash used Git's `ssh`, which fails on `UserKnownHostsFile="C:\…"` (`invalid quotes`). Started from PowerShell, all three work.
+4. **`boot` refused on free commit, not on RAM.** With a 2.2 GB auto-sized pagefile and a WSL VM running (for Docker or Redis), `boot` reported "0 MB can be given" with 5.2 GB of RAM available. An auto-managed pagefile grows on demand, so this check can refuse a guest that Windows would run. The run used a native Windows Redis and a larger pagefile.
+5. **Stream latency.** In the last batch the probe measured a median of 81 ms capture to client, 72 ms of it in host encode (6,749 frames, none mismatched). The 2026-12-14 Windows run measured 28.2 ms with `vkcube`.
+6. **The probe client dropped once.** In batch D, after Eden and Ryujinx were OOM-killed, every screenshot failed with `no client is connected`; Vita3K, RPCS3 and RetroArch were run again in a new batch.
+7. **Leftover windows.** `stop` did not close Azahar's windows or Vita3K's, so they were still open during the next case.
 
 ### Still untested on Windows
 
-All sixteen AppImages plus Mupen64Plus and DeSmuME (Arch packages, approved but not installed because no case ran), every screenshot, and every GPU and Mesa line.
+Every shader case; Vita3K's game (its firmware install failed, and the font package is still missing); RPCS3 with a game; Eden and Ryujinx with a larger guest; the frame rate of every emulator that does not print one; and a second Windows machine and GPU vendor.
