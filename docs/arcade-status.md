@@ -2,6 +2,8 @@
 
 **Baseline 21 is staged, not accepted.** No guest or native performance cell has been run for this candidate. Do not change code until the [matrix](test-matrix.md) and [cross-host gap review](gaps.md) are complete. Record runs in the matrix ledger, not as new paragraphs here.
 
+At `c07dbe1`, `python testing/matrix/run.py check --lane gamer` exported 44 prerequisite rows per host to `~/gamer-build/matrix-results/`. Mac had 23 ready for an attempt and 21 blocked. Windows had 25 ready and 19 blocked. Both found the versioned Switch inputs. No VM was started. Only preflight is verified. Native collection, continuous measurement, gameplay checks and game provisioning are incomplete.
+
 ## One candidate
 
 Use source `c64b8bff4ae483a03eee1d29a6485768eca63aa4` (PR 29), even if documentation moves ahead. The Mac and Windows test machines each have a separate `~/gamer-build/baseline-21/` containing `image/`, `runtime/` and `source/`. The running installations were not replaced. **Verify the active executable and mock before testing.**

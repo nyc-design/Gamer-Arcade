@@ -23,6 +23,11 @@
 | P3 | Mac · open | A light Zink workload waited about 1.4 ms on a fence. Disabling `Virtual-1` already stopped scanout errors. | Compare game frame times and synchronization waits with native. Confirm the display remains off. Do not optimize a synthetic score alone. |
 | S1 | All · verify | Earlier mock sessions passed. Real saves, unexpected disconnects, cancellation, reconnect placement and simultaneous sessions lack full coverage. | Verify save round-trip, recovery from lost storage and guest restart, input/audio, display ownership and shutdown. Include browser and tailnet reachability and replay overhead. |
 
+### Storage
+
+- **S2, Windows:** Cleanup found 31 `vl.*` files totaling 12.2 GB. `boot.py` uses `snapshot=on` and `shutdown.py` can force termination. Compare clean and interrupted exits in isolation. Evaluate an owned overlay after review. Never delete arbitrary temp files.
+- **S3, both VMs:** `data.img` has no explicit discard forwarding. Measure host allocated bytes and guest free space across eviction, not file length. Check guest trim and device support. Preserve the intentional cache, identity and saves.
+
 ## Round review
 
 Append observations to the [ledger](../testing/results.csv). Reuse an ID for a shared symptom. Add a row for a distinct gap with scope, evidence, hypothesis and next check. Link the result IDs here when a finding changes. Close a gap only with a new candidate's confirming run and cross-host regression results.
