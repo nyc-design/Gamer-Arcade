@@ -189,8 +189,10 @@ def preflight(host, cases):
                         problems.append('Steam collection manifest incomplete')
                     if not folder or folder in ('.', '..') or re.search(r'[/\\:]', folder) or not present(steamapps / 'common' / folder / 'KINGDOM HEARTS II FINAL MIX.exe'):
                         problems.append('KH II executable not verified')
-                if not present(ROOT / 'Tools/Steam/steamcmd_linux.tar.gz'):
-                    problems.append('Linux SteamCMD archive missing')
+                archive = ROOT / 'Tools/Steam/steamcmd_linux.tar.gz'
+                if not present(archive) or digest(archive) != 'cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c':
+                    problems.append('missing or wrong Linux SteamCMD archive')
+                problems.append('guest 32-bit Linux loader not staged')
                 problems.append('guest Steam and KH II launch selection unverified')
             else:
                 if not any(path.suffix.lower() in ('.exe', '.7z', '.rar', '.zip', '.iso') and present(path) for path in (ROOT / 'Repack').rglob('*')):
@@ -471,10 +473,15 @@ def run_case(case, session):
         params['appearance'] = {'preset': MOUNT + 'presets/' + session['presets'][preset], 'opengl': api == 'opengl'}
     # Connect the requested stream first and launch through the pinned agent or the equivalent native application without global driver overrides.
     refresh = case['refresh_hz']
+    launch_timeout = 15 if '-fast-' in identifier else 45
     with ExitStack() as stack:
         if refresh:
             log = stack.enter_context(tempfile.TemporaryFile())
-            client = probe(stack, session, refresh, case['seconds'] + warmup + (18 if WINDOWS else 10), log)
+            # The probe clock includes display setup and the launch deadline. Neither is part of the sample.
+            startup = session['probe_allowance']
+            probe_seconds = startup + warmup + case['seconds']
+            client = probe(stack, session, refresh, probe_seconds, log)
+            probe_started = time.monotonic()
             case.update(resolution='2400x1504', codec='hevc')
             for _ in range(8):
                 screens = run('action', {'action': 'list_windows'})['screens']
@@ -492,7 +499,7 @@ def run_case(case, session):
         command = 'commands/' + launch
         try:
             # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
-            deadline = time.monotonic() + (15 if '-fast-' in identifier else 45)
+            deadline = time.monotonic() + launch_timeout
             # Without a connected display, the compositor can hide a running game from list_windows.
             visible = not refresh and name == 'dolphin'
             while not visible and time.monotonic() < deadline:
@@ -512,10 +519,13 @@ def run_case(case, session):
             if case['preset'] == 'disabled':
                 run('apply', {'appearance': {'enabled': False}})
             # Collect only observed counters for the timed interval and keep the application's rendering rate separate from delivered stream frames.
-            deadline = time.monotonic() + warmup + case['seconds'] + (5 if not refresh else 0)
+            sample_start = time.monotonic()
+            if refresh and sample_start - probe_started > startup:
+                raise InvalidRun(f'startup {sample_start - probe_started:.1f} s exceeded probe allowance {startup} s; retry with --resume')
+            deadline = sample_start + warmup + case['seconds'] + (5 if not refresh else 0)
             while time.monotonic() < deadline:
                 if refresh and client.poll() is not None:
-                    raise InvalidRun('probe ended before sample completed')
+                    raise InvalidRun(f'probe exit {client.returncode} before sample completed; startup {sample_start - probe_started:.1f} s; warmup and sample {time.monotonic() - sample_start:.1f} s')
                 if call(command)['finished'] is not None:
                     raise InvalidRun('launch ended during sample')
                 time.sleep(0.5)
@@ -525,7 +535,9 @@ def run_case(case, session):
                 if case['preset'] == 'top-half':
                     capture = run('action', {'action': 'screenshot'})['file']
                     case['evidence_id'] = Path(capture).stem
-                client.wait(timeout=25)
+                client.wait(timeout=max(0, probe_started + probe_seconds - time.monotonic()) + 10)
+                if call(command)['finished'] is not None:
+                    raise InvalidRun('launch ended before probe summary')
                 log.seek(0)
                 metrics = probe_metrics(log.read().decode(errors='replace'))
                 if client.returncode or not metrics.get('frames') or metrics.get('mismatched') != 0:
@@ -534,7 +546,7 @@ def run_case(case, session):
                     field = 'lat_' + percentile + '_us'
                     if field in metrics:
                         case['capture_to_receipt_ms_' + percentile] = metrics[field] / 1000
-                case['notes'] = 'whole probe including startup: ' + str(metrics['frames']) + ' frames; '
+                case['notes'] = f"startup {sample_start - probe_started:.1f} s; {probe_seconds} s probe including startup: {metrics['frames']} frames; "
             # Check shader placement when requested and flag unproven gameplay or visual quality for review instead of inferring success from a live process.
             if case['preset'] == 'top-half':
                 case['visual_input_check'] = 'review tint placement'
@@ -726,7 +738,9 @@ def main():
     environment = dict(os.environ, PYTHONUTF8='1', NO_COLOR='1', PUNKTFUNK_CONFIG_DIR=str(STATE / 'probe'), PATH=str(UV.parent) + os.pathsep + os.environ['PATH'])
     before = shutil.disk_usage(BASE).free
     with ExitStack() as stack:
-        session = dict(env=environment, inventory=inventory, cached={}, clean=True, presets=presets)
+        # Only a retry pays for the full launch deadline, not every successful case in the first pass.
+        allowance = (23 if profile == 'fast' else 53) if options.resume else (20 if WINDOWS else 10)
+        session = dict(env=environment, inventory=inventory, cached={}, clean=True, presets=presets, probe_allowance=allowance)
         try:
             session['address'] = connect(stack, environment)
         except RUN_ERRORS as error:

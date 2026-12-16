@@ -148,6 +148,25 @@ class MatrixTests(unittest.TestCase):
         self.assertTrue(session['clean'])
         self.assertEqual(case['notes'], 'launch ended before window; application exit 42')
 
+    def test_slow_start_is_not_counted_as_sample_time(self):
+        case = next(run.select_cases('fast', ['control'], set()))
+        case.update(lane='gamer')
+        session = {'inventory': {'control': ({}, [])}, 'clean': True, 'probe_allowance': 10}
+        screen = {'screens': [{'width': 2400, 'height': 1504}]}
+        game = {'windows': [{'title': 'control', 'screen': 0}]}
+        ended = {'finished': {'reason': 'cancelled'}, 'markers': []}
+        with (patch.object(run, 'queue', return_value='owned'),
+              patch.object(run, 'run', side_effect=[{}, screen, game, {}, {'windows': []}]),
+              patch.object(run, 'call', return_value={'finished': None}),
+              patch.object(run, 'wait', return_value=ended), patch.object(run, 'probe') as probe,
+              patch.object(run.time, 'monotonic', side_effect=[0, 1, 2, 11])):
+            probe.return_value.poll.return_value = None
+            run.run_case(case, session)
+        self.assertEqual(probe.call_args.args[3], 24)
+        self.assertEqual(case['status'], 'INVALID')
+        self.assertIn('startup 11.0 s exceeded probe allowance 10 s', case['notes'])
+        self.assertTrue(session['clean'])
+
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
         self.assertEqual(run.probe_metrics('stream complete frames=40 mismatched=0 lat_p50_us=10100'),
