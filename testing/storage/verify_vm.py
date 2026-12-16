@@ -1,5 +1,6 @@
 """Exercise disposable VM storage on the two test hosts using the pinned image and this checkout's procedures."""
 
+import atexit
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 
 if platform.system() not in ('Windows', 'Darwin'):
     sys.exit('This test needs a Mac or Windows test arcade.')
@@ -31,8 +34,60 @@ snapshots = state / 'vm/snapshots'
 data = state / 'data.img'
 
 
+def request(route, body=None):
+    message = urllib.request.Request('http://127.0.0.1:18783/admin/' + route, data=json.dumps(body).encode() if body else None, headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(message, timeout=10) as answer:
+        return json.load(answer)
+
+
+# Windows permits QEMU to leave the agent's job but not every shell's job. Use the real agent there.
+if windows:
+    with socket.socket() as check:
+        check.bind(('127.0.0.1', 18783))
+    tools = Path.home() / 'gamer-shader-test/arcade-tools'
+    environment['PATH'] = str(tools) + os.pathsep + environment['PATH']
+    agent = [base / 'agent/gamer-arcade-agent-windows-x86_64.exe', '--state-dir', state]
+    (state / 'config.json').write_text(json.dumps({'test_keys': {'test-1': (repository / 'testing/keys/test-1.pub').read_text().strip()}}))
+    server = subprocess.Popen([tools / 'uv.exe', 'run', repository / 'testing/mock_backend/server.py', '--redis', 'redis://127.0.0.1:6399', '--port', '18783'], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    @atexit.register
+    def stop_mock():
+        if server.poll() is None:
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(server.pid)], capture_output=True, timeout=10)
+    for _ in range(60):
+        if server.poll() is not None:
+            sys.exit('Storage test backend exited.')
+        try:
+            code = request('codes', {'arcade_id': state.name})['code']
+            break
+        except OSError:
+            time.sleep(0.5)
+    else:
+        sys.exit('Storage test backend is not ready.')
+    enrollment = subprocess.run([*agent, 'enrol', '--backend', 'http://127.0.0.1:18783', '--code', code, '--name', state.name], env=environment, capture_output=True, timeout=30)
+    if enrollment.returncode:
+        sys.exit('Test enrollment failed.')
+    worker = subprocess.Popen([*agent, 'run'], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    atexit.register(worker.terminate)
+
+    for _ in range(40):
+        if request('online/' + state.name)['online']:
+            break
+        time.sleep(0.5)
+    else:
+        sys.exit('Test agent did not connect.')
+
+
 def procedure(name):
-    return subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/dist' / (name + '.py')], env=environment, capture_output=True, text=True, timeout=360)
+    if not windows:
+        return subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/dist' / (name + '.py')], env=environment, capture_output=True, text=True, timeout=360)
+    command = request('commands', {'arcade_id': state.name, 'kind': name, 'procedure': name + '@1', 'runs_on': 'host', 'parameters': json.loads(parameters.read_text()) if name == 'boot' else {}})
+    deadline = time.monotonic() + 360
+    while time.monotonic() < deadline:
+        record = request('commands/' + command['command_id'])
+        if record['finished'] is not None:
+            return subprocess.CompletedProcess([name], int(record['status'] != 'succeeded'), record['status'])
+        time.sleep(0.5)
+    sys.exit(name + ' timed out')
 
 
 def guest(command):
@@ -93,6 +148,9 @@ for cycle in range(3):
     if not windows:
         assert written - after > 96 * 2**20, 'trim did not reclaim the test allocation'
 
+if windows:
+    worker.terminate()
+    worker.wait(timeout=15)
 if not descriptor.exists():
     shutil.rmtree(state)
 print('Clean shutdown and persistence checks passed.')
