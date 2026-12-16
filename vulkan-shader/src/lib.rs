@@ -287,7 +287,11 @@ unsafe extern "system" fn create_image(
                 height: info.extent.height,
             },
             info.usage,
-            false,
+            if info.tiling == vk::ImageTiling::LINEAR {
+                track::Origin::WrittenInMemory
+            } else {
+                track::Origin::Program
+            },
         );
     }
     result

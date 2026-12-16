@@ -54,12 +54,26 @@ fn age(frames: u64) -> &'static str {
     }
 }
 
+/// Where an image comes from, as far as the rules for pictures care.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// An image of the window's swapchain.
+    Window,
+    /// An image of the program with linear tiling, which the program can write in mapped memory.
+    WrittenInMemory,
+    /// Any other image of the program.
+    Program,
+}
+
 pub struct Image {
     name: String,
     pub format: vk::Format,
     pub samples: vk::SampleCountFlags,
     pub extent: vk::Extent2D,
     window: bool,
+    /// True for an image with linear tiling, whose texels the program writes in mapped memory. No command
+    /// shows such a write (RetroArch updates the game's picture in this way).
+    written_in_memory: bool,
     /// The frame and step that last wrote this image, and the kind of write (trace only).
     written: Option<(u64, usize, &'static str)>,
     /// The number of frames in which the program wrote this image, and the last such frame.
@@ -666,8 +680,9 @@ impl State {
         samples: vk::SampleCountFlags,
         extent: vk::Extent2D,
         usage: vk::ImageUsageFlags,
-        window: bool,
+        origin: Origin,
     ) {
+        let window = origin == Origin::Window;
         self.image_count += 1;
         let (width, height) = (extent.width, extent.height);
         let name = if window {
@@ -687,6 +702,7 @@ impl State {
             samples,
             extent,
             window,
+            written_in_memory: origin == Origin::WrittenInMemory,
             written: None,
             frames_written: 0,
             frame_written: 0,
@@ -725,7 +741,7 @@ impl State {
         };
         for image in images {
             let (one, none) = (vk::SampleCountFlags::TYPE_1, vk::ImageUsageFlags::empty());
-            self.image_created(*image, format, one, extent, none, true);
+            self.image_created(*image, format, one, extent, none, Origin::Window);
         }
     }
 
@@ -917,6 +933,14 @@ impl State {
         let Some(&image) = self.views.get(&info.image_view) else {
             return;
         };
+        // A write in mapped memory cannot be seen, so each frame that shows such an image counts as one.
+        if self
+            .images
+            .get(&image)
+            .is_some_and(|image| image.written_in_memory)
+        {
+            self.touch(image);
+        }
         let Some(state) = self.images.get(&image) else {
             return;
         };
