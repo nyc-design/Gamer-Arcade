@@ -1687,21 +1687,33 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
                 .filter(|(_, record)| record.updated_frames >= GAME_PICTURE_FRAMES)
                 .map(|(&name, record)| (name, record.shape))
                 .collect();
+            // Several short lines, because a test log may keep only the start of a line.
+            let frame = renderer.frame;
             eprintln!(
-                "gamer-opengl-shader: frame {} in thread {:?}, active {}, draw framebuffer {}, {} textures seen, changing textures {:?}, attachments {:?}, shaded {:?}, calls {:?}",
-                renderer.frame,
+                "gamer-opengl-shader: frame {frame} in thread {:?}, active {}, draw framebuffer {}, {} textures seen, shaded {:?}",
                 std::thread::current().id(),
                 renderer.active(),
                 renderer.draw_framebuffer,
                 shared.textures.len(),
-                pictures,
-                renderer.attachments,
-                renderer.sources.keys().collect::<Vec<_>>(),
+                renderer.sources.keys().collect::<Vec<_>>()
+            );
+            eprintln!("gamer-opengl-shader: frame {frame}, changing textures {pictures:?}");
+            eprintln!(
+                "gamer-opengl-shader: frame {frame}, attachments {:?}",
+                renderer.attachments
+            );
+            eprintln!(
+                "gamer-opengl-shader: frame {frame}, calls {:?}",
                 calls.unwrap_or_default()
             );
         }
         renderer.settings = settings;
         renderer.window_size = binding.drawable_size(display, drawable);
+        if debug() {
+            if let Some(status) = &renderer.status {
+                eprintln!("gamer-opengl-shader: status: {status}");
+            }
+        }
         renderer.status.take()
     });
     control::applied(version, status.flatten());
