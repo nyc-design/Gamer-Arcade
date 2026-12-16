@@ -15,6 +15,8 @@ Both hosts released their VMs and mock ports. No Windows snapshot remained. At `
 
 At `9dc9376`, `fast --only steamcmd` passed on the Windows guest in 79.1 s including boot and teardown. SteamCMD updated in a private home with session-supplied 32-bit libraries. No VM, snapshot, pending command or mock listener remained. The Mac verified the same archives but blocked execution because x86 translation is unverified. This did not test sign-in, Proton or a game.
 
+An anonymous SteamCMD query inside the Windows guest confirmed app `1042550` and its launch executable for Digimon Story Cyber Sleuth: Complete Edition. The store lists 6 GB of available space. Neither a local installation nor a licensed game launch has been verified.
+
 The earlier Mac Dolphin `fast --only dolphin --lane both` at `b4f98a8` took 254.2 s. Normal-speed local native samples measured 59.69/59.52 application fps versus 59.86/59.86 locally in the guest for requested Vulkan/OpenGL. These are capped, unmatched observations. No native stream, matched replay or unique-frame measurement exists yet. The full cross-host campaign has not started.
 
 ## One candidate
