@@ -18,13 +18,26 @@ The library is about 2,000 lines. All shader work is done by the `librashader` c
 The library is not told which texture is the game's picture. It finds it by two rules that hold for every emulator traced so far (`scripts/research/gl-draw-trace/gltrace.c` is the tool that prints a program's draws):
 
 1. **A texture whose pixels changed in three different frames is a game picture.** The program either uploaded new pixels or drew into it through a framebuffer. A texture of a menu or a font is filled once and then only read.
-2. **When the program draws into the window with a game picture bound** (texture units 0 to 3 are looked at), or copies a framebuffer that holds one into the window with `glBlitFramebuffer`, the library runs the presets over the picture and binds the result in the picture's place for that one draw.
+2. **When the program draws into the window with a game picture bound** (texture units 0 to 3 are looked at), or copies a framebuffer that holds one into the window with `glBlitFramebuffer`, the library runs the presets over the picture and binds the result in the picture's place for that one draw. A draw may read more than one game picture, and each is exchanged: SameBoy reads the current frame and the frame before to mix them.
+
+### A copy into the window
+
+A program that copies a framebuffer into the window with `glBlitFramebuffer` does one of two things, and the rectangles of the copy say which (`moves_whole_window` in `shader-common/src/areas.rs`, which the Vulkan layer uses too).
+
+- **The copy shows a picture** when it enlarges its source or fills only a part of the window. Flycast copies its 640x480 scene into a 2005x1504 part of the window. The source is the game picture, and the copy reads the presets' output in its place.
+- **The copy moves a finished window** when it reads the whole of an image that is as large as the window and writes the whole window. Azahar draws its two screens into such a renderbuffer in one context, and a second thread copies it into the window. The image then stands in for the window: a draw into it, in a frame with at most 8 draws into it, is treated like a draw into the window, and the later copy passes through unchanged. An image stops standing in when it was not copied for 120 frames.
+
+Textures, renderbuffers and the images that stand in for the window are kept for a whole group of contexts that share their objects, because the context that draws a picture need not be the one that shows the window.
 
 ### Measuring where the picture is shown
 
 A preset needs to know how large the picture is on the screen, and librashader needs the picture's top row first. Neither can be read from OpenGL state: melonDS places its screens with vertices under a viewport that covers the whole window, and a texture that an emulator drew may have its top row or its bottom row first (mGBA's has the bottom first, melonDS's the top). So the library measures both.
 
-About once a second (`PROBE_INTERVAL`), and whenever the window or the picture changes size, the library makes the program's own draw a second time. The second draw goes into a texture of the library's as large as the window, with a pattern bound in the picture's place: black, except for one screen of the picture, which gets brighter from its row 0 to its last row. The rectangle that comes out lit is where the program shows that screen, and the direction in which it gets brighter says which row is on top. The pixels are read back through a pixel buffer and a fence at a later swap, so the program never waits for the graphics card. Until the first measurement has arrived, which takes a few frames, the picture is shown without the presets. A measurement that finds nothing leaves the last good one in place.
+About once a second (every 60 frames, and every 300 frames once two measurements in a row agreed), and whenever the window or the picture changes size, the library repeats the program's own draw into textures of its own, each as large as the window. Each repeat has a different texture bound in the picture's place: a pattern whose red rises with the picture's x and whose green rises with its y, and then a black, a grey and a white texture. Where the pattern lands is where the program shows the screen. The directions in which red and green rise give the turn, so a picture on its side is measured too, and the values they rise between give the part of the picture that is shown.
+
+The black, grey and white repeats are what make this hold for any program (`shader-common/src/measure.rs`). A program may exchange the colour channels (melonDS shows blue where the texture stores red), may mix the picture with another one, and may do that mixing on colours raised to a power (SameBoy mixes the frame with the one before as light, with a power of 2.2). Between the black and the white result every colour of the pattern is known exactly, and where grey comes out between them gives the power. The measurement therefore reads what the program really does to the picture and nothing from OpenGL state.
+
+The pixels are read back through a pixel buffer and a fence at a later swap, so the program never waits for the graphics card, and the textures of a measurement exist only during the frame that measures. Until the first measurement has arrived, which takes a few frames, the picture is shown without the presets. A measurement that finds nothing leaves the last good one in place. `GAMER_OPENGL_SHADER_DEBUG=1` prints each measurement in one line, or the reason why there is none.
 
 A copy with `glBlitFramebuffer` states its own rectangle and direction, so it is not measured.
 
@@ -40,7 +53,8 @@ An emulator that keeps each screen in its own texture needs none of this; each t
 Details that matter when changing the code:
 
 - **The lookup functions are replaced too.** melonDS loads OpenGL with `dlopen` and asks `dlsym`, and then asks `glXGetProcAddress` for the rest, so it never calls an exported function. The library's `dlsym`, `glXGetProcAddress`, `glXGetProcAddressARB` and `eglGetProcAddress` hand out the library's functions for the names it replaces, including each other's names, and pass every other name through.
-- **The OpenGL state is saved and put back** around the presets and around a measurement: framebuffer bindings, program, vertex array, buffers, the first 16 texture units with their samplers, viewport, scissor rectangle, colour mask and six switches.
+- **The OpenGL state is saved and put back** around the presets and around a measurement: framebuffer bindings, program, vertex array, buffers, the first 16 texture units with their samplers, the first 16 numbered uniform buffer bindings, viewport, scissor rectangle, colour mask, clear colour, the row length and alignment for uploads, and six switches. librashader binds its uniform buffers to the numbered bindings and leaves them there; Dolphin and DuckStation then drew with librashader's buffer and showed one flat colour.
+- **The hook reaches OpenGL the way the program does** (`real_address`): first the address that the program itself got from a lookup function, then the next library in the load order, then a library by its file name. An AppImage may carry its own OpenGL libraries beside the guest's, and a call through the wrong one has no current context.
 - **The picture is always copied into a texture of the library's own before the presets read it.** Reading melonDS's texture directly gave a black picture.
 - **One renderer is kept for each OpenGL context of each thread**, because an emulator may draw each window from its own context.
 
@@ -52,7 +66,7 @@ The library opens `$XDG_RUNTIME_DIR/gamer-shader/opengl-<pid>.sock` at the first
 
 - **A program that does not present with OpenGL is not covered.** melonDS draws its window with Qt's software painter unless `UseGL = true` is set under `[Screen]` in `melonDS.toml`. mGBA falls back to a software display when it cannot create an OpenGL one. The emulator's configuration must select the OpenGL display.
 - **A program that draws its window through a framebuffer of a toolkit** (a Qt `QOpenGLWidget`) never draws the picture into framebuffer 0, so the library does not see the draw. No emulator tested does this; the trace tool shows it.
-- **A picture shown on its side** (a DS layout rotated by 90 degrees) is not measured and gets no presets.
+- **A program that is its own broken OpenGL setup stays broken.** The arm64 AppImage of mGBA 0.10.5 carries its own `libGLESv2.so.2` but not the `libGLdispatch.so.0` it was built with, so it uses the guest's, and mGBA shows an empty window with or without the hook (it prints "Unrecognized OpenGL version"). The x86-64 AppImage does not have this fault.
 - **Two screens shown at different sizes** both get the presets, but the smaller one is enlarged and made smaller again, which softens fine patterns such as scanlines on it.
 - **The repeated draw runs the program's shader a second time.** A presentation shader that writes somewhere besides its colour output would write twice. None is known.
 - **OpenGL before 3.3 and OpenGL ES before 3.0** are left alone, and the socket reports them as unsupported.
@@ -64,6 +78,8 @@ The library opens `$XDG_RUNTIME_DIR/gamer-shader/opengl-<pid>.sock` at the first
 
 `testing/opengl-shader/guest-test.sh` runs one emulator in the guest without the hook and with it, sends each request to the socket, and takes a screenshot of each state. It does not judge the pictures. `testing/opengl-shader/top-half.slangp` tints the top half of its input and exists to show which rectangle a preset was given and which way up.
 
+Results of 2026-12-16 are in the table of [arcade-status.md](arcade-status.md#shader-presets-by-emulator). They were judged by position with `top-half.slangp`, and by eye for the cases the table marks.
+
 Tested on 2026-12-15 in the Mac guest (6 CPUs, library built in the guest from commit `4c96e9b`). Each result was read from the screenshot's pixels by position: a grid of mean brightness for the tint, and the brightness of every pixel row for the scanlines. Nobody has looked at the pictures by eye yet.
 
 | Program | What the library found | Result |
@@ -72,4 +88,4 @@ Tested on 2026-12-15 in the Mac guest (6 CPUs, library built in the guest from c
 | melonDS 1.1 AppImage, `UseGL = true`, software renderer, `GAMER_SHADER_SOURCE_RES=256x192` | One 256x386 picture split into two screens, each shown 370x278 with its top row first | The tint covers the top half of the top screen and the top half of the bottom screen. The scanline preset changes the rows, but in this window each DS line is only 1.45 pixels high (278 / 192), so the scanlines cannot be told apart and show as a pattern that repeats every 3.2 pixels. A window at least twice as high is needed to judge them. |
 | The same with melonDS's OpenGL renderer at 3 times | One 768x1158 picture, split and reduced to 256x192 for each screen | The same pictures as with the software renderer. |
 
-Not tested: the picture by eye, frame rate and stream latency with the presets on, the library as built by `image/Dockerfile`, the Windows guest, an OpenGL ES program, a Wayland-native program, Dolphin's OpenGL backend (Dolphin showed a black window with the only test file at hand, with and without the hook), and any other DS layout than the default.
+Not tested: frame rate and stream latency with the presets on, the library as built by `image/Dockerfile` (the tests of 2026-12-16 put a library built in the dev container into a running guest), a window that changes size during play, and any other DS layout than the default.

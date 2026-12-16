@@ -926,10 +926,6 @@ impl State {
 
     /// Decides whether a texture that a composition pass sampled is one of the game's pictures.
     fn sampled_in_composition(&mut self, info: vk::DescriptorImageInfo) {
-        if let Some(picture) = self.pictures.get_mut(&info.image_view) {
-            picture.used = self.frame;
-            return;
-        }
         let Some(&image) = self.views.get(&info.image_view) else {
             return;
         };
@@ -941,15 +937,30 @@ impl State {
         {
             self.touch(image);
         }
+        if let Some(picture) = self.pictures.get_mut(&info.image_view) {
+            picture.used = self.frame;
+            return;
+        }
         let Some(state) = self.images.get(&image) else {
             return;
         };
         let extent = state.extent;
-        if state.window
-            || state.frames_written < PICTURE_FRAMES_WRITTEN
-            || extent.width.min(extent.height) < PICTURE_SIDE
-            || self.pictures.len() >= PICTURES
-        {
+        let refused = if state.window {
+            Some("it is a window image")
+        } else if state.frames_written < PICTURE_FRAMES_WRITTEN {
+            Some("the program wrote it in too few frames")
+        } else if extent.width.min(extent.height) < PICTURE_SIDE {
+            Some("it is too small")
+        } else if self.pictures.len() >= PICTURES {
+            Some("the layer follows as many pictures as it can")
+        } else {
+            None
+        };
+        if let Some(reason) = refused {
+            if self.tracing() {
+                let text = format!("not a picture: {}, {reason}", state.name);
+                self.note(None, text);
+            }
             return;
         }
         if self.debug {
