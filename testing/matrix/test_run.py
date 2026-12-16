@@ -51,6 +51,29 @@ class MatrixTests(unittest.TestCase):
                     self.assertEqual((home / '.local/share/eden/keys' / Path(key).name).read_bytes(), b'test fixture')
                 self.assertNotIn(b'test fixture', result.stdout)
 
+    def test_azahar_stages_keys_inside_isolated_data_home(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / run.REQUIRED['azahar'][0]
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b'fixture')
+            home = Path(directory) / 'profile'
+            settings = [str(home), directory, 'azahar', run.REQUIRED['azahar'], None]
+            script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+            subprocess.run([sys.executable, '-c', script], check=True, capture_output=True)
+            self.assertEqual((home / '.local/share/azahar-emu/sysdata/aes_keys.txt').read_bytes(), b'fixture')
+
+    def test_game_preflight_rejects_incomplete_or_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
+            (run.ROOT / 'steamapps').mkdir()
+            (run.ROOT / 'steamapps/appmanifest_2552430.acf').write_text('"appid" "2552430"\n"StateFlags" "2"')
+            (run.ROOT / 'Repack').mkdir()
+            (run.ROOT / 'Repack/private.txt').write_text('not an installer')
+            _, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
+            self.assertIn('Steam collection manifest incomplete', inventory['steam'][1])
+            self.assertIn('KH II executable not verified', inventory['steam'][1])
+            self.assertIn('local authorized repack missing', inventory['repack'][1])
+            self.assertNotIn(directory, str(inventory))
+
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
             (run.ROOT / 'Emulators').mkdir()
@@ -89,6 +112,41 @@ class MatrixTests(unittest.TestCase):
                 if count == 100:
                     self.assertEqual(frames['app_fps'], 100)
                     self.assertEqual(frames['frame_ms_p95'], 10)
+
+    def test_cleanup_preserves_original_failure_and_drains_owned_launch(self):
+        for failure in ('stop', 'cancel', 'wait', 'window', 'lost', 'none'):
+            with self.subTest(failure=failure):
+                case = next(run.select_cases('fast', ['control'], set()))
+                case.update(lane='gamer', refresh_hz='')
+                session = {'inventory': {'control': ({}, [])}, 'clean': True}
+                dialog = {'windows': [{'title': 'Setup wizard'}]}
+                stop = OSError('private path') if failure == 'stop' else {'status': 'running'}
+                cancel = OSError('private path') if failure == 'cancel' else {}
+                result = {'finished': {'reason': 'lost' if failure == 'lost' else 'cancelled'}, 'markers': []}
+                with patch.object(run, 'queue', return_value='owned'), patch.object(run, 'run', side_effect=[{}, dialog, stop, dialog if failure == 'window' else {'windows': []}]), patch.object(run, 'call', side_effect=[{'finished': None}, {'finished': None}, cancel]) as request, patch.object(run, 'wait', return_value=result) as wait:
+                    if failure == 'wait':
+                        wait.side_effect = run.InvalidRun('deadline')
+                    run.run_case(case, session)
+                request.assert_called_with('commands/owned/cancel', {})
+                wait.assert_called_once_with('owned', 35)
+                self.assertEqual(session['clean'], failure == 'none')
+                self.assertEqual(case['status'], 'INVALID')
+                self.assertTrue(case['notes'].startswith('setup or error dialog'))
+                self.assertNotIn('private', case['notes'])
+                if failure != 'none':
+                    self.assertIn('; ', case['notes'])
+
+    def test_finished_launch_skips_stop_and_preserves_application_exit(self):
+        case = next(run.select_cases('fast', ['control'], set()))
+        case.update(lane='gamer', refresh_hz='')
+        session = {'inventory': {'control': ({}, [])}, 'clean': True}
+        record = {'finished': {'reason': 'exited', 'exit_code': 0, 'log_tail': 'private'},
+                  'markers': [{'kind': 'result', 'data': {'exit_code': 42}}]}
+        with patch.object(run, 'queue', return_value='owned'), patch.object(run, 'run', side_effect=[{}, {'windows': []}]) as procedure, patch.object(run, 'call', return_value=record), patch.object(run, 'wait', return_value=record):
+            run.run_case(case, session)
+        self.assertEqual([call.args[0] for call in procedure.call_args_list], ['configure', 'action'])
+        self.assertTrue(session['clean'])
+        self.assertEqual(case['notes'], 'launch ended before window; application exit 42')
 
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})

@@ -1,4 +1,4 @@
-"""Run baseline 21 checks from a private gamer-build directory, never the user's live arcade."""
+"""Check the storage candidate in a private gamer-build directory, never the user's live arcade."""
 
 import argparse
 import csv
@@ -17,6 +17,7 @@ import time
 import tempfile
 import unicodedata
 import urllib.request
+from collections import Counter
 from contextlib import ExitStack
 from datetime import datetime, timezone
 from pathlib import Path
@@ -130,8 +131,13 @@ def preflight(host, cases):
             shared.append('missing uv or mocks')
         if not available(6399):
             shared.append('test Redis offline on port 6399')
-        if available(18780) or available(18791) or (STATE / 'environment.json').exists():
+        if any(map(available, (18780, 18791, 18783))) or (STATE / 'environment.json').exists():
             shared.append('matrix state busy; inspect prior session')
+        with socket.socket(type=socket.SOCK_DGRAM) as stream_port:
+            try:
+                stream_port.bind(('', 9777))
+            except OSError:
+                shared.append('stream port busy; check for an existing VM')
         if not BASE.exists() or shutil.disk_usage(BASE).free < 10 * 2**30:
             shared.append('need 10 GiB free for boot')
 
@@ -171,14 +177,27 @@ def preflight(host, cases):
         # Check the Steam app manifest, selected title, compatibility runtime and local package readiness without downloading games or exposing private values.
         if name in ('steam', 'repack'):
             if name == 'steam':
-                steam = Path(os.getenv('MATRIX_STEAM', str(Path.home() / 'Library/Application Support/Steam' if MAC else Path('C:/Program Files (x86)/Steam'))))
-                if not present(steam / 'steamapps/appmanifest_2552430.acf'):
+                library = Path.home() / ('Library/Application Support/Steam' if MAC else '.local/share/Steam')
+                steamapps = Path(os.getenv('MATRIX_STEAM', 'C:/Program Files (x86)/Steam' if WINDOWS else str(library))) / 'steamapps'
+                manifest = steamapps / 'appmanifest_2552430.acf'
+                if not present(manifest):
                     problems.append('Steam collection 2552430 not installed in selected library')
-                problems.append('guest Steam, Proton and KH II launch selection unverified')
+                else:
+                    fields = dict(re.findall(r'"(appid|StateFlags|installdir|buildid)"\s*"([^"]+)"', manifest.read_text(encoding='utf8', errors='replace')))
+                    folder = fields.get('installdir', '')
+                    if fields.get('appid') != '2552430' or fields.get('StateFlags') != '4' or not fields.get('buildid', '').isdigit():
+                        problems.append('Steam collection manifest incomplete')
+                    if not folder or folder in ('.', '..') or re.search(r'[/\\:]', folder) or not present(steamapps / 'common' / folder / 'KINGDOM HEARTS II FINAL MIX.exe'):
+                        problems.append('KH II executable not verified')
+                if not present(ROOT / 'Tools/Steam/steamcmd_linux.tar.gz'):
+                    problems.append('Linux SteamCMD archive missing')
+                problems.append('guest Steam and KH II launch selection unverified')
             else:
-                if not any(map(present, (ROOT / 'Repack').glob('*'))):
+                if not any(path.suffix.lower() in ('.exe', '.7z', '.rar', '.zip', '.iso') and present(path) for path in (ROOT / 'Repack').rglob('*')):
                     problems.append('local authorized repack missing')
-                problems.append('compatibility runtime and launch selection unverified')
+                problems.append('isolated installer and launch selection unverified')
+            if not present(ROOT / 'Tools/Proton/proton'):
+                problems.append('guest Proton not staged')
             if MAC:
                 problems.append('x86 translation unverified')
 
@@ -228,6 +247,13 @@ class InvalidRun(Exception):
     """A controlled test failure whose fixed message is safe to export."""
 
 
+RUN_ERRORS = (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError)
+
+
+def diagnostic(error):
+    return str(error) if isinstance(error, InvalidRun) else type(error).__name__
+
+
 def call(path, body=None):
     request = urllib.request.Request(BACKEND + '/admin/' + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     with urllib.request.urlopen(request, timeout=10) as response:
@@ -254,7 +280,10 @@ def run(kind, parameters=None, timeout=90, **extra):
     record = wait(queue(kind, parameters or {}, **extra), timeout)
     if record['status'] != 'succeeded':
         raise InvalidRun(kind + ' failed')
-    return next(marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result')
+    result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), None)
+    if result is None:
+        raise InvalidRun(kind + ' missing result')
+    return result
 
 
 def stop_child(process):
@@ -358,9 +387,9 @@ for relative in required:
     source = root / relative
     if not source.is_file() or not source.stat().st_size:
         raise ValueError('missing guest input')
-    if name in ('eden','ryujinx'):
-        keys = '.local/share/eden/keys' if name == 'eden' else '.config/Ryujinx/system'
-        destination = home / keys / source.name
+    keys = {'eden': '.local/share/eden/keys', 'ryujinx': '.config/Ryujinx/system', 'azahar': '.local/share/azahar-emu/sysdata'}
+    if name in keys:
+        destination = home / keys[name] / source.name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
         if not filecmp.cmp(source, destination, shallow=False):
@@ -458,16 +487,17 @@ def run_case(case, session):
                 raise InvalidRun('probe display not ready')
             if client.poll() is not None:
                 raise InvalidRun('probe exited before launch')
+        session['clean'] = False
         launch = queue('launch', params)
+        command = 'commands/' + launch
         try:
             # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
             deadline = time.monotonic() + (15 if '-fast-' in identifier else 45)
             # Without a connected display, the compositor can hide a running game from list_windows.
             visible = not refresh and name == 'dolphin'
             while not visible and time.monotonic() < deadline:
-                if call('commands/' + launch)['finished'] is not None:
-                    case.update(status='FAIL', notes='launch ended before sample')
-                    return
+                if call(command)['finished'] is not None:
+                    raise InvalidRun('launch ended before window')
                 windows = run('action', {'action': 'list_windows'})['windows']
                 if any(re.search('error|missing keys|setup wizard|failed', window['title'], re.I) for window in windows):
                     case.update(status='INVALID', notes='setup or error dialog')
@@ -486,13 +516,11 @@ def run_case(case, session):
             while time.monotonic() < deadline:
                 if refresh and client.poll() is not None:
                     raise InvalidRun('probe ended before sample completed')
-                if call('commands/' + launch)['finished'] is not None:
-                    case.update(status='FAIL', notes='early exit')
-                    return
+                if call(command)['finished'] is not None:
+                    raise InvalidRun('launch ended during sample')
                 time.sleep(0.5)
-            if call('commands/' + launch)['finished'] is not None:
-                case.update(status='FAIL', notes='early exit')
-                return
+            if call(command)['finished'] is not None:
+                raise InvalidRun('launch ended during sample')
             if refresh:
                 if case['preset'] == 'top-half':
                     capture = run('action', {'action': 'screenshot'})['file']
@@ -518,7 +546,7 @@ def run_case(case, session):
                             small = shot.convert('RGB').resize((160, 100))
                             # A red top half is evidence for manual review, not proof of correct game bounds.
                             pixels = [red >= 126 and green <= 129 and blue <= 129 and red - green >= 40
-                                      for red, green, blue in small.getdata()]
+                                      for red, green, blue in (small.get_flattened_data() if hasattr(small, 'get_flattened_data') else small.getdata())]
                             case['visual_input_check'] = f'tint candidates top {sum(pixels[:8000])/80:.1f}% bottom {sum(pixels[8000:])/80:.1f}%; review'
                     except (ImportError, OSError):
                         case['visual_input_check'] = 'image analysis unavailable; review'
@@ -527,16 +555,37 @@ def run_case(case, session):
             else:
                 case['status'] = 'UNMATCHED'
                 case['notes'] = case.get('notes', '') + 'confirm gameplay and API'
+        except RUN_ERRORS as error:
+            case.update(status='INVALID', notes=diagnostic(error))
         finally:
             # Always stop this test's application and verify cleanup before reusing the environment, including after a timeout or interruption.
-            session['clean'] = False
-            run('stop', {'timeout_seconds': 3}, timeout=25)
-            if call('commands/' + launch)['finished'] is None:
-                call('commands/' + launch + '/cancel', {})
-            wait(launch, 35)
-            if run('action', {'action': 'list_windows'})['windows']:
-                raise InvalidRun('window survived cleanup')
-            session['clean'] = True
+            cleanup = []
+            try:
+                if call(command)['finished'] is None:
+                    run('stop', {'timeout_seconds': 3}, timeout=25)
+            except RUN_ERRORS as error:
+                cleanup.append('stop: ' + diagnostic(error))
+            finally:
+                # The mock accepts cancellation even if the launch finished between the status check and the request.
+                try:
+                    call(command + '/cancel', {})
+                except RUN_ERRORS as error:
+                    cleanup.append('cancel: ' + diagnostic(error))
+                try:
+                    record = wait(launch, 35)
+                    if record['finished']['reason'] not in ('exited', 'cancelled'):
+                        raise InvalidRun('launch termination unconfirmed')
+                    if run('action', {'action': 'list_windows'})['windows']:
+                        raise InvalidRun('window survived cleanup')
+                    session['clean'] = not cleanup
+                    if case.get('status') == 'INVALID':
+                        exit_code = next((marker['data'].get('exit_code') for marker in record['markers'] if marker['kind'] == 'result'), None)
+                        if isinstance(exit_code, int):
+                            case['notes'] += f'; application exit {exit_code}'
+                except RUN_ERRORS as error:
+                    cleanup.append('verify: ' + diagnostic(error))
+            if cleanup:
+                case.update(status='INVALID', notes='; '.join([case.get('notes', 'interrupted'), *cleanup]))
         if name == 'dolphin' and case['status'] == 'UNMATCHED':
             reader = FRAME_READER.read_text(encoding='utf8').replace('sys.argv[1]', repr(profile)).replace('sys.argv[2:]', repr([warmup, case['seconds']]))
             frames = run('action', script=reader)
@@ -546,7 +595,7 @@ def run_case(case, session):
                 case.update(status='INVALID', notes='insufficient Dolphin frame log')
 
 
-# OUTLINED: report
+# IMPLEMENTED: report
 def report(sample, output):
     """Save one `sample` in the private run directory `output` and refresh the export."""
     # Append a sanitized row matching testing/results.csv immediately, leaving unknown counters empty and keeping raw evidence private.
@@ -575,6 +624,7 @@ def report(sample, output):
 def main():
     """Run check, fast, full or timed samples and return a status suitable for unattended use."""
     # Discover the host and default test folders, select the requested scope and run the same preflight for all three commands.
+    started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('profile', choices=['check', 'fast', 'full', 'benchmark', 'exhaustive'])
     parser.add_argument('--only', choices=CASES)
@@ -593,7 +643,7 @@ def main():
     signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes())
     if lane != 'gamer' and present(NATIVE_DOLPHIN):
         signature.update(digest(NATIVE_DOLPHIN).encode())
-    for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores'):
+    for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores', 'Repack', 'Tools'):
         for path in sorted((ROOT / folder).rglob('*')):
             info = path.stat()
             signature.update(str((path, info.st_size, info.st_mtime_ns)).encode())
@@ -614,10 +664,19 @@ def main():
             output.rename(directory / f'{prefix.name}-{time.time_ns()}.csv')
         identity.write_text(signature.hexdigest())
     # For check, export the readiness report and estimated duration without booting a guest or launching an application.
-    presets = {label: next((path.name for path in (ROOT / 'presets').glob('*.slangp') if path.name in (label+'.slangp', 'TESTAID-'+label+'.slangp')), '') for label in ('top-half', 'scanline')}
-    if profile == 'check':
-        print('Scanline preset:', 'found' if presets['scanline'] else 'missing')
+    presets = {}
+    folder = ROOT / 'presets'
+    for label, shader, preset_hash, shader_hash in (
+        ('top-half', 'top-half.slang', 'e78b88093f02b7713a2d26f1122be35f74086522d210adce093b09d276c9a709', 'f26c09abb174b753fdf1de3d2e6bea64554ba8a61ea627769538997b31da5b9d'),
+        ('scanline', 'shaders/scanline.slang', '33768f5bbce0b53ada4fc73dc5ff13e6dfba6990b4d8fe27e87ece50024a2623', 'da370348885169d437a53af3e64a064adb4019ff52eabc9ae1a282fc96170ba0'),
+    ):
+        paths = [folder / (prefix + label + '.slangp') for prefix in ('', 'TESTAID-')]
+        presets[label] = next((path.name for path in paths if present(path) and digest(path) == preset_hash
+                               and present(folder / shader) and digest(folder / shader) == shader_hash), '')
+        if profile == 'check':
+            print(label, 'verified' if presets[label] else 'missing or wrong preset or shader')
     pending = []
+    readiness = Counter()
     failed = incomplete
     for selected in (['native', 'gamer'] if lane == 'both' else [lane]):
         done = {(pair, number) for previous_lane, pair, number in previous if previous_lane == selected}
@@ -644,23 +703,24 @@ def main():
             if errors or profile == 'check':
                 case.update(status='BLOCKED' if errors else 'UNMATCHED', notes='; '.join(errors) or 'preflight ready; not run', seconds=0)
                 report(case, output)
+                readiness['blocked' if errors else 'ready'] += 1
                 failed |= bool(errors)
             else:
                 pending.append(case)
     if profile == 'check':
-        print(f'Preflight only. Export: {output.name}')
+        print(f'Preflight only: {readiness["ready"]} ready, {readiness["blocked"]} blocked. Host total: {time.monotonic() - started:.1f} s. Export: {output.name}')
     else:
         print(f'{len(pending)} runnable samples; minimum sample time {sum(case["seconds"] for case in pending)} s. Export: {output.name}', flush=True)
     for case in [sample for sample in pending if sample['lane'] == 'native']:
         try:
             run_case(case, {'inventory': inventory})
-        except (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError) as error:
-            case.update(status='INVALID', notes=str(error) if isinstance(error, InvalidRun) else type(error).__name__)
+        except RUN_ERRORS as error:
+            case.update(status='INVALID', notes=diagnostic(error))
         report(case, output)
         failed |= case['status'] != 'PASS'
     pending = [sample for sample in pending if sample['lane'] == 'gamer']
     if not pending:
-        return int(failed or any(pair[0].split('-')[2] != 'control' for pair in previous))
+        return int(failed)
     # Reuse a verified boot and probe where safe, isolate trial state and checkpoint every result so an interruption does not lose a batch.
     STATE.mkdir(mode=0o700, exist_ok=True)
     environment = dict(os.environ, PYTHONUTF8='1', NO_COLOR='1', PUNKTFUNK_CONFIG_DIR=str(STATE / 'probe'), PATH=str(UV.parent) + os.pathsep + os.environ['PATH'])
@@ -669,9 +729,9 @@ def main():
         session = dict(env=environment, inventory=inventory, cached={}, clean=True, presets=presets)
         try:
             session['address'] = connect(stack, environment)
-        except (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError) as error:
+        except RUN_ERRORS as error:
             session['clean'] = False
-            print('Startup failed:', str(error) if isinstance(error, InvalidRun) else type(error).__name__)
+            print('Startup failed:', diagnostic(error))
         # Continue independent cases after a failure and stop the affected group if cleanup or measurement integrity fails.
         for case in sorted(pending, key=lambda row: str(row['refresh_hz'])):
             if not session['clean'] or shutil.disk_usage(BASE).free < 10 * 2**30:
@@ -679,12 +739,12 @@ def main():
             else:
                 try:
                     run_case(case, session)
-                except (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError) as error:
-                    case.update(status='INVALID', notes=str(error) if isinstance(error, InvalidRun) else type(error).__name__)
+                except RUN_ERRORS as error:
+                    case.update(status='INVALID', notes=diagnostic(error))
             report(case, output)
             failed |= case['status'] != 'PASS'
     # Release only resources this run started and report the export location and a nonzero exit for failed or incomplete required checks.
-    print(f'Host space used: {(before - shutil.disk_usage(BASE).free) / 2**20:.1f} MiB. Export: {output.name}')
+    print(f'Host total: {time.monotonic() - started:.1f} s. Host space used: {(before - shutil.disk_usage(BASE).free) / 2**20:.1f} MiB. Export: {output.name}')
     return int(failed or (STATE / 'environment.json').exists())
 
 
