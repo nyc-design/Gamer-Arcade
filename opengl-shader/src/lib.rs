@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex, Once};
 
 use gamer_shader_common::areas::{screen_areas, Area};
 use gamer_shader_common::control::{self, current_settings, wanted, Settings};
-use gamer_shader_common::measure::{measure, part_of, Placement, Turn, CHANNELS_AS_STORED};
+use gamer_shader_common::measure::{
+    measure, part_of, Placement, Reading, Turn, CHANNELS_AS_STORED,
+};
 use glow::HasContext;
 use librashader::presets::{ShaderFeatures, ShaderPreset};
 use librashader::runtime::gl::{FilterChain, FilterChainOptions, GLImage};
@@ -344,35 +346,50 @@ const PROBE_INTERVAL: u64 = 60;
 /// No texture of the hook is made larger than this in either direction.
 const MAXIMUM_TEXTURE_SIZE: u64 = 8192;
 
-/// What is kept for measuring where one game picture is shown; see `Renderer::probe`.
+/// A measurement of where the program shows a game picture, which `gamer_shader_common::measure` reads.
 #[derive(Default)]
 struct Probe {
-    /// For each screen, the pattern that stands in for the picture.
-    patterns: Vec<glow::Texture>,
-    /// For each screen, what the program's draws are repeated into.
+    /// The textures that stand in for the picture while the program's draws are repeated: a black one, then
+    /// for each screen one that is white in the screen's area and one that holds the pattern there.
+    stand_ins: Vec<glow::Texture>,
+    /// For each of `stand_ins`, what the program's draws are repeated into. Both exist only during the frame
+    /// of a measurement, because each target is as large as the window.
     targets: Vec<(glow::Framebuffer, glow::Texture)>,
-    /// The picture size and the window size that `patterns` and `targets` were made for.
+    /// The picture size, the window size and the screens' areas of the picture that were last measured.
     made_for: ((u32, u32), (u32, u32)),
-    /// For each screen, the area of the picture that its pattern stands in for.
     areas: Vec<Area>,
     /// The frame in which the program's draws are repeated into `targets`.
     drawing_frame: u64,
     /// The frame in which the last measurement began.
     started_frame: u64,
+    /// How many measurements in a row found what the one before had found.
+    unchanged: u32,
     /// A measurement that the graphics card has not finished: one buffer of pixels for each target, the fence
     /// that tells when they are filled, and the size of the targets.
     pending: Option<(Vec<glow::Buffer>, glow::Fence, (u32, u32))>,
 }
 
 impl Probe {
-    unsafe fn free(&mut self, gl: &glow::Context) {
-        for pattern in self.patterns.drain(..) {
-            gl.delete_texture(pattern);
+    /// The frames to wait before the next measurement: few while the layout is new, more once it holds.
+    fn interval(&self) -> u64 {
+        match self.unchanged {
+            0 | 1 => PROBE_INTERVAL,
+            _ => PROBE_INTERVAL * 5,
+        }
+    }
+
+    unsafe fn free_textures(&mut self, gl: &glow::Context) {
+        for stand_in in self.stand_ins.drain(..) {
+            gl.delete_texture(stand_in);
         }
         for (framebuffer, target) in self.targets.drain(..) {
             gl.delete_framebuffer(framebuffer);
             gl.delete_texture(target);
         }
+    }
+
+    unsafe fn free(&mut self, gl: &glow::Context) {
+        self.free_textures(gl);
         if let Some((buffers, fence, _)) = self.pending.take() {
             for buffer in buffers {
                 gl.delete_buffer(buffer);
@@ -381,6 +398,7 @@ impl Probe {
         }
         self.made_for = ((0, 0), (0, 0));
         self.areas.clear();
+        self.unchanged = 0;
     }
 }
 
@@ -620,6 +638,14 @@ struct Substituted {
     original: Option<glow::Texture>,
 }
 
+/// A game picture that a draw of the program reads: its texture, its size and the texture units it is bound to.
+struct Read {
+    name: u32,
+    record: TextureRecord,
+    size: (u32, u32),
+    units: Vec<u32>,
+}
+
 /// For a copy into the window: the presets' output and its shape, the game picture's size and the output's size.
 type ShadedCopy = (glow::Texture, Shape, (u32, u32), (u32, u32));
 
@@ -663,13 +689,20 @@ thread_local! {
 /// Runs `action` with the `Renderer` of the context that is current in this thread. Returns None, without
 /// running it, when there is no context or when the hook's own drawing is what called.
 fn with_renderer<R>(action: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
-    let (context, binding) = unsafe { current_context() }?;
+    let Some((context, binding)) = (unsafe { current_context() }) else {
+        note("call without a current context");
+        return None;
+    };
     RENDERERS.with(|renderers| {
         let mut renderers = renderers.try_borrow_mut().ok()?;
         let renderer = renderers
             .entry(context)
             .or_insert_with(|| unsafe { Renderer::new(binding, context) });
-        catch_unwind(AssertUnwindSafe(|| action(renderer))).ok()
+        let result = catch_unwind(AssertUnwindSafe(|| action(renderer)));
+        if result.is_err() {
+            note("call that failed inside this library");
+        }
+        result.ok()
     })
 }
 
@@ -830,26 +863,23 @@ impl Renderer {
     }
 
     /// Called before every draw of the program. A draw into a framebuffer marks its texture as changed. A draw into
-    /// the window that reads a game picture gets the presets' output bound in the picture's place. `repeat_draw`
-    /// makes the program's draw once more; a probe uses it to measure where the picture is shown.
-    unsafe fn before_draw(&mut self, repeat_draw: &dyn Fn()) -> Option<Substituted> {
+    /// the window gets the presets' output bound in the place of every game picture that it reads (a program may
+    /// read two, as SameBoy does to mix a frame with the one before). `repeat_draw` makes the program's draw once
+    /// more; a probe uses it to measure where a picture is shown. Returns what `after_draw` must put back.
+    unsafe fn before_draw(&mut self, repeat_draw: &dyn Fn()) -> Vec<Substituted> {
         if self.draw_framebuffer != 0 {
             if let Some(&attachment) = self.attachments.get(&self.draw_framebuffer) {
                 self.updated(attachment);
             }
-            return None;
+            return Vec::new();
         }
-        if !self.active() {
-            return None;
-        }
+        let Some(window) = self.window_size.filter(|_| self.active()) else {
+            return Vec::new();
+        };
         let gl = self.gl.clone();
-        let units = self.sampled_units();
-        if units.is_empty() {
-            return None;
-        }
         let active_unit = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
-        let mut found = None;
-        for (unit, shape) in units {
+        let mut pictures: Vec<Read> = Vec::new();
+        for (unit, shape) in self.sampled_units() {
             gl.active_texture(glow::TEXTURE0 + unit);
             let name = texture_name(gl.get_parameter_texture(shape.binding()));
             if name == 0 {
@@ -857,43 +887,65 @@ impl Renderer {
             }
             // The texture is bound to this shape's target, which settles its shape.
             self.shaped(name, shape);
-            if let Some(record) = self.game_picture(name) {
-                let size = shape.bound_size(&gl);
-                if size.0 >= GAME_PICTURE_MINIMUM && size.1 >= GAME_PICTURE_MINIMUM {
-                    found = Some((unit, name, size, record));
-                    break;
-                }
+            let Some(record) = self.game_picture(name) else {
+                continue;
+            };
+            if let Some(picture) = pictures.iter_mut().find(|picture| picture.name == name) {
+                picture.units.push(unit);
+                continue;
+            }
+            let size = shape.bound_size(&gl);
+            if size.0 >= GAME_PICTURE_MINIMUM && size.1 >= GAME_PICTURE_MINIMUM {
+                pictures.push(Read {
+                    name,
+                    record,
+                    size,
+                    units: vec![unit],
+                });
             }
         }
         gl.active_texture(active_unit);
-        let (unit, name, size, record) = found?;
-        if !self.source_for(name, record) {
-            return None;
+        pictures.retain(|picture| self.source_for(picture.name, picture.record));
+
+        // Every picture is measured while the others are still the program's own textures.
+        for picture in &pictures {
+            let (_, areas) = screen_areas(picture.size, self.native_size);
+            self.probe(picture, &areas, window, repeat_draw);
         }
-        let window = self.window_size?;
-        let (_, areas) = screen_areas(size, self.native_size);
-        self.probe(name, record.shape, size, &areas, window, unit, repeat_draw);
-        // Until the first probe has been read, nothing is known about where the picture is shown.
-        let placements = self.sources.get(&name)?.placements.clone();
-        if placements.len() != areas.len() {
-            return None;
+        let mut substituted = Vec::new();
+        for picture in &pictures {
+            let (_, areas) = screen_areas(picture.size, self.native_size);
+            // Until the first probe has been read, nothing is known about where the picture is shown.
+            let placements = match self.sources.get(&picture.name) {
+                Some(source) if source.placements.len() == areas.len() => source.placements.clone(),
+                _ => continue,
+            };
+            let shape = picture.record.shape;
+            let Some((output, _)) = self.shade(picture.name, shape, picture.size, &placements)
+            else {
+                continue;
+            };
+            for &unit in &picture.units {
+                gl.active_texture(glow::TEXTURE0 + unit);
+                gl.bind_texture(shape.target(), Some(output));
+                substituted.push(Substituted {
+                    unit,
+                    shape,
+                    original: texture_handle(picture.name),
+                });
+            }
         }
-        let (output, _) = self.shade(name, record.shape, size, &placements)?;
-        gl.active_texture(glow::TEXTURE0 + unit);
-        gl.bind_texture(record.shape.target(), Some(output));
         gl.active_texture(active_unit);
-        Some(Substituted {
-            unit,
-            shape: record.shape,
-            original: texture_handle(name),
-        })
+        substituted
     }
 
-    unsafe fn after_draw(&mut self, substituted: Substituted) {
+    unsafe fn after_draw(&mut self, substituted: Vec<Substituted>) {
         let gl = &self.gl;
         let active_unit = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
-        gl.active_texture(glow::TEXTURE0 + substituted.unit);
-        gl.bind_texture(substituted.shape.target(), substituted.original);
+        for substituted in substituted {
+            gl.active_texture(glow::TEXTURE0 + substituted.unit);
+            gl.bind_texture(substituted.shape.target(), substituted.original);
+        }
         gl.active_texture(active_unit);
     }
 
@@ -936,112 +988,110 @@ impl Renderer {
         }
     }
 
-    /// Measures where the program's draws show each screen of game picture `name`. When a measurement is due, the
-    /// program's draw is made once more for each screen, into a texture of the hook's as large as the window, with
-    /// a pattern bound to texture unit `unit` in the picture's place. The pattern is black except for that screen,
-    /// which gets brighter from its row 0 to its last row. `read_probes` reads the result at a later swap.
-    #[allow(clippy::too_many_arguments)]
+    /// Measures where the program's draws show each of the screens `areas` of game picture `picture`. When a
+    /// measurement is due, the program's draw is made once more for each of the probe's stand-in textures, with
+    /// that texture bound in the picture's place, into a texture of the hook's as large as the window.
+    /// `read_probes` reads the result at a later swap.
     unsafe fn probe(
         &mut self,
-        name: u32,
-        shape: Shape,
-        size: (u32, u32),
+        picture: &Read,
         areas: &[Area],
         window: (u32, u32),
-        unit: u32,
         repeat_draw: &dyn Fn(),
     ) {
         let gl = self.gl.clone();
         let frame = self.frame;
         let embedded = self.embedded;
+        let (size, shape) = (picture.size, picture.record.shape);
         let copier = &mut self.copier;
-        let source = self.sources.entry(name).or_default();
+        let source = self.sources.entry(picture.name).or_default();
         let probe = &mut source.probe;
         let fits = probe.made_for == (size, window) && probe.areas == areas;
-        let first_draw = probe.drawing_frame != frame;
-        if first_draw {
-            let due = !fits || frame - probe.started_frame >= PROBE_INTERVAL;
+        if probe.drawing_frame != frame {
+            let due = !fits || frame - probe.started_frame >= probe.interval();
             if probe.pending.is_some() || !due {
                 return;
             }
-        }
-        let saved = SavedState::save(&gl, self.embedded);
-        let made = (|| -> Result<(), String> {
-            if !first_draw {
-                return Ok(());
-            }
-            gl.disable(glow::SCISSOR_TEST);
-            gl.color_mask(true, true, true, true);
             if !fits {
                 probe.free(&gl);
-                for area in areas {
-                    let pattern = new_texture(&gl, size, shape)?;
-                    let framebuffer = gl.create_framebuffer()?;
-                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
-                    shape.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(pattern));
+            }
+            let saved = SavedState::save(&gl, embedded);
+            let made = (|| -> Result<(), String> {
+                gl.color_mask(true, true, true, true);
+                if copier.is_none() {
+                    *copier = Some(Copier::new(&gl)?);
+                }
+                let framebuffer = gl.create_framebuffer()?;
+                gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
+                // The black texture first, then a white area and a pattern for each screen.
+                let kinds = std::iter::once(None).chain(
+                    areas
+                        .iter()
+                        .flat_map(|area| [Some((area, false)), Some((area, true))]),
+                );
+                for kind in kinds {
+                    let stand_in = new_texture(&gl, size, shape)?;
+                    probe.stand_ins.push(stand_in);
+                    shape.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(stand_in));
+                    gl.disable(glow::SCISSOR_TEST);
                     gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
-                    // The pattern covers the screen's area of the picture; the rest stays black.
-                    if copier.is_none() {
-                        *copier = Some(Copier::new(&gl)?);
+                    let Some((area, pattern)) = kind else {
+                        continue;
+                    };
+                    let rectangle =
+                        [area.x, area.y, area.width, area.height].map(|side| side as i32);
+                    if let (true, Some(copier)) = (pattern, copier.as_mut()) {
+                        let colours = colour_matrix(CHANNELS_AS_STORED, false);
+                        copier.draw(&gl, embedded, None, colours, Turn::UPRIGHT, rectangle)?;
+                    } else {
+                        gl.enable(glow::SCISSOR_TEST);
+                        gl.scissor(rectangle[0], rectangle[1], rectangle[2], rectangle[3]);
+                        gl.clear_buffer_f32_slice(glow::COLOR, 0, &[1.0, 1.0, 1.0, 1.0]);
                     }
-                    if let Some(copier) = copier.as_mut() {
-                        copier.draw(
-                            &gl,
-                            embedded,
-                            None,
-                            colour_matrix(CHANNELS_AS_STORED, false),
-                            Turn::UPRIGHT,
-                            [
-                                area.x as i32,
-                                area.y as i32,
-                                area.width as i32,
-                                area.height as i32,
-                            ],
-                        )?;
-                    }
-                    gl.delete_framebuffer(framebuffer);
-                    probe.patterns.push(pattern);
-
+                }
+                gl.disable(glow::SCISSOR_TEST);
+                gl.delete_framebuffer(framebuffer);
+                for _ in 0..probe.stand_ins.len() {
                     let target = new_texture(&gl, window, Shape::Flat)?;
                     let framebuffer = gl.create_framebuffer()?;
-                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
-                    gl.framebuffer_texture_2d(
-                        glow::DRAW_FRAMEBUFFER,
-                        glow::COLOR_ATTACHMENT0,
-                        glow::TEXTURE_2D,
-                        Some(target),
-                        0,
-                    );
                     probe.targets.push((framebuffer, target));
+                    gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
+                    Shape::Flat.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(target));
+                    gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
                 }
-                probe.made_for = (size, window);
-                probe.areas = areas.to_vec();
+                Ok(())
+            })();
+            saved.restore(&gl);
+            if let Err(error) = made {
+                probe.free(&gl);
+                self.status = Some(format!("error measuring the picture: {error}"));
+                return;
             }
-            for &(framebuffer, _) in &probe.targets {
-                gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
-                gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
-            }
+            probe.made_for = (size, window);
+            probe.areas = areas.to_vec();
             probe.drawing_frame = frame;
             probe.started_frame = frame;
-            Ok(())
-        })();
-        saved.restore(&gl);
-        if let Err(error) = made {
-            probe.free(&gl);
-            self.status = Some(format!("error measuring the picture: {error}"));
-            return;
         }
 
-        // The program's own state stays as it is, except for what would keep the pattern from being drawn plainly.
-        for (pattern, (framebuffer, _)) in probe.patterns.iter().zip(&probe.targets) {
-            gl.active_texture(glow::TEXTURE0 + unit);
-            gl.bind_texture(shape.target(), Some(*pattern));
+        // The program's own state stays as it is, except for what would keep a stand-in from being drawn plainly.
+        // Every repeat starts from the same state, so that the stand-in is all that differs between them.
+        let saved = SavedState::save(&gl, embedded);
+        for (stand_in, (framebuffer, _)) in probe.stand_ins.iter().zip(&probe.targets) {
+            for &unit in &picture.units {
+                gl.active_texture(glow::TEXTURE0 + unit);
+                gl.bind_texture(shape.target(), Some(*stand_in));
+            }
+            gl.active_texture(saved.active_texture);
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(*framebuffer));
             gl.color_mask(true, true, true, true);
             for switch in [glow::BLEND, glow::DEPTH_TEST, glow::STENCIL_TEST] {
                 gl.disable(switch);
             }
             repeat_draw();
+        }
+        for &unit in &picture.units {
+            gl.active_texture(glow::TEXTURE0 + unit);
+            gl.bind_texture(shape.target(), texture_handle(picture.name));
         }
         saved.restore(&gl);
     }
@@ -1086,40 +1136,75 @@ impl Renderer {
                 }
                 gl.delete_sync(fence);
                 let length = (window.0 * window.1 * 4) as usize;
+                let mapped: Vec<*mut u8> = buffers
+                    .iter()
+                    .map(|&buffer| {
+                        gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(buffer));
+                        gl.map_buffer_range(
+                            glow::PIXEL_PACK_BUFFER,
+                            0,
+                            length as i32,
+                            glow::MAP_READ_BIT,
+                        )
+                    })
+                    .collect();
                 let mut placements = Vec::new();
-                for (buffer, area) in buffers.into_iter().zip(probe.areas.clone()) {
+                let mut failure = None;
+                if mapped.iter().all(|pixels| !pixels.is_null())
+                    && mapped.len() == 1 + 2 * probe.areas.len()
+                {
+                    let pixels = |index: usize| std::slice::from_raw_parts(mapped[index], length);
+                    for (screen, &area) in probe.areas.iter().enumerate() {
+                        let reading = Reading {
+                            pattern: pixels(2 + 2 * screen),
+                            references: Some((pixels(0), pixels(1 + 2 * screen))),
+                        };
+                        match measure(&reading, window.0 as usize, window.1 as usize, true) {
+                            Ok(measured) => placements.push(Shown {
+                                placement: measured.placement,
+                                region: part_of(area, measured.part),
+                                channels: measured.channels,
+                            }),
+                            Err(reason) => failure = Some(reason),
+                        }
+                    }
+                } else {
+                    failure = Some("the reading could not be mapped");
+                }
+                for (buffer, pixels) in buffers.into_iter().zip(mapped) {
                     gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(buffer));
-                    let pixels = gl.map_buffer_range(
-                        glow::PIXEL_PACK_BUFFER,
-                        0,
-                        length as i32,
-                        glow::MAP_READ_BIT,
-                    );
                     if !pixels.is_null() {
-                        let pixels = std::slice::from_raw_parts(pixels, length);
-                        let measured = measure(pixels, window.0 as usize, window.1 as usize, true);
-                        placements.extend(measured.map(|measured| Shown {
-                            placement: measured.placement,
-                            region: part_of(area, measured.part),
-                            channels: measured.channels,
-                        }));
                         gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
                     }
                     gl.delete_buffer(buffer);
                 }
-                if debug() && placements != source.placements {
-                    eprintln!(
-                        "gamer-opengl-shader: frame {frame}, picture texture {name} is shown as {placements:?}"
-                    );
+                if debug() {
+                    if let Some(reason) = failure {
+                        eprintln!(
+                            "gamer-opengl-shader: frame {frame}, picture texture {name} not measured: {reason}"
+                        );
+                    } else if placements != source.placements {
+                        eprintln!(
+                            "gamer-opengl-shader: frame {frame}, picture texture {name} is shown as {placements:?}"
+                        );
+                    }
                 }
                 // A measurement that did not find every screen leaves the last good one in place.
-                if placements.len() == probe.targets.len() {
+                if failure.is_none() {
+                    probe.unchanged = match placements == source.placements {
+                        true => probe.unchanged + 1,
+                        false => 0,
+                    };
                     source.placements = placements;
-                } else if source.placements.is_empty() {
-                    self.status =
-                        Some("could not find where the program shows the game's picture".into());
+                } else {
+                    probe.unchanged = 0;
+                    if source.placements.is_empty() {
+                        self.status = Some(
+                            "could not find where the program shows the game's picture".into(),
+                        );
+                    }
                 }
-            } else if probe.drawing_frame == frame {
+            } else if probe.drawing_frame == frame && !probe.targets.is_empty() {
                 let window = probe.made_for.1;
                 let mut buffers = Vec::new();
                 for &(framebuffer, _) in &probe.targets {
@@ -1152,6 +1237,9 @@ impl Renderer {
                         }
                     }
                 }
+                // The targets are read; the stand-ins and they are made again for the next measurement.
+                gl.bind_framebuffer(glow::READ_FRAMEBUFFER, read_framebuffer);
+                probe.free_textures(&gl);
             }
         }
 
@@ -1750,17 +1838,40 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
     control::applied(version, status.flatten());
 }
 
-/// Gives the real OpenGL function `$name` as a function of type `$kind`. It is taken from the system's dispatch
-/// library, which works whichever way the program loaded OpenGL, and never leads back into this library.
+/// The real addresses that the program was given when it looked up, by name, a function that this library
+/// replaces.
+static LOOKED_UP: Mutex<BTreeMap<Vec<u8>, usize>> = Mutex::new(BTreeMap::new());
+
+/// Returns the address of the real OpenGL function `name`, which is the one the program would call without this
+/// library: the address a lookup gave the program, or else the next definition after this library in the
+/// program's search order. Only when neither exists is an OpenGL library asked by its file name, because that
+/// may load a second copy of the library, which does not know the program's context.
+unsafe fn real_address(name: &CStr) -> usize {
+    let looked_up = LOOKED_UP
+        .lock()
+        .ok()
+        .and_then(|addresses| addresses.get(name.to_bytes()).copied());
+    if let Some(address) = looked_up {
+        return address;
+    }
+    let next = real_dlsym(libc::RTLD_NEXT, name) as usize;
+    if next != 0 {
+        return next;
+    }
+    [c"libGL.so.1", c"libGLESv2.so.2"]
+        .into_iter()
+        .map(|library| library_symbol(library, name) as usize)
+        .find(|&address| address != 0)
+        .unwrap_or(0)
+}
+
+/// Gives the real OpenGL function `$name` as a function of type `$kind`; see `real_address`.
 macro_rules! real {
     ($name:literal, $kind:ty) => {{
         static ADDRESS: AtomicUsize = AtomicUsize::new(0);
         let mut address = ADDRESS.load(Ordering::Relaxed);
         if address == 0 {
-            address = library_symbol(c"libGL.so.1", $name) as usize;
-            if address == 0 {
-                address = library_symbol(c"libGLESv2.so.2", $name) as usize;
-            }
+            address = real_address($name);
             ADDRESS.store(address, Ordering::Relaxed);
         }
         std::mem::transmute::<usize, Option<$kind>>(address)
@@ -1801,9 +1912,9 @@ macro_rules! draw_function {
             let Some(function) = real!($name, unsafe extern "C" fn($($kind),*)) else { return };
             note("draw");
             let substituted =
-                with_renderer(|renderer| renderer.before_draw(&|| function($($argument),*))).flatten();
+                with_renderer(|renderer| renderer.before_draw(&|| function($($argument),*))).unwrap_or_default();
             function($($argument),*);
-            if let Some(substituted) = substituted {
+            if !substituted.is_empty() {
                 with_renderer(|renderer| renderer.after_draw(substituted));
             }
         }
@@ -1889,6 +2000,9 @@ unsafe fn touched_bound(target: c_uint, changed: bool) {
             _ => return,
         };
         let name = texture_name(renderer.gl.get_parameter_texture(binding));
+        if name == 0 {
+            note("texture of the active unit, none bound");
+        }
         let shape = Shape::of_target(target);
         renderer.shaped(name, shape);
         if changed && shape != Shape::Other {
@@ -2493,6 +2607,18 @@ fn replacement(name: &CStr, original: GenericFunction) -> GenericFunction {
     if original.is_null() {
         return original;
     }
+    let replaced = replacement_for(name, original);
+    // `original` is what the program would have called, so it is what the replacement must call. A lookup in
+    // the whole program finds this library's own function, which is no real one.
+    if replaced != original {
+        if let Ok(mut addresses) = LOOKED_UP.lock() {
+            addresses.insert(name.to_bytes().to_vec(), original as usize);
+        }
+    }
+    replaced
+}
+
+fn replacement_for(name: &CStr, original: GenericFunction) -> GenericFunction {
     match name.to_bytes() {
         b"glXSwapBuffers" => glXSwapBuffers as GenericFunction,
         b"eglSwapBuffers" => eglSwapBuffers as GenericFunction,

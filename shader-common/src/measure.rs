@@ -5,6 +5,11 @@
 //! full brightness to full brightness. Where the pattern lands gives the size, the directions in
 //! which red and green rise there give the turn, and the values they rise between give the part
 //! of the screen that is shown.
+//!
+//! A program may change the colours it reads, or mix the picture with another one (SameBoy mixes
+//! it with the frame before). So the draws are also repeated with a black and with a white
+//! texture in the picture's place. Between those two, every colour of the pattern is known
+//! exactly, whatever the program adds to it or multiplies it by.
 
 use crate::areas::Area;
 
@@ -16,6 +21,9 @@ const PROBE_LIT: u8 = 24;
 const PROBE_STEP: usize = 8;
 /// A screen is shown at least this many pixels large in each direction.
 const PROBE_SMALLEST: usize = 16;
+/// A colour that differs by less than this between the black and the white texture, in steps of
+/// 255, does not show the picture there.
+const RESPONSE_SMALLEST: i32 = 32;
 
 /// How a screen lies in its picture: a point (x, y) of the upright screen, each from 0 to 1, is
 /// at `linear * (x, y) + offset` of the screen's area in the picture. `linear` holds the two
@@ -69,6 +77,17 @@ pub struct Measured {
 }
 
 pub const CHANNELS_AS_STORED: [usize; 3] = [0, 1, 2];
+
+/// The RGBA pixels that a measurement read back, each slice one window large.
+#[derive(Clone, Copy)]
+pub struct Reading<'a> {
+    /// The program's draws with the pattern in the picture's place.
+    pub pattern: &'a [u8],
+    /// The same draws with a black texture and with a white texture in the picture's place. Without
+    /// them the pattern's colours are taken as they were read, which is only right for a program
+    /// that shows the picture's colours unchanged.
+    pub references: Option<(&'a [u8], &'a [u8])>,
+}
 
 /// Fits a straight line through `values`, which are a colour of the pattern at the pixels from
 /// `first` on along a row or column, and returns the pattern's coordinate, from 0 to 1, at the
@@ -127,26 +146,41 @@ pub fn part_of(area: Area, part: [f32; 4]) -> Area {
     }
 }
 
-/// Finds the pattern in `pixels`, which are `width` by `height` RGBA pixels, and returns where it is
-/// shown, the part of it that is shown, and its turn. `bottom_row_first` says that `pixels` begins
-/// with the bottom row of the window, as OpenGL reads it, and not with the top row.
+/// Finds the pattern in `reading`, whose slices are `width` by `height` RGBA pixels, and returns
+/// where it is shown, the part of it that is shown, and its turn. `bottom_row_first` says that the
+/// slices begin with the bottom row of the window, as OpenGL reads it, and not with the top row.
+/// The error says in a few words why there is no measurement; it is for a debugging log.
 pub fn measure(
-    pixels: &[u8],
+    reading: &Reading,
     width: usize,
     height: usize,
     bottom_row_first: bool,
-) -> Option<Measured> {
-    if pixels.len() < width * height * 4 {
-        return None;
+) -> Result<Measured, &'static str> {
+    let length = width * height * 4;
+    let complete = |pixels: &[u8]| pixels.len() >= length;
+    if !complete(reading.pattern)
+        || !reading
+            .references
+            .is_none_or(|(black, white)| complete(black) && complete(white))
+    {
+        return Err("a reading is smaller than the window");
     }
     let at = |x: usize, y: usize| {
         let row = if bottom_row_first { height - 1 - y } else { y };
         let index = (row * width + x) * 4;
-        [
-            pixels[index] as i32,
-            pixels[index + 1] as i32,
-            pixels[index + 2] as i32,
-        ]
+        [0, 1, 2].map(|colour| {
+            let shown = reading.pattern[index + colour] as i32;
+            let Some((black, white)) = reading.references else {
+                return shown;
+            };
+            // Where the pattern's colour lies between what black and what white came out as.
+            let low = black[index + colour] as i32;
+            let response = white[index + colour] as i32 - low;
+            if response.abs() < RESPONSE_SMALLEST {
+                return 0;
+            }
+            ((shown - low) * 255 / response).clamp(0, 255)
+        })
     };
     let lit = |x: usize, y: usize| {
         let [red, green, blue] = at(x, y);
@@ -165,11 +199,11 @@ pub fn measure(
         }
     }
     if left == usize::MAX {
-        return None;
+        return Err("the pattern is nowhere in the window");
     }
     let (middle_x, middle_y) = ((left + right) / 2, (top + bottom) / 2);
     if !lit(middle_x, middle_y) {
-        return None;
+        return Err("the pattern is not one rectangle");
     }
     let (mut left, mut right, mut top, mut bottom) = (middle_x, middle_x, middle_y, middle_y);
     while left > 0 && lit(left - 1, middle_y) {
@@ -186,7 +220,7 @@ pub fn measure(
     }
     let size = (right - left + 1, bottom - top + 1);
     if size.0 < PROBE_SMALLEST || size.1 < PROBE_SMALLEST {
-        return None;
+        return Err("the pattern is shown too small");
     }
     // Compare the colours an eighth in from each edge, where filtering at the edge has no part.
     let (inset_x, inset_y) = (size.0 / 8, size.1 / 8);
@@ -253,14 +287,14 @@ pub fn measure(
             None
         }
     });
-    let (turn, channels) = found?;
+    let (turn, channels) = found.ok_or("the pattern's colours do not rise along its sides")?;
     let part = [
         across.0.min(across.1),
         down.0.min(down.1),
         across.0.max(across.1),
         down.0.max(down.1),
     ];
-    Some(Measured {
+    Ok(Measured {
         placement: Placement {
             size: (size.0 as u32, size.1 as u32),
             turn,
@@ -273,6 +307,14 @@ pub fn measure(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A reading of the pattern alone, without the black and the white texture.
+    fn alone(pattern: &[u8]) -> Reading<'_> {
+        Reading {
+            pattern,
+            references: None,
+        }
+    }
 
     /// A window of `window` pixels that shows the pattern in the rectangle at `corner` of `size`
     /// pixels. `picture_of` gives the picture's point, each coordinate from 0 to 1, that is
@@ -307,7 +349,7 @@ mod tests {
         for pixel in pixels.chunks_mut(4) {
             pixel.swap(0, 2);
         }
-        let measured = measure(&pixels, 640, 480, false).unwrap();
+        let measured = measure(&alone(&pixels), 640, 480, false).unwrap();
         assert_eq!(measured.channels, [2, 1, 0]);
         assert_eq!(measured.placement.turn, Turn::UPRIGHT);
         assert_eq!(measured.placement.size, (400, 300));
@@ -316,7 +358,7 @@ mod tests {
     #[test]
     fn an_upright_screen_is_measured() {
         let pixels = window((640, 480), (37, 51), (400, 300), |x, y| (x, y));
-        let measured = measure(&pixels, 640, 480, false).unwrap();
+        let measured = measure(&alone(&pixels), 640, 480, false).unwrap();
         assert_eq!(
             measured.placement,
             Placement {
@@ -336,7 +378,7 @@ mod tests {
     #[test]
     fn a_flipped_screen_is_measured() {
         let pixels = window((640, 480), (0, 0), (640, 480), |x, y| (x, 1.0 - y));
-        let placement = measure(&pixels, 640, 480, false).unwrap().placement;
+        let placement = measure(&alone(&pixels), 640, 480, false).unwrap().placement;
         assert_eq!(placement.size, (640, 480));
         assert_eq!(
             placement.turn,
@@ -351,7 +393,7 @@ mod tests {
     fn a_screen_on_its_side_is_measured() {
         // The picture's x runs up the window and its y runs across, as a quarter turn does.
         let pixels = window((853, 480), (226, 0), (400, 240), |x, y| (1.0 - y, x));
-        let placement = measure(&pixels, 853, 480, false).unwrap().placement;
+        let placement = measure(&alone(&pixels), 853, 480, false).unwrap().placement;
         assert_eq!(placement.size, (400, 240));
         let turn = placement.turn;
         assert_eq!(
@@ -381,7 +423,7 @@ mod tests {
         let pixels = window((800, 610), (0, 5), (800, 600), |x, y| {
             (x * 0.3125, 0.5 + y * 0.46875)
         });
-        let measured = measure(&pixels, 800, 610, false).unwrap();
+        let measured = measure(&alone(&pixels), 800, 610, false).unwrap();
         assert_eq!(measured.placement.size, (800, 600));
         let memory = Area {
             x: 0,
@@ -422,12 +464,53 @@ mod tests {
 
     #[test]
     fn nothing_or_two_rectangles_give_no_measurement() {
-        assert_eq!(measure(&vec![0; 640 * 480 * 4], 640, 480, false), None);
+        assert!(measure(&alone(&vec![0; 640 * 480 * 4]), 640, 480, false).is_err());
         let mut pixels = window((640, 480), (0, 0), (200, 200), |x, y| (x, y));
         let second = window((640, 480), (400, 200), (200, 200), |x, y| (x, y));
         for (pixel, other) in pixels.iter_mut().zip(second) {
             *pixel = (*pixel).max(other);
         }
-        assert_eq!(measure(&pixels, 640, 480, false), None);
+        assert!(measure(&alone(&pixels), 640, 480, false).is_err());
+    }
+
+    #[test]
+    fn a_picture_mixed_with_another_is_measured() {
+        // The program shows half of the picture's colour plus a quarter-bright other picture, in
+        // a rectangle of 400 by 300 pixels at (37, 51).
+        let inside = |index: usize| {
+            let (x, y) = (index % 640, index / 640);
+            (37..437).contains(&x) && (51..351).contains(&y)
+        };
+        let mixed = |texture: &[u8]| -> Vec<u8> {
+            let mut pixels = vec![0; 640 * 480 * 4];
+            for (index, pixel) in pixels.chunks_mut(4).enumerate() {
+                for colour in 0..3 {
+                    pixel[colour] = match inside(index) {
+                        true => texture[index * 4 + colour] / 2 + 64,
+                        false => 64,
+                    };
+                }
+            }
+            pixels
+        };
+        let pattern = mixed(&window((640, 480), (37, 51), (400, 300), |x, y| (x, y)));
+        let black = mixed(&vec![0; 640 * 480 * 4]);
+        let white = mixed(&vec![255; 640 * 480 * 4]);
+        assert!(measure(&alone(&pattern), 640, 480, false).is_err());
+        let reading = Reading {
+            pattern: &pattern,
+            references: Some((&black, &white)),
+        };
+        let measured = measure(&reading, 640, 480, false).unwrap();
+        assert_eq!(measured.placement.size, (400, 300));
+        assert_eq!(measured.placement.turn, Turn::UPRIGHT);
+        assert_eq!(measured.channels, CHANNELS_AS_STORED);
+        let whole = Area {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 144,
+        };
+        assert_eq!(part_of(whole, measured.part), whole);
     }
 }
