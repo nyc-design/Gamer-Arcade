@@ -1,3 +1,58 @@
+--- a/server/render_context.c
++++ b/server/render_context.c
+@@ -13,6 +13,13 @@
+ 
+ #include "render_state.h"
+ 
++/* Gamer: a Metal heap or an IOSurface can be handed over by pointer only when the
++ * render worker is a thread of the process that owns the object. */
++#if defined(__APPLE__) && defined(ENABLE_RENDER_SERVER_WORKER_THREAD)
++#include <CoreFoundation/CoreFoundation.h>
++#define RENDER_CONTEXT_IMPORT_BY_POINTER 1
++#endif
++
+ void
+ render_context_update_timeline(struct render_context *ctx,
+                                uint32_t ring_idx,
+@@ -86,16 +93,30 @@
+                                         const int *fds,
+                                         int fd_count)
+ {
+-   if (fd_count != 1) {
+-      render_log("failed to attach resource with fd_count %d", fd_count);
+-      return false;
+-   }
+-
+-   /* classic 3d resource with valid size reuses the blob import path here */
+    const struct render_context_op_import_resource_request *req =
+       &request->import_resource;
+-   return render_state_import_resource(ctx->ctx_id, req->res_id, req->fd_type, fds[0],
+-                                       req->size);
++#ifdef RENDER_CONTEXT_IMPORT_BY_POINTER
++   const bool by_pointer = req->fd_type == VIRGL_RESOURCE_METAL_HEAP ||
++                           req->fd_type == VIRGL_RESOURCE_IOSURFACE;
++#else
++   const bool by_pointer = false;
++#endif
++   bool imported = false;
++   if (fd_count != (by_pointer ? 0 : 1)) {
++      render_log("failed to attach resource with fd_count %d", fd_count);
++   } else {
++      /* classic 3d resource with valid size reuses the blob import path here */
++      imported = render_state_import_resource(ctx->ctx_id, req->res_id, req->fd_type,
++                                              by_pointer ? -1 : fds[0], req->size,
++                                              by_pointer ? req->res_ptr : NULL);
++   }
++#ifdef RENDER_CONTEXT_IMPORT_BY_POINTER
++   /* The proxy retained the object for this message. The context holds its own
++    * reference after a successful import, so the message's reference ends here. */
++   if (by_pointer && req->res_ptr)
++      CFRelease(req->res_ptr);
++#endif
++   return imported;
+ }
+ 
+ static bool
 --- a/server/render_protocol.h
 +++ b/server/render_protocol.h
 @@ -169,7 +169,11 @@
@@ -13,44 +68,6 @@
  };
  
  /* Free a blob resource from the context
---- a/server/render_context.c
-+++ b/server/render_context.c
-@@ -86,16 +86,18 @@
-                                         const int *fds,
-                                         int fd_count)
- {
--   if (fd_count != 1) {
-+   const struct render_context_op_import_resource_request *req =
-+      &request->import_resource;
-+   const bool by_pointer = req->fd_type == VIRGL_RESOURCE_METAL_HEAP ||
-+                           req->fd_type == VIRGL_RESOURCE_IOSURFACE;
-+   if (fd_count != (by_pointer ? 0 : 1)) {
-       render_log("failed to attach resource with fd_count %d", fd_count);
-       return false;
-    }
- 
-    /* classic 3d resource with valid size reuses the blob import path here */
--   const struct render_context_op_import_resource_request *req =
--      &request->import_resource;
--   return render_state_import_resource(ctx->ctx_id, req->res_id, req->fd_type, fds[0],
--                                       req->size);
-+   return render_state_import_resource(ctx->ctx_id, req->res_id, req->fd_type,
-+                                       by_pointer ? -1 : fds[0], req->size, req->res_ptr);
- }
- 
- static bool
---- a/server/render_state.h
-+++ b/server/render_state.h
-@@ -50,7 +50,8 @@
-                              uint32_t res_id,
-                              enum virgl_resource_fd_type fd_type,
-                              int fd,
--                             uint64_t size);
-+                             uint64_t size,
-+                             void *res_ptr);
- 
- void
- render_state_destroy_resource(uint32_t ctx_id, uint32_t res_id);
 --- a/server/render_state.c
 +++ b/server/render_state.c
 @@ -241,10 +241,11 @@
@@ -67,15 +84,42 @@
  }
  
  void
+--- a/server/render_state.h
++++ b/server/render_state.h
+@@ -50,7 +50,8 @@
+                              uint32_t res_id,
+                              enum virgl_resource_fd_type fd_type,
+                              int fd,
+-                             uint64_t size);
++                             uint64_t size,
++                             void *res_ptr);
+ 
+ void
+ render_state_destroy_resource(uint32_t ctx_id, uint32_t res_id);
 --- a/src/proxy/proxy_context.c
 +++ b/src/proxy/proxy_context.c
-@@ -494,6 +494,27 @@
+@@ -17,6 +17,11 @@
+ 
+ #include "proxy_client.h"
+ 
++#if defined(__APPLE__) && defined(ENABLE_RENDER_SERVER_WORKER_THREAD)
++#include <CoreFoundation/CoreFoundation.h>
++#define PROXY_CONTEXT_IMPORT_BY_POINTER 1
++#endif
++
+ struct proxy_fence {
+    uint32_t flags;
+    uint32_t seqno;
+@@ -493,6 +498,35 @@
+    /* avoid importing resources created from RENDER_CONTEXT_OP_CREATE_RESOURCE */
     if (proxy_context_resource_find(ctx, res_id))
        return;
- 
++
++#ifdef PROXY_CONTEXT_IMPORT_BY_POINTER
 +   /* Gamer: a Metal heap or an IOSurface that another context made (a client's window
-+    * buffer that the compositor reads, for one) is passed by pointer: the render worker
-+    * is a thread of this process and retains it.
++    * buffer that the compositor reads, for one) is passed by pointer, because the render
++    * worker is a thread of this process. The message carries one reference, which the
++    * worker releases after its context has taken its own.
 +    */
 +   if (res->fd_type == VIRGL_RESOURCE_METAL_HEAP || res->fd_type == VIRGL_RESOURCE_IOSURFACE) {
 +      const struct render_context_op_import_resource_request metal_req = {
@@ -85,30 +129,60 @@
 +         .size = res->map_size ? res->map_size : res->vulkan_info.allocation_size,
 +         .res_ptr = res->fd_type == VIRGL_RESOURCE_IOSURFACE ? res->iosurface : res->metal_heap,
 +      };
-+      if (!metal_req.res_ptr || !metal_req.size ||
-+          !proxy_socket_send_request(&ctx->socket, &metal_req, sizeof(metal_req))) {
++      if (!metal_req.res_ptr || !metal_req.size) {
++         proxy_log("failed to attach res %d with fd_type %d", res_id, res->fd_type);
++         return;
++      }
++      CFRetain(metal_req.res_ptr);
++      if (!proxy_socket_send_request(&ctx->socket, &metal_req, sizeof(metal_req))) {
++         CFRelease(metal_req.res_ptr);
 +         proxy_log("failed to attach res %d with fd_type %d", res_id, res->fd_type);
 +         return;
 +      }
 +      proxy_context_resource_add(ctx, res_id);
 +      return;
 +   }
-+
++#endif
+ 
     /* The current render protocol only supports importing dma-buf, shm or pipe resource
      * that can be exported to dma-buf. A protocol change is needed when there exists use
-     * case for importing external Vulkan opaque resource.
---- a/src/venus/vkr_renderer.h
-+++ b/src/venus/vkr_renderer.h
-@@ -71,7 +71,8 @@
-                              uint32_t res_id,
-                              enum virgl_resource_fd_type fd_type,
-                              int fd,
--                             uint64_t size);
-+                             uint64_t size,
-+                             void *res_ptr);
+--- a/src/venus/vkr_context.c
++++ b/src/venus/vkr_context.c
+@@ -518,6 +518,18 @@
+    return vkr_context_import_resource_internal(ctx, res_id, size, fd_type, fd, NULL);
+ }
  
++bool
++vkr_context_import_resource_metal_shared(struct vkr_context *ctx,
++                                         uint32_t res_id,
++                                         enum virgl_resource_fd_type fd_type,
++                                         void *res_ptr,
++                                         uint64_t size)
++{
++   if (vkr_context_get_resource(ctx, res_id))
++      return true;
++   return vkr_context_import_resource_metal(ctx, res_id, size, fd_type, res_ptr);
++}
++
  void
- vkr_renderer_destroy_resource(uint32_t ctx_id, uint32_t res_id);
+ vkr_context_destroy_resource(struct vkr_context *ctx, uint32_t res_id)
+ {
+--- a/src/venus/vkr_context.h
++++ b/src/venus/vkr_context.h
+@@ -229,6 +229,13 @@
+                             int fd,
+                             uint64_t size);
+ 
++bool
++vkr_context_import_resource_metal_shared(struct vkr_context *ctx,
++                                         uint32_t res_id,
++                                         enum virgl_resource_fd_type fd_type,
++                                         void *res_ptr,
++                                         uint64_t size);
++
+ void
+ vkr_context_destroy_resource(struct vkr_context *ctx, uint32_t res_id);
+ 
 --- a/src/venus/vkr_renderer.c
 +++ b/src/venus/vkr_renderer.c
 @@ -228,19 +228,25 @@
@@ -129,51 +203,26 @@
     struct vkr_context *ctx = vkr_renderer_lookup_context(ctx_id);
     if (!ctx)
        return false;
-+
+ 
 +   /* Gamer: a Metal heap or an IOSurface of another context, passed by pointer */
 +   if (fd_type == VIRGL_RESOURCE_METAL_HEAP || fd_type == VIRGL_RESOURCE_IOSURFACE)
 +      return res_ptr && vkr_context_import_resource_metal_shared(ctx, res_id, fd_type,
 +                                                                  res_ptr, size);
- 
++
 +   assert(fd_type == VIRGL_RESOURCE_FD_DMABUF || fd_type == VIRGL_RESOURCE_FD_OPAQUE);
 +   assert(fd >= 0);
     return vkr_context_import_resource(ctx, res_id, fd_type, fd, size);
  }
  
---- a/src/venus/vkr_context.h
-+++ b/src/venus/vkr_context.h
-@@ -229,6 +229,13 @@
-                             int fd,
-                             uint64_t size);
- 
-+bool
-+vkr_context_import_resource_metal_shared(struct vkr_context *ctx,
-+                                         uint32_t res_id,
-+                                         enum virgl_resource_fd_type fd_type,
-+                                         void *res_ptr,
-+                                         uint64_t size);
-+
- void
- vkr_context_destroy_resource(struct vkr_context *ctx, uint32_t res_id);
- 
---- a/src/venus/vkr_context.c
-+++ b/src/venus/vkr_context.c
-@@ -516,6 +516,18 @@
-       return vkr_context_import_resource_from_shm(ctx, res_id, size, fd);
- 
-    return vkr_context_import_resource_internal(ctx, res_id, size, fd_type, fd, NULL);
-+}
-+
-+bool
-+vkr_context_import_resource_metal_shared(struct vkr_context *ctx,
-+                                         uint32_t res_id,
-+                                         enum virgl_resource_fd_type fd_type,
-+                                         void *res_ptr,
-+                                         uint64_t size)
-+{
-+   if (vkr_context_get_resource(ctx, res_id))
-+      return true;
-+   return vkr_context_import_resource_metal(ctx, res_id, size, fd_type, res_ptr);
- }
+--- a/src/venus/vkr_renderer.h
++++ b/src/venus/vkr_renderer.h
+@@ -71,7 +71,8 @@
+                              uint32_t res_id,
+                              enum virgl_resource_fd_type fd_type,
+                              int fd,
+-                             uint64_t size);
++                             uint64_t size,
++                             void *res_ptr);
  
  void
+ vkr_renderer_destroy_resource(uint32_t ctx_id, uint32_t res_id);
