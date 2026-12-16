@@ -23,10 +23,10 @@
 | P3 | Mac · open | A light Zink workload waited about 1.4 ms on a fence. Disabling `Virtual-1` already stopped scanout errors. | Compare game frame times and synchronization waits with native. Confirm the display remains off. Do not optimize a synthetic score alone. |
 | S1 | All · verify | Earlier mock sessions passed. Real saves, unexpected disconnects, cancellation, reconnect placement and simultaneous sessions lack full coverage. | Verify save round-trip, recovery from lost storage and guest restart, input/audio, display ownership and shutdown. Include browser and tailnet reachability and replay overhead. |
 
-### Storage
+## Host storage
 
-- **S2, Windows:** Cleanup found 31 `vl.*` files totaling 12.2 GB. `boot.py` uses `snapshot=on` and `shutdown.py` can force termination. Compare clean and interrupted exits in isolation. Evaluate an owned overlay after review. Never delete arbitrary temp files.
-- **S3, both VMs:** `data.img` has no explicit discard forwarding. Measure host allocated bytes and guest free space across eviction, not file length. Check guest trim and device support. Preserve the intentional cache, identity and saves.
+- **S2 · Windows snapshots:** The cleanup found 31 temporary files totaling 12.2 GB after crashes. A private per-state QEMU temp folder contained the interrupted snapshot. Subsequent boot reclaimed it. Verify cancellation before the environment descriptor is published separately. Never sweep system temp or unlink an active disk.
+- **S3 · Persistent allocation:** The Mac reclaimed space with discard forwarding and shutdown trim. Windows r31-g14 reported a successful 16 MiB discard on a disposable sparse raw disk, but `fsutil sparse queryrange` still reported 16 MiB allocated. The first sector remained nonzero. Resolve in the Windows storage backend and verify physical bytes before enabling discard there. Preserve cached packages, identity and pending saves.
 
 ## Round review
 

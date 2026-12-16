@@ -35,6 +35,10 @@ c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 si
 ```
 </details>
 
+## Storage tests, 2026-12-16
+
+[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `b83e3bc` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The Windows mock initially needed manual cleanup after the test. The persistent Windows disk still retains freed blocks. See [storage gaps](gaps.md#host-storage).
+
 ## What earlier builds established
 
 Mac and Windows ran mock sessions and streamed gameplay. Image 19 chose Zink on the M4 and virgl on the AMD PC. Disabling the unused Mac display already stopped the scanout errors. The shader tests on image 19 used copied libraries from `ba4ac95`. Their tint placement is evidence for those combinations only, not performance or acceptance of image 21. The new stop timeout and stale socket cleanup still need live tests.

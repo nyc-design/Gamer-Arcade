@@ -173,6 +173,16 @@ def hide_window(pid: int) -> bool:
     return bool(found)
 
 
+# Hold this lock until the descriptor is published, including while QEMU is opening its snapshot.
+if host_os == "Windows":
+    import msvcrt
+
+    boot_lock = (vm / "boot.lock").open("a+b")
+    try:
+        msvcrt.locking(boot_lock.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        fail("another boot is already in progress")
+
 # --- already running? ---
 if descriptor_file.exists():
     descriptor = json.loads(descriptor_file.read_text())
@@ -183,6 +193,14 @@ if descriptor_file.exists():
     if process_runs(descriptor.get("pid", -1)):
         fail("the virtual machine runs but does not answer; run the shutdown procedure first")
     descriptor_file.unlink()
+
+if host_os == "Windows":
+    # Reclaim interrupted snapshots before checking free space. A live QEMU holds a Windows sharing lock.
+    try:
+        remove_windows_snapshots(state)
+    except PermissionError:
+        fail("the previous QEMU snapshot is still in use; check the VM before retrying")
+
 
 def download(url: str, target: Path, sha256: str) -> None:
     """Downloads `url` to `target` and fails the command unless the bytes hash to `sha256`."""
@@ -301,12 +319,14 @@ kernel_arguments = (
     "root=LABEL=gamer-root rw net.ifnames=0 loglevel=4 "
     f"systemd.set_credential_binary=ssh.authorized_keys.root:{public_key} systemd.set_credential_binary=ssh.authorized_keys.gamer:{public_key}"
 )
+# The Windows raw backend accepts discard requests without releasing any host blocks.
+data_options = ",discard=unmap" if host_os == "Darwin" else ""
 common = [
     "-smp", str(cpus), "-m", f"{memory_mb}M",
     "-kernel", image / "vmlinuz", "-initrd", image / "initramfs.img",
     # snapshot=on discards changes to the system disk at shutdown, so every boot is the published image.
     "-drive", f"if=virtio,file={image / 'rootfs.qcow2'},format=qcow2,snapshot=on",
-    "-drive", f"if=none,id=data,file={data_disk},format=raw", "-device", "virtio-blk-pci,drive=data,serial=gamer-data",
+    "-drive", f"if=none,id=data,file={data_disk},format=raw{data_options}", "-device", "virtio-blk-pci,drive=data,serial=gamer-data",
     "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22,hostfwd=udp:{address}:9777-:9777",
     "-no-reboot", "-monitor", "none", "-serial", f"file:{vm / 'serial.log'}",
     # The guest hands memory back to the host when a program frees it, so the memory size above is
@@ -332,6 +352,9 @@ if host_os == "Darwin":
     ]
 else:
     program = runtime / "bin" / "qemu-system-x86_64.exe"
+    snapshots = vm / "snapshots"
+    snapshots.mkdir(exist_ok=True)
+    environment.update(TMP=str(snapshots), TEMP=str(snapshots), TMPDIR=str(snapshots))
     # Advertise video encode to the guest, and hide Vulkan memory types the host cannot import.
     environment.update(WINQ_VAAPI="1", GAMER_VKR_HIDE_UNIMPORTABLE="1", VIRGL_LOG_LEVEL="info", VIRGL_LOG_FILE=str(vm / "virgl.log"), GAMER_VKR_LOG_FILE=str(vm / "vkr.log"))
     environment["PATH"] = f"{runtime / 'bin'};{environment['PATH']}"
@@ -364,8 +387,13 @@ while time.monotonic() < deadline and qemu.poll() is None:
 
 if boot_id is None:
     tail = (vm / "qemu.log").read_text(errors="replace")[-600:]
-    if qemu.poll() is None:
+    timed_out = qemu.poll() is None
+    if timed_out:
         qemu.kill()
+        qemu.wait(timeout=10)
+    if host_os == "Windows":
+        remove_windows_snapshots(state)
+    if timed_out:
         fail("the Gamer environment did not become ready in time", detail=tail)
     fail("QEMU exited while starting", exit_code=qemu.returncode, detail=tail)
 
