@@ -1,0 +1,85 @@
+"""Exercise the generated host procedures without touching a running arcade."""
+
+import io
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+REPOSITORY = Path(__file__).resolve().parents[2]
+SCRIPTS = REPOSITORY / 'procedures/dist'
+
+
+class LifecycleTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run([sys.executable, REPOSITORY / 'procedures/build.py'], check=True, capture_output=True)
+        cls.snapshot_cleanup = staticmethod(runpy.run_path(str(REPOSITORY / 'procedures/gamer_lib.py'))['remove_windows_snapshots'])
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.state = Path(directory.name)
+        self.snapshots = self.state / 'vm/snapshots'
+        self.snapshots.mkdir(parents=True)
+        self.disk = self.state / 'data.img'
+        self.disk.write_bytes(b'cache and saves')
+        self.descriptor = self.state / 'environment.json'
+        self.write_descriptor()
+        self.enterContext(patch.dict(os.environ, {'GAMER_STATE_DIR': str(self.state), 'GAMER_PARAMETERS': ''}))
+        self.enterContext(patch('sys.stdout', new_callable=io.StringIO))
+
+    def test_cleanup_is_scoped_and_repeatable(self):
+        keep = [self.state / 'vl.abc123', self.snapshots / 'notes', self.snapshots / 'vl.abc123.log']
+        for path in keep:
+            path.touch()
+        orphan = self.snapshots / 'vl.6MKM03'
+        orphan.touch()
+        self.snapshot_cleanup(self.state)
+        self.snapshot_cleanup(self.state)
+        self.assertFalse(orphan.exists())
+        self.assertTrue(all(path.exists() for path in keep))
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    @unittest.skipIf(os.name == 'nt', 'Windows symlink creation requires privileges')
+    def test_redirected_directory_is_refused(self):
+        unrelated = self.state / 'vl.abc123'
+        unrelated.touch()
+        self.snapshots.rmdir()
+        self.snapshots.symlink_to(self.state, target_is_directory=True)
+        with self.assertRaises(SystemExit):
+            self.snapshot_cleanup(self.state)
+        self.assertTrue(unrelated.exists())
+
+    def test_pending_or_unreachable_mount_prevents_shutdown(self):
+        for status, output in [(0, 'gamer-rclone-session.service'), (255, '')]:
+            with patch('platform.system', return_value='Darwin'), patch('os.kill') as kill, patch('subprocess.run', return_value=subprocess.CompletedProcess([], status, output)) as ssh:
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+                self.assertEqual(result.exception.code, 1)
+                self.assertEqual(ssh.call_count, 1)
+                kill.assert_called_once_with(45673, 0)
+                self.assertTrue(self.descriptor.exists())
+
+    def test_trim_is_bounded_and_nonfatal(self):
+        for trim in [subprocess.TimeoutExpired([], 20), subprocess.CompletedProcess([], 1)]:
+            ok = subprocess.CompletedProcess([], 0, '')
+            self.write_descriptor()
+            with patch('platform.system', return_value='Darwin'), patch('os.kill', side_effect=[None, ProcessLookupError()]), patch('subprocess.run', side_effect=[ok, trim, ok]) as ssh:
+                runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+                self.assertIn('fstrim /var/lib/gamer', ssh.call_args_list[1].args[0][-1])
+                self.assertEqual(ssh.call_args_list[2].args[0][-1], 'sudo systemctl poweroff')
+            self.assertFalse(self.descriptor.exists())
+            self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    def write_descriptor(self):
+        self.descriptor.write_text(json.dumps(dict(transport='ssh', pid=45673, user='gamer', host='localhost', port=2022, identity_file='test')))
+
+
+if __name__ == '__main__':
+    unittest.main()
