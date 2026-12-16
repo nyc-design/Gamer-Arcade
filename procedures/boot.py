@@ -79,6 +79,10 @@ def host_facts() -> dict:
             "available = [int](Get-Counter '\\Memory\\Available MBytes').CounterSamples[0].CookedValue; "
             "commit = [int]((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1024); "
             "total = [int]($s.TotalPhysicalMemory / 1MB); "
+            "page_file_automatic = [bool]$s.AutomaticManagedPagefile; "
+            "page_file = [int](Get-CimInstance Win32_PageFileUsage | Measure-Object AllocatedBaseSize -Sum).Sum; "
+            "$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='$env:SystemDrive'\"; "
+            "system_disk = [int]($d.Size / 1MB); system_disk_free = [int]($d.FreeSpace / 1MB); "
             "session = (Get-Process -Id $PID).SessionId} | ConvertTo-Json"
         ))
         if not facts["hypervisor"]:
@@ -86,14 +90,18 @@ def host_facts() -> dict:
         if facts["session"] == 0:
             problems.append("The agent is not running in a signed-in desktop session, so the virtual machine cannot reach the GPU.")
         # Windows charges a guest's whole size to its commit limit at start, and supplies physical
-        # memory as the guest uses it, so both must fit. About 0.5 GB goes to QEMU beyond the
-        # guest's memory and 1 GB is left to Windows (measured on a 16 GB handheld).
-        if facts["commit"] < facts["available"]:
-            # Free physical memory does not help then, so the refusal below must name the page file.
-            memory_advice = f'Windows can commit only {facts["commit"]} MB more, although {facts["available"]} MB of memory are free. Let Windows manage the page file size, or enlarge the page file.'
-        else:
-            memory_advice = ""
-        return {"problems": problems, "memory_mb": min(guest_ceiling_mb(facts["total"]), min(facts["available"], facts["commit"]) - RESERVE_MB), "memory_advice": memory_advice, "cpus": facts["cores"]}
+        # memory as the guest uses it, so both must fit.
+        commit_mb = facts["commit"]
+        if facts["page_file_automatic"]:
+            # Windows enlarges a page file it manages when a program commits more: up to three
+            # times the memory (at least 4 GB), an eighth of the system disk, and the free space.
+            page_file_limit = min(max(3 * facts["total"], 4096), facts["system_disk"] // 8)
+            commit_mb += max(0, min(page_file_limit - facts["page_file"], facts["system_disk_free"] - 1024))
+        memory_advice = ""
+        if commit_mb < facts["available"]:
+            # Free physical memory does not help then, so a refusal must name the page file.
+            memory_advice = f'Windows can commit only {commit_mb} MB more, although {facts["available"]} MB of memory are free. Let Windows manage the page file size, or enlarge the page file.'
+        return {"problems": problems, "memory_mb": min(guest_ceiling_mb(facts["total"]), min(facts["available"], commit_mb) - RESERVE_MB), "memory_advice": memory_advice, "cpus": facts["cores"]}
     total_mb = int(run("sysctl", "-n", "hw.memsize").stdout) // 2**20
     performance_cores = run("sysctl", "-n", "hw.perflevel0.physicalcpu", check=False).stdout.strip() or run("sysctl", "-n", "hw.physicalcpu").stdout.strip()
     if platform.machine() != "arm64":
