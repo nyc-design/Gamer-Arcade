@@ -76,7 +76,7 @@ Still open from that run:
 - **Cemu on the Mac.** Upstream publishes no arm64 Linux build. A community arm64 build runs for 3 seconds and then asks for an image with 10 mip levels for 480 texels. The Vulkan rules allow 9, desktop drivers accept 10, and the Mac's renderer refuses it because Metal cannot create such a texture. A faithful fix belongs in the Mac's Vulkan driver (KosmicKrisp). Not built. Cemu runs at 60 fps on Windows.
 - **mGBA** shows a black picture on the Mac because its arm64 AppImage bundles an old `libGLESv2`; that is not a fault of the guest. mGBA's AppImage also needs FUSE 2, which the image now installs.
 - **Shutdown** took 61 s because the launcher's `ssh` could not read a known-hosts path with a space in it. With the path quoted, shutdown took 3.8 s on Windows.
-- **Time synchronisation** is off in the image (`systemd-timesyncd` is disabled). Not fixed.
+- **Time synchronisation** was off, because the image never enabled `systemd-timesyncd`. The Dockerfile now enables it. Not tested: no image has been built from this change yet.
 
 ## One rendering path, 2026-12-16
 

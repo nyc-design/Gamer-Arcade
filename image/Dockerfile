@@ -200,7 +200,7 @@ RUN ln -s /var/lib/gamer/punktfunk /home/gamer/.config/punktfunk \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
- && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state gamer-pad-broker tailscaled \
+ && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved systemd-timesyncd qemu-guest-agent gamer-state gamer-pad-broker tailscaled \
  && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
  && systemctl --global enable punktfunk-host.service gamer-screens.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \
