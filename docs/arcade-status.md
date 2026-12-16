@@ -108,10 +108,35 @@ On the Windows PC (Ryzen 5800H, AMD Radeon) on 2026-12-16, with runtime `gamer-r
 - In the virgl session with Mesa `26.3.2-g7`, Azahar (OpenGL, its own Mesa 26.3.1) ran at 60 fps and Dolphin (OpenGL) ran with the stream at a median of 26.7 ms at 60 Hz. Dolphin warns that the driver lacks `ARB_buffer_storage`, which virgl on this host does not offer. After the stream client disconnected and the screen went back to 1280x800, Azahar drew its picture small in the bottom-left corner, while Dolphin followed the change; the cause is not looked into.
 - **A slow stream with only `glxgears` on screen.** In a fresh virgl session on this PC, with `glxgears` in a small X11 window as the only moving picture, the stream delivered 16 frames a second at 60 Hz (median latency 77 ms) and 39 at 165 Hz. With Dolphin fullscreen in the same boot it delivered 54 frames a second at 25 ms. The guest was unchanged `gamer-image-18`, so this is not from this branch. The cause is not looked into.
 
+The built image of this branch, prerelease `gamer-image-19`, tested on both hosts on 2026-12-16 with this branch's procedures and no file put in by hand:
+
+| Check | M4 Mac (runtime folder `rt-fix`) | Windows AMD PC (runtime `gamer-runtime-r31-g14`) |
+|---|---|---|
+| Boot | 10,752 MB, 4 CPUs | 5,120 MB, 8 CPUs |
+| `gamer-opengl-driver` | `zink`, OpenGL 4.6 on Venus (Vulkan 1.4) | `virgl`, because Zink falls back to software there; OpenGL 4.3 |
+| `Virtual-1` | off, no scanout error | on |
+| `vainfo` | virgl driver, HEVC encode | virgl driver, HEVC encode |
+| `fuse2`, clock sync, failed units, Hyprland config errors | present, synchronised, none, none | present, synchronised, none, none |
+| Stream, `vkcube` opened after the client connected, 2400x1504 | median 12.7 ms at 60 Hz, 18.6 ms at 165 Hz | not run with `vkcube` |
+| Screenshot (`grim`) while a 60 Hz client is connected | works | works |
+
+On the Mac, `glxgears` through Zink at 165 Hz delivered about 107 frames a second at a median of 21 ms, which is the cap on very light OpenGL frames described below.
+
+Dolphin's own frame rate on the Windows PC in the `gamer-image-19` guest, Pokemon Colosseum in a battle, read from Dolphin's render-time log (`Graphics.Settings.LogRenderTimeToFile`). These are frames Dolphin drew, not frames the stream delivered:
+
+| Dolphin backend | Speed limit off | Speed limit on | Stream at 165 Hz, limit off | Stream median latency, limit on |
+|---|---|---|---|---|
+| OpenGL (virgl) | 121 fps | 59 fps | 84.5 frames delivered a second | 26.3 ms |
+| Vulkan (Venus) | 123 fps | 60 fps | 81.4 frames delivered a second | 16.8 ms |
+
+Dolphin used about one CPU core in both runs. No figure for Dolphin running directly on Windows on this PC exists yet, so the distance to native is not known. The stream delivers fewer frames than Dolphin draws when the limit is off; the cause is not found.
+
+A second stream client gets its own screen. A window that was opened on the first client's screen is not on the second client's screen, and the second client then receives about 17 frames a second at 60 Hz and 39 at 165 Hz of an empty desktop. Those are the same two numbers as in the `glxgears` finding above, so that finding is probably a window on another screen and not a slow path; this is not yet checked on the Windows PC.
+
 Known faults of the Zink session:
 
 - **Very light OpenGL frames are capped near 430 fps.** The program is idle 88% of the time. Venus's window-system thread waits about 1.4 ms per frame for the frame's fence before it gives the picture to the X server, and Mesa's swap throttle waits on the same fence. melonDS, a real workload, loses 4%. The cause of the 1.4 ms is not found. It is recorded here and not being worked on until a real workload shows a loss.
-- **The unused display.** Hyprland drives the virtio-gpu display `Virtual-1`, which nobody looks at. In a Zink session every page flip on it fails on the Mac host (`SET_SCANOUT_BLOB`, about 110 errors a second in QEMU's log). `hyprland.lua` therefore turns `Virtual-1` off when `/run/gamer/opengl-driver` says `zink`. Windows then sit on Hyprland's fallback monitor until a device connects. Tested on the M4 Mac: no such error in QEMU's log, and the stream works with the same latency. A screenshot taken before any device connects is not tested in that state.
+- **The unused display.** Hyprland drives the virtio-gpu display `Virtual-1`, which nobody looks at. In a Zink session every page flip on it fails on the Mac host (`SET_SCANOUT_BLOB`, about 110 errors a second in QEMU's log). `hyprland.lua` therefore turns `Virtual-1` off when `/run/gamer/opengl-driver` says `zink`. Windows then sit on Hyprland's fallback monitor until a device connects. Tested on the M4 Mac: no such error in QEMU's log, and the stream works with the same latency. A screenshot taken before any device connects is not tested in that state, because the test driver keeps a client connected.
 - **Custom border colours.** Metal has none, so Zink warns on the Mac that a sampler with such a colour may draw wrongly. No game has shown a wrong picture yet.
 - **Latency at 60 Hz** is about two frames on the Mac in either session, against three at 165 Hz. No native figure exists to compare it with.
 
