@@ -99,10 +99,16 @@ Measured on the M4 Mac in a session that runs entirely on Zink (2400x1504 HEVC s
 | melonDS, OpenGL renderer | 228 fps | 238 fps |
 | `glxgears` without vsync | about 430 fps | 3,000 to 5,000 fps |
 
+On the Windows PC (Ryzen 5800H, AMD Radeon) on 2026-12-16, with runtime `gamer-runtime-r31-g14`, this branch's procedures and Mesa `26.3.2-g7` installed into a running guest:
+
+- The guest booted first time with 5,120 MB, which the launcher chose from 6,911 MB of free host memory.
+- With the session as shipped (virgl compositor), `vainfo` reports the virgl driver with HEVC encode, and the stream ran at a median of 26.8 ms at 60 Hz and 29.8 ms at 165 Hz, where it delivered 136 frames a second.
+- **A session on Zink does not start on Windows.** With `/etc/drirc` in place, Hyprland aborts at start because `eglInitialize` fails with "DRI2: failed to create screen". Removing the file restores the session. The cause is not known yet.
+
 Known faults of the Zink session:
 
 - **Very light OpenGL frames are capped near 430 fps.** The program is idle 88% of the time. Venus's window-system thread waits about 1.4 ms per frame for the frame's fence before it gives the picture to the X server, and Mesa's swap throttle waits on the same fence. melonDS, a real workload, loses 4%. The cause of the 1.4 ms is not found. It is recorded here and not being worked on until a real workload shows a loss.
-- **The unused display.** Hyprland still drives the virtio-gpu display `Virtual-1`, which nobody looks at. In a Zink session every page flip on it fails on the Mac host (`SET_SCANOUT_BLOB`, about 110 errors a second in QEMU's log). Turning the output off with `hyprctl repl "hl.monitor({output='Virtual-1', disabled=true})"` stops the errors; windows then sit on Hyprland's fallback monitor until a device connects, and the stream works with the same latency. Not in the image yet.
+- **The unused display.** Hyprland still drives the virtio-gpu display `Virtual-1`, which nobody looks at. In a Zink session every page flip on it fails on the Mac host (`SET_SCANOUT_BLOB`, about 110 errors a second in QEMU's log). Turning the output off with `hyprctl repl "hl.monitor({output='Virtual-1', disabled=true})"` stops the errors; windows then sit on Hyprland's fallback monitor until a device connects, and the stream works with the same latency. On Windows the same command works in the virgl session and changes the stream latency by less than the run-to-run spread. Not in the image yet; it belongs with the `/etc/drirc` file.
 - **Custom border colours.** Metal has none, so Zink warns on the Mac that a sampler with such a colour may draw wrongly. No game has shown a wrong picture yet.
 - **Latency at 60 Hz** is about two frames on the Mac in either session, against three at 165 Hz. No native figure exists to compare it with.
 
