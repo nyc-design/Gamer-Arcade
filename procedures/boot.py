@@ -11,7 +11,7 @@ Parameters: `manifest_url` and `manifest_sha256` name a release manifest (see
 docs/release-manifest.md); boot downloads the image and the VM runtime it lists for this machine,
 checks every SHA-256, and keeps them in the agent's state folder. `runtime_dir` (the VM runtime;
 its `bin` holds QEMU) and `image_dir` (vmlinuz, initramfs.img, rootfs.qcow2) name folders that are
-already on the machine and take the place of the manifest's entry. Optional: `maximum_memory_mb` (default 6144), `data_disk_gb`
+already on the machine and take the place of the manifest's entry. Optional: `maximum_memory_mb` (default: no limit beyond what the machine can give), `data_disk_gb`
 (default 64), `show_window`.
 """
 
@@ -78,6 +78,7 @@ def host_facts() -> dict:
             "cores = [int](Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum; "
             "available = [int](Get-Counter '\\Memory\\Available MBytes').CounterSamples[0].CookedValue; "
             "commit = [int]((Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory / 1024); "
+            "total = [int]($s.TotalPhysicalMemory / 1MB); "
             "session = (Get-Process -Id $PID).SessionId} | ConvertTo-Json"
         ))
         if not facts["hypervisor"]:
@@ -92,16 +93,25 @@ def host_facts() -> dict:
             memory_advice = f'Windows can commit only {facts["commit"]} MB more, although {facts["available"]} MB of memory are free. Let Windows manage the page file size, or enlarge the page file.'
         else:
             memory_advice = ""
-        return {"problems": problems, "memory_mb": min(facts["available"], facts["commit"]) - RESERVE_MB, "memory_advice": memory_advice, "cpus": facts["cores"]}
+        return {"problems": problems, "memory_mb": min(guest_ceiling_mb(facts["total"]), min(facts["available"], facts["commit"]) - RESERVE_MB), "memory_advice": memory_advice, "cpus": facts["cores"]}
     total_mb = int(run("sysctl", "-n", "hw.memsize").stdout) // 2**20
     performance_cores = run("sysctl", "-n", "hw.perflevel0.physicalcpu", check=False).stdout.strip() or run("sysctl", "-n", "hw.physicalcpu").stdout.strip()
     if platform.machine() != "arm64":
         problems.append("Only Apple silicon Macs can run the Gamer environment.")
-    # macOS gives guest memory on demand, so the guest may take up to half of the machine, but no
+    # macOS gives guest memory on demand, so the guest may take up to guest_ceiling_mb, but no
     # more than is available now. kern.memorystatus_level is the percentage that macOS's own
     # memory_pressure tool reports as free.
     available_mb = total_mb * int(run("sysctl", "-n", "kern.memorystatus_level").stdout) // 100
-    return {"problems": problems, "memory_mb": min(total_mb // 2, available_mb - RESERVE_MB), "cpus": int(performance_cores)}
+    return {"problems": problems, "memory_mb": min(guest_ceiling_mb(total_mb), available_mb - RESERVE_MB), "cpus": int(performance_cores)}
+
+
+def guest_ceiling_mb(total_mb: int) -> int:
+    """Returns the most memory a guest may have on a machine with total_mb of memory.
+
+    A quarter of the machine, and at least 4 GB, stays with the host: the guest's files in memory
+    grow to fill the guest, and its graphics memory is the host's, outside the guest.
+    """
+    return total_mb - max(total_mb // 4, 4096)
 
 
 RESERVE_MB = 1536  # left to the host and to QEMU's own use when a guest is sized
@@ -244,7 +254,9 @@ for needed in (image / "vmlinuz", image / "initramfs.img", image / "rootfs.qcow2
 facts = host_facts()
 if facts["problems"]:
     fail(" ".join(facts["problems"]))
-memory_mb = min(values.get("maximum_memory_mb", 6144), facts["memory_mb"] // 512 * 512)
+memory_mb = facts["memory_mb"] // 512 * 512
+if "maximum_memory_mb" in values:
+    memory_mb = min(values["maximum_memory_mb"], memory_mb)
 if memory_mb < 3072:
     fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. {facts.get('memory_advice') or 'Close other programs, or end another session on this arcade.'}")
 cpus = min(8, facts["cpus"])  # the guest gains nothing beyond 8 today
