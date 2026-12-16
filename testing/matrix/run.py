@@ -47,6 +47,8 @@ SESSION = 'matrix21'
 MOUNT = f'/var/lib/gamer/sessions/{SESSION}/mount/'
 FIRMWARE = 'Firmware/Switch Firmware and Keys/'
 SWITCH = [FIRMWARE + 'Keys-23.5.0/' + name for name in ('prod.keys', 'title.keys')]
+STEAM_APP_ID = '1042550'
+STEAM_EXECUTABLE = 'app_digister/Digimon Story CS.exe'
 STEAM_TOOLS = {
     'steamcmd_linux.tar.gz': 'cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c',
     'glibc.pkg.tar.zst': 'ab5dd83028d075aa3ea0a03eab1f01121aaf77d1f7e4b606d7cc6c9dab5aa963',
@@ -192,17 +194,17 @@ def preflight(host, cases):
             if name == 'steam':
                 library = Path.home() / ('Library/Application Support/Steam' if MAC else '.local/share/Steam')
                 steamapps = Path(os.getenv('MATRIX_STEAM', 'C:/Program Files (x86)/Steam' if WINDOWS else str(library))) / 'steamapps'
-                manifest = steamapps / 'appmanifest_2552430.acf'
+                manifest = steamapps / f'appmanifest_{STEAM_APP_ID}.acf'
                 if not present(manifest):
-                    problems.append('Steam collection 2552430 not installed in selected library')
+                    problems.append(f'Steam app {STEAM_APP_ID} not installed in selected library')
                 else:
                     fields = dict(re.findall(r'"(appid|StateFlags|installdir|buildid)"\s*"([^"]+)"', manifest.read_text(encoding='utf8', errors='replace')))
                     folder = fields.get('installdir', '')
-                    if fields.get('appid') != '2552430' or fields.get('StateFlags') != '4' or not fields.get('buildid', '').isdigit():
-                        problems.append('Steam collection manifest incomplete')
-                    if not folder or folder in ('.', '..') or re.search(r'[/\\:]', folder) or not present(steamapps / 'common' / folder / 'KINGDOM HEARTS II FINAL MIX.exe'):
-                        problems.append('KH II executable not verified')
-                problems.append('guest Steam and KH II launch selection unverified')
+                    if fields.get('appid') != STEAM_APP_ID or fields.get('StateFlags') != '4' or not fields.get('buildid', '').isdigit():
+                        problems.append('Steam game manifest incomplete')
+                    if not folder or folder in ('.', '..') or re.search(r'[/\\:]', folder) or not present(steamapps / 'common' / folder / STEAM_EXECUTABLE):
+                        problems.append('Digimon Story CS executable not verified')
+                problems.append('guest Steam and Digimon launch unverified')
             else:
                 if not any(path.suffix.lower() in ('.exe', '.7z', '.rar', '.zip', '.iso') and present(path) for path in (ROOT / 'Repack').rglob('*')):
                     problems.append('local authorized repack missing')

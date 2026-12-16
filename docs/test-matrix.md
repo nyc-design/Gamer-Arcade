@@ -60,7 +60,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E17 | Flycast | Check a Dreamcast scene beyond the title screen. |
 | E18 | ares | Pin the system and core. Check scaling and borders. |
 | E19 | RetroArch | Run Gambatte and a second core producing 32-bit pixels as separate cases. |
-| G01 | Steam game | The initial target is Kingdom Hearts II Final Mix in collection `2552430`. Pin the selected game and build before timing. Test Steam launch, gameplay, save and resume. Record CPU and graphics translation. |
+| G01 | Steam game | Use Digimon Story Cyber Sleuth: Complete Edition (Steam app `1042550`). Check `app_digister/Digimon Story CS.exe` under the manifest's install directory. Pin the build and scene before comparing native Windows with Steam and Proton in the guest. Test gameplay, save and resume. |
 | G02 | Repack game | User supplies the authorized package. Test extraction, first launch, replay from a save and a second launch. |
 | P01 | Linux graphics controls | Check `glxgears` and `vkcube` separately, windowed and fullscreen. Record feature lists, buffer sharing and hardware encode. These are diagnostic, not game scores. |
 

@@ -65,16 +65,29 @@ class MatrixTests(unittest.TestCase):
     def test_game_preflight_rejects_incomplete_or_unrelated_files(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
             (run.ROOT / 'steamapps').mkdir()
-            (run.ROOT / 'steamapps/appmanifest_2552430.acf').write_text('"appid" "2552430"\n"StateFlags" "2"')
+            (run.ROOT / 'steamapps/appmanifest_1042550.acf').write_text('"appid" "1042550"\n"StateFlags" "2"')
             (run.ROOT / 'Repack').mkdir()
             (run.ROOT / 'Repack/private.txt').write_text('not an installer')
             _, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
-            self.assertIn('Steam collection manifest incomplete', inventory['steam'][1])
-            self.assertIn('KH II executable not verified', inventory['steam'][1])
+            self.assertIn('Steam game manifest incomplete', inventory['steam'][1])
+            self.assertIn('Digimon Story CS executable not verified', inventory['steam'][1])
             for archive in run.STEAM_TOOLS:
                 self.assertIn('missing or wrong ' + archive, inventory['steam'][1])
             self.assertIn('local authorized repack missing', inventory['repack'][1])
             self.assertNotIn(directory, str(inventory))
+
+    def test_digimon_uses_the_manifest_directory_and_exact_executable(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
+            library = Path(directory) / 'steamapps'
+            executable = library / 'common/Fixture/app_digister/Digimon Story CS.exe'
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b'fixture')
+            manifest = library / 'appmanifest_1042550.acf'
+            manifest.write_text('"appid" "1042550"\n"StateFlags" "4"\n"buildid" "123"\n"installdir" "Fixture"')
+            _, inventory = run.preflight('linux-x86_64', ['steam'])
+            self.assertNotIn('Steam game manifest incomplete', inventory['steam'][1])
+            self.assertNotIn('Digimon Story CS executable not verified', inventory['steam'][1])
+            self.assertIn('guest Steam and Digimon launch unverified', inventory['steam'][1])
 
     def test_steamcmd_is_an_explicit_guest_control_not_a_game(self):
         self.assertNotIn('steamcmd', run.CASES)
