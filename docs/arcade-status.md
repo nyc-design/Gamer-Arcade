@@ -70,15 +70,41 @@ The emulator list was run on both hosts, and the failures were traced. The branc
 | Punktfunk does not start in an image built on Windows | A symbolic link in `image/rootfs` was checked out as a text file | The Dockerfile now creates the link. Not yet rebuilt on Windows. |
 | DuckStation shows "Process Startup Failed" | The test set `APPIMAGE_EXTRACT_AND_RUN=1`, which DuckStation's AppImage does not support | Not a fault of the guest. It runs on both hosts without the variable. |
 
-Still open:
+Still open from that run:
 
-- **Eden on the Mac** now gets a Vulkan device and starts the game, and then crashes about 2 seconds in, inside its own CPU emulation. With Eden's native-code backend a CPU thread reads address `0x1b0`; with its Dynarmic backend an assertion in Dynarmic fails. The cause is not known, and Eden has not run in a large enough guest on Windows to compare.
-- **Cemu on the Mac** stops with "Unable to create a logical device". The Mac's Vulkan driver (KosmicKrisp) does not offer `geometryShader`, `fillModeNonSolid`, `depthBounds`, `wideLines` and several other features that Cemu requires. Cemu runs on Windows.
-- **OpenGL on the Mac** is version 4.1 (OpenGL ES 3.0). Azahar's OpenGL renderer and Eden's OpenGL renderer need more. Windows offers OpenGL 4.6.
-- **mGBA on the Mac** shows an empty window; it runs on Windows. Not diagnosed.
-- **Stream latency on Windows** was 81.5 ms at the median at 60 Hz, against 28.2 ms at 165 Hz the day before. Both are about 4.5 frames, which points to a queue of fixed depth. No controlled comparison has been run yet.
-- **Shutdown on the Mac** takes 61 s. Not diagnosed.
-- On Windows, none of the fixes above has been tested, and no shader case has been run.
+- **Eden on the Mac** gets a Vulkan device and starts the game, and then crashes about 2 seconds in, inside its own CPU emulation. The cause is not known.
+- **Cemu on the Mac.** Upstream publishes no arm64 Linux build. A community arm64 build runs for 3 seconds and then asks for an image with 10 mip levels for 480 texels. The Vulkan rules allow 9, desktop drivers accept 10, and the Mac's renderer refuses it because Metal cannot create such a texture. A faithful fix belongs in the Mac's Vulkan driver (KosmicKrisp). Not built. Cemu runs at 60 fps on Windows.
+- **mGBA** shows a black picture on the Mac because its arm64 AppImage bundles an old `libGLESv2`; that is not a fault of the guest. mGBA's AppImage also needs FUSE 2, which the image now installs.
+- **Shutdown** took 61 s because the launcher's `ssh` could not read a known-hosts path with a space in it. With the path quoted, shutdown took 3.8 s on Windows.
+- **Time synchronisation** is off in the image (`systemd-timesyncd` is disabled). Not fixed.
+
+## One rendering path, 2026-12-16
+
+The direction is that every program in the guest renders through Vulkan (Venus), OpenGL comes from Zink (Mesa's OpenGL on Vulkan), and only the stream's VA-API encoder stays on virgl. The reason is that virgl's OpenGL stops at version 4.1 on the Mac and 4.3 on Windows, while Zink on Venus offers 4.6 on both, and one path is less to maintain than two. The image does not select Zink yet. It will, with one file (`/etc/drirc`), once both host runtimes carry what a Zink session needs.
+
+| Piece | What it does | State |
+|---|---|---|
+| `/etc/drirc` with `dri_driver=zink` for `virtio_gpu` | Makes Zink the OpenGL driver for GLX and EGL in every program, with no environment variable. AppImages that bundle their own Mesa follow it. | Tested on the M4 Mac as a file written by hand: Azahar, Flycast and ares loaded their bundled Zink and reported OpenGL 4.6. Not in the image. |
+| Guest Mesa patch `0008` ([patches](research/patches/mesa/README.md)) | Keeps VA-API on the device's own driver when the setting names Zink. | Tested on the M4 Mac with the packages that CI built as `26.3.2-g7`: Hyprland and Xwayland render through Venus, GLX and EGL (GBM, Wayland, X11) report Zink with OpenGL 4.6, `vainfo` reports the virgl driver with HEVC encode, and the stream works. An earlier version, built as `g6`, moved the compositor back to virgl and was withdrawn. |
+| Mac runtime patch `virgl-gamer-proxy-import-metal.patch` ([patches](research/patches/omacvm-runtime/README.md)) | Lets the compositor's Venus context read a client's window buffer. | Tested on the M4 Mac: 20 rounds of opening and closing `vkcube` (Wayland and X11) and `glxgears` left Hyprland and Xwayland running, with no core dump, and the VM's host memory did not grow (2,907 MB before, 2,786 MB after). That is one short run, not proof that nothing leaks. |
+| Windows renderer patch `0018` ([patches](research/patches/winq-virglrenderer/README.md)) | Stops AMD's Windows driver from crashing QEMU when Eden starts a game. | Tested on the AMD PC: Eden ran for 252 s, Ryujinx still ran. In runtime `gamer-runtime-r31-g14` on the fork. |
+
+Measured on the M4 Mac in a session that runs entirely on Zink (2400x1504 HEVC stream):
+
+| Measure | Zink session | virgl session |
+|---|---|---|
+| Stream latency, median, 60 Hz | 25 to 31 ms (95th percentile 44 to 48 ms) | 42 to 45 ms |
+| Stream latency, median, 165 Hz | 19 ms | 19 ms |
+| `vkmark` on X11 | 3,572 fps | 2,083 fps |
+| melonDS, OpenGL renderer | 228 fps | 238 fps |
+| `glxgears` without vsync | about 430 fps | 3,000 to 5,000 fps |
+
+Known faults of the Zink session:
+
+- **Very light OpenGL frames are capped near 430 fps.** The program is idle 88% of the time. Venus's window-system thread waits about 1.4 ms per frame for the frame's fence before it gives the picture to the X server, and Mesa's swap throttle waits on the same fence. melonDS, a real workload, loses 4%. The cause of the 1.4 ms is not found. It is recorded here and not being worked on until a real workload shows a loss.
+- **The unused display.** Hyprland still drives the virtio-gpu display `Virtual-1`, which nobody looks at. In a Zink session every page flip on it fails on the Mac host (`SET_SCANOUT_BLOB`, about 110 errors a second in QEMU's log). Turning the output off with `hyprctl repl "hl.monitor({output='Virtual-1', disabled=true})"` stops the errors; windows then sit on Hyprland's fallback monitor until a device connects, and the stream works with the same latency. Not in the image yet.
+- **Custom border colours.** Metal has none, so Zink warns on the Mac that a sampler with such a colour may draw wrongly. No game has shown a wrong picture yet.
+- **Latency at 60 Hz** is about two frames on the Mac in either session, against three at 165 Hz. No native figure exists to compare it with.
 
 ## Known gaps
 
