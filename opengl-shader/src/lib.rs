@@ -67,6 +67,35 @@ unsafe fn library_symbol(library: &CStr, name: &CStr) -> *mut c_void {
     real_dlsym(handle, name)
 }
 
+/// The real addresses that the program was given when it looked up OpenGL functions by name.
+static LOOKED_UP: Mutex<BTreeMap<Vec<u8>, usize>> = Mutex::new(BTreeMap::new());
+
+/// The libraries that hold the OpenGL functions themselves.
+const OPENGL_LIBRARIES: [&CStr; 2] = [c"libGL.so.1", c"libGLESv2.so.2"];
+
+/// Returns the address of the real function `name`, which is the one the program would call without this
+/// library: the address a lookup gave the program, or else the next definition after this library in the
+/// program's search order. Only when neither exists is one of `libraries` asked by its file name, because that
+/// may load a second copy of a library, which does not know the program's context. Returns 0 when nothing has it.
+unsafe fn real_address(name: &CStr, libraries: &[&CStr]) -> usize {
+    let looked_up = LOOKED_UP
+        .lock()
+        .ok()
+        .and_then(|addresses| addresses.get(name.to_bytes()).copied());
+    if let Some(address) = looked_up {
+        return address;
+    }
+    let next = real_dlsym(libc::RTLD_NEXT, name) as usize;
+    if next != 0 {
+        return next;
+    }
+    libraries
+        .iter()
+        .map(|library| library_symbol(library, name) as usize)
+        .find(|&address| address != 0)
+        .unwrap_or(0)
+}
+
 /// The window system binding that the swap came through. It names where the other functions of that binding are.
 #[derive(Clone, Copy, PartialEq)]
 enum Binding {
@@ -92,7 +121,12 @@ impl Binding {
         } else {
             c"eglGetProcAddress"
         };
-        let lookup = library_symbol(self.library(), lookup_name);
+        // What the program reaches without a lookup is what the hook must reach too.
+        let direct = real_address(&name, &[]);
+        if direct != 0 {
+            return direct as *const c_void;
+        }
+        let lookup = real_address(lookup_name, &[self.library()]) as *mut c_void;
         if lookup.is_null() {
             return std::ptr::null();
         }
@@ -106,7 +140,7 @@ impl Binding {
         let (mut width, mut height) = (0u32, 0u32);
         match self {
             Binding::Glx => {
-                let symbol = library_symbol(self.library(), c"glXQueryDrawable");
+                let symbol = real_address(c"glXQueryDrawable", &[self.library()]) as *mut c_void;
                 if symbol.is_null() {
                     return None;
                 }
@@ -118,7 +152,7 @@ impl Binding {
                 query(display, drawable as c_ulong, GLX_HEIGHT, &mut height);
             }
             Binding::Egl => {
-                let symbol = library_symbol(self.library(), c"eglQuerySurface");
+                let symbol = real_address(c"eglQuerySurface", &[self.library()]) as *mut c_void;
                 if symbol.is_null() {
                     return None;
                 }
@@ -743,6 +777,20 @@ fn note(what: &'static str) {
     }
 }
 
+/// For the debugging report: the file of the library that holds the function at `address`.
+unsafe fn library_of(address: usize) -> String {
+    let mut found: libc::Dl_info = std::mem::zeroed();
+    if address == 0 || libc::dladdr(address as *const c_void, &mut found) == 0 {
+        return "no library".to_string();
+    }
+    if found.dli_fname.is_null() {
+        return "a library without a name".to_string();
+    }
+    CStr::from_ptr(found.dli_fname)
+        .to_string_lossy()
+        .into_owned()
+}
+
 fn texture_name(texture: Option<glow::Texture>) -> u32 {
     texture.map_or(0, |texture| texture.0.get())
 }
@@ -765,6 +813,17 @@ impl Renderer {
             eprintln!(
                 "gamer-opengl-shader: context with {}, usable {usable}",
                 gl.get_parameter_string(glow::VERSION)
+            );
+            // The program's calls and the hook's own must reach the same copy of the OpenGL library.
+            for name in [c"glBindTexture", c"glTexImage2D", c"eglGetCurrentContext"] {
+                eprintln!(
+                    "gamer-opengl-shader: {name:?} is in {}",
+                    library_of(real_address(name, &[]))
+                );
+            }
+            eprintln!(
+                "gamer-opengl-shader: the hook's glGetIntegerv is in {}",
+                library_of(binding.function_address("glGetIntegerv") as usize)
             );
         }
         if !usable {
@@ -1705,6 +1764,12 @@ struct SavedState {
     vertex_array: Option<glow::VertexArray>,
     array_buffer: Option<glow::Buffer>,
     uniform_buffer: Option<glow::Buffer>,
+    /// For each numbered uniform buffer binding, the buffer and the start and size of its bound range. A preset
+    /// binds its own buffer to the numbers its shaders name, and the program's next draw may read one of them.
+    uniform_bindings: Vec<(Option<glow::Buffer>, i64, i64)>,
+    clear_colour: [f32; 4],
+    /// The settings for reading pixels from memory that loading a preset's images changes.
+    unpack: [(u32, i32); 2],
     active_texture: u32,
     /// For each unit, the plain texture, the layered texture and the sampler that are bound to it.
     textures: Vec<(Option<glow::Texture>, Option<glow::Texture>, i32)>,
@@ -1716,6 +1781,9 @@ struct SavedState {
 
 /// How many texture units are saved; a preset pass reads at most this many textures.
 const SAVED_TEXTURE_UNITS: u32 = 16;
+/// How many numbered uniform buffer bindings are saved. A preset's shaders number their buffer and their textures
+/// together, so the buffer's number is below the number of texture units.
+const SAVED_UNIFORM_BINDINGS: u32 = SAVED_TEXTURE_UNITS;
 
 impl SavedState {
     /// `embedded` says that the context is OpenGL ES, which has no sRGB switch to save.
@@ -1744,6 +1812,21 @@ impl SavedState {
         if !embedded {
             switches.push(glow::FRAMEBUFFER_SRGB);
         }
+        let numbered = gl
+            .get_parameter_i32(glow::MAX_UNIFORM_BUFFER_BINDINGS)
+            .max(0) as u32;
+        let uniform_bindings = (0..numbered.min(SAVED_UNIFORM_BINDINGS))
+            .map(|index| {
+                let buffer = gl.get_parameter_indexed_i32(glow::UNIFORM_BUFFER_BINDING, index);
+                (
+                    std::num::NonZeroU32::new(buffer as u32).map(glow::NativeBuffer),
+                    gl.get_parameter_indexed_i64(glow::UNIFORM_BUFFER_START, index),
+                    gl.get_parameter_indexed_i64(glow::UNIFORM_BUFFER_SIZE, index),
+                )
+            })
+            .collect();
+        let mut clear_colour = [0.0; 4];
+        gl.get_parameter_f32_slice(glow::COLOR_CLEAR_VALUE, &mut clear_colour);
         SavedState {
             draw_framebuffer: gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING),
             read_framebuffer: gl.get_parameter_framebuffer(glow::READ_FRAMEBUFFER_BINDING),
@@ -1751,6 +1834,10 @@ impl SavedState {
             vertex_array: gl.get_parameter_vertex_array(glow::VERTEX_ARRAY_BINDING),
             array_buffer: gl.get_parameter_buffer(glow::ARRAY_BUFFER_BINDING),
             uniform_buffer: gl.get_parameter_buffer(glow::UNIFORM_BUFFER_BINDING),
+            uniform_bindings,
+            clear_colour,
+            unpack: [glow::UNPACK_ROW_LENGTH, glow::UNPACK_ALIGNMENT]
+                .map(|setting| (setting, gl.get_parameter_i32(setting))),
             active_texture,
             textures,
             viewport,
@@ -1779,7 +1866,22 @@ impl SavedState {
         gl.use_program(self.program);
         gl.bind_vertex_array(self.vertex_array);
         gl.bind_buffer(glow::ARRAY_BUFFER, self.array_buffer);
+        for (index, &(buffer, start, size)) in self.uniform_bindings.iter().enumerate() {
+            // A binding of a whole buffer reports no size.
+            if size > 0 {
+                let (start, size) = (start as i32, size as i32);
+                gl.bind_buffer_range(glow::UNIFORM_BUFFER, index as u32, buffer, start, size);
+            } else {
+                gl.bind_buffer_base(glow::UNIFORM_BUFFER, index as u32, buffer);
+            }
+        }
+        // Binding a numbered one also changes the unnumbered binding, so that comes last.
         gl.bind_buffer(glow::UNIFORM_BUFFER, self.uniform_buffer);
+        let [red, green, blue, alpha] = self.clear_colour;
+        gl.clear_color(red, green, blue, alpha);
+        for (setting, value) in self.unpack {
+            gl.pixel_store_i32(setting, value);
+        }
         gl.viewport(
             self.viewport[0],
             self.viewport[1],
@@ -1859,40 +1961,13 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
     control::applied(version, status.flatten());
 }
 
-/// The real addresses that the program was given when it looked up, by name, a function that this library
-/// replaces.
-static LOOKED_UP: Mutex<BTreeMap<Vec<u8>, usize>> = Mutex::new(BTreeMap::new());
-
-/// Returns the address of the real OpenGL function `name`, which is the one the program would call without this
-/// library: the address a lookup gave the program, or else the next definition after this library in the
-/// program's search order. Only when neither exists is an OpenGL library asked by its file name, because that
-/// may load a second copy of the library, which does not know the program's context.
-unsafe fn real_address(name: &CStr) -> usize {
-    let looked_up = LOOKED_UP
-        .lock()
-        .ok()
-        .and_then(|addresses| addresses.get(name.to_bytes()).copied());
-    if let Some(address) = looked_up {
-        return address;
-    }
-    let next = real_dlsym(libc::RTLD_NEXT, name) as usize;
-    if next != 0 {
-        return next;
-    }
-    [c"libGL.so.1", c"libGLESv2.so.2"]
-        .into_iter()
-        .map(|library| library_symbol(library, name) as usize)
-        .find(|&address| address != 0)
-        .unwrap_or(0)
-}
-
 /// Gives the real OpenGL function `$name` as a function of type `$kind`; see `real_address`.
 macro_rules! real {
     ($name:literal, $kind:ty) => {{
         static ADDRESS: AtomicUsize = AtomicUsize::new(0);
         let mut address = ADDRESS.load(Ordering::Relaxed);
         if address == 0 {
-            address = real_address($name);
+            address = real_address($name, &OPENGL_LIBRARIES);
             ADDRESS.store(address, Ordering::Relaxed);
         }
         std::mem::transmute::<usize, Option<$kind>>(address)
@@ -1909,7 +1984,7 @@ unsafe fn current_context() -> Option<(usize, Binding)> {
     ] {
         let mut address = cache.load(Ordering::Relaxed);
         if address == 0 {
-            address = library_symbol(binding.library(), name) as usize;
+            address = real_address(name, &[binding.library()]);
             cache.store(address, Ordering::Relaxed);
         }
         if address != 0 {
@@ -2023,6 +2098,14 @@ unsafe fn touched_bound(target: c_uint, changed: bool) {
         let name = texture_name(renderer.gl.get_parameter_texture(binding));
         if name == 0 {
             note("texture of the active unit, none bound");
+            static SHOWN: AtomicUsize = AtomicUsize::new(0);
+            if debug() && SHOWN.fetch_add(1, Ordering::Relaxed) < 4 {
+                eprintln!(
+                    "gamer-opengl-shader: target {target:#x} filled with no texture bound, unit {:#x}, thread {:?}",
+                    renderer.gl.get_parameter_i32(glow::ACTIVE_TEXTURE),
+                    std::thread::current().id()
+                );
+            }
         }
         let shape = Shape::of_target(target);
         renderer.shaped(name, shape);
@@ -2550,7 +2633,7 @@ pub unsafe extern "C" fn eglSwapBuffers(display: *mut c_void, surface: *mut c_vo
     static ADDRESS: AtomicUsize = AtomicUsize::new(0);
     let mut address = ADDRESS.load(Ordering::Relaxed);
     if address == 0 {
-        address = library_symbol(Binding::Egl.library(), c"eglSwapBuffers") as usize;
+        address = real_address(c"eglSwapBuffers", &[Binding::Egl.library()]);
         if address == 0 {
             return 0;
         }
@@ -2629,9 +2712,13 @@ fn replacement(name: &CStr, original: GenericFunction) -> GenericFunction {
         return original;
     }
     let replaced = replacement_for(name, original);
-    // `original` is what the program would have called, so it is what the replacement must call. A lookup in
-    // the whole program finds this library's own function, which is no real one.
-    if replaced != original {
+    // `original` is what the program would have called, so it is what this library must call. A lookup in the
+    // whole program may find this library's own function, which is no real one; then nothing is replaced.
+    let own = replaced == original && replacement_for(name, std::ptr::null()) == original;
+    let opengl = [&b"gl"[..], b"egl"]
+        .iter()
+        .any(|start| name.to_bytes().starts_with(start));
+    if opengl && !own {
         if let Ok(mut addresses) = LOOKED_UP.lock() {
             addresses.insert(name.to_bytes().to_vec(), original as usize);
         }
@@ -2703,15 +2790,9 @@ fn replacement_for(name: &CStr, original: GenericFunction) -> GenericFunction {
     }
 }
 
-/// Finds the real function `name` of `binding`'s library. A program that loaded the library through a plug-in
-/// (Qt does) keeps it out of the order that `RTLD_NEXT` searches, so the library is then asked by its own name.
+/// Finds the real function `name` of `binding`'s library; see `real_address`.
 unsafe fn real_function(binding: Binding, name: &CStr) -> *mut c_void {
-    let symbol = real_dlsym(libc::RTLD_NEXT, name);
-    if symbol.is_null() {
-        library_symbol(binding.library(), name)
-    } else {
-        symbol
-    }
+    real_address(name, &[binding.library()]) as *mut c_void
 }
 
 /// Calls the real function named `lookup_name`, which looks up an OpenGL function by name, and replaces a swap function in its answer.
