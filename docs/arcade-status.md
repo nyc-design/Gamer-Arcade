@@ -1,10 +1,25 @@
 # Arcade status · 2026-12-16
 
-**Baseline 21 is staged, not accepted.** No guest or native performance cell has been run for this candidate. Do not change code until the [matrix](test-matrix.md) and [cross-host gap review](gaps.md) are complete. Record runs in the matrix ledger, not as new paragraphs here.
+**The active test candidate is `21-storage1`, not a performance acceptance build.** Keep the original image, runtimes and agents from baseline 21. Use the 13 procedures merged in PR 31 at `28e551f` and the [matrix runner](test-matrix.md#run-the-harness). Only the harness and storage lifecycle are exempt from the [freeze](gaps.md).
+
+## Harness validation, 2026-12-16
+
+Both hosts used an isolated agent process and separate state, not the live tray installation. At `db34d9b`, both pinned shader presets and the versioned Switch inputs passed preflight. Times are totals for each host. The fast suite used eight streamed cases at 60 Hz.
+
+| Host | Guest preflight | Fast suite | Evidence |
+|---|---|---|---|
+| Mac M4 | 1.0 s, 23 ready, 21 blocked | 282.8 s | Both controls passed. All six application cases were unmatched. |
+| Windows 5800H | 9.3 s, 25 ready, 19 blocked | 433.8 s | Both controls passed. Five application cases were unmatched. Eden outlasted the probe's startup allowance. |
+
+Both hosts released their VMs and mock ports. No Windows snapshot remained. At `fdcfb2f`, a separate Windows Eden run measured 21.2 s of startup against a 20 s allowance. `--resume` completed the sample with 20.0 s of startup and 1,046 whole-probe frames. No gameplay or renderer claim follows from a stream.
+
+At `9dc9376`, `fast --only steamcmd` passed on the Windows guest in 79.1 s including boot and teardown. SteamCMD updated in a private home with session-supplied 32-bit libraries. No VM, snapshot, pending command or mock listener remained. The Mac verified the same archives but blocked execution because x86 translation is unverified. This did not test sign-in, Proton or a game.
+
+The earlier Mac Dolphin `fast --only dolphin --lane both` at `b4f98a8` took 254.2 s. Normal-speed local native samples measured 59.69/59.52 application fps versus 59.86/59.86 locally in the guest for requested Vulkan/OpenGL. These are capped, unmatched observations. No native stream, matched replay or unique-frame measurement exists yet. The full cross-host campaign has not started.
 
 ## One candidate
 
-Use source `c64b8bff4ae483a03eee1d29a6485768eca63aa4` (PR 29), even if documentation moves ahead. The Mac and Windows test machines each have a separate `~/gamer-build/baseline-21/` containing `image/`, `runtime/` and `source/`. The running installations were not replaced. **Verify the active executable and mock before testing.**
+The unmodified image and agents come from `c64b8bff4ae483a03eee1d29a6485768eca63aa4` (PR 29). The Mac and Windows test machines each have a separate `~/gamer-build/baseline-21/` containing `image/`, `runtime/` and `source/`. The running installations were not replaced. **Verify the active executable and mock before testing.**
 
 | Component | Pinned build and evidence |
 |---|---|
@@ -13,7 +28,7 @@ Use source `c64b8bff4ae483a03eee1d29a6485768eca63aa4` (PR 29), even if documenta
 | Windows VM | [gamer-runtime-r31-g14](https://github.com/nyc-design/try-omarchy-windows/releases/tag/gamer-runtime-r31-g14) at `b31a716`, including patch 0018. The verified archive extracts directly to `bin/` and siblings. |
 | Mac agent | Local locked release build with `tray`. The ad hoc signed app in `source/agent/target/package/dmg/` and disk image in `source/agent/dist/` passed signature and disk verification respectively. Use this build for installed-agent testing, not the older app. |
 | Windows and Linux agents | [Agent run 49836985639](https://github.com/nyc-design/Gamer-Arcade/actions/runs/49836985639) produced the three plain binaries below. Windows is staged under `agent/`. Mac uses the local build, independent of CI runner availability. |
-| Mock and procedures | Serve from `source/testing/mock_backend/` in this candidate. Run `python -X utf8 procedures/build.py` from `source/` first. All 13 generated scripts matched across Mac, Windows and the workspace after UTF-8 decoding and LF normalization. On Windows set `$env:PYTHONUTF8='1'` in the test shell so the session runner's rebuild and mock inherit it. The default `cp1252` read produced a different `cache.py` text hash. |
+| Mock and procedures | The runner builds and verifies the current checkout's procedures with UTF-8 before starting its mocks. The older `baseline-21/source` bundle is for historical comparison only. The default Windows `cp1252` decoder changed the `cache.py` digest. |
 | Linux host | Use the matching architecture of image 21. No isolated Linux environment has been staged. The local boot check does not provision one. |
 
 [Boot manifest](../testing/baseline-21.json) pins the VM downloads. Use `--manifest` with `testing/session/run.py` and add `--runtime-dir` on Mac. For already verified local VM files, use `--image-dir` and `--runtime-dir` instead. Do not mix overrides with a manifest unintentionally. See [release mechanics](release-manifest.md). A manifest does not verify an already running environment or a cached `.complete` directory.
@@ -25,7 +40,8 @@ The Mac runtime digest hashes the sorted `shasum -a 256` lines for relative regu
 ```text
 5c473a964949873138f4cf521a6bea7749b4c2a2a13a3beda368f73d09c48b10  Mac runtime
 f346122e892cb338d46db011c91c95433685b07461736625335c255d1a8f7180  arm64 joined rootfs.qcow2
-3666da4b132e73e5767e15337f4bc19d210e6e760979f1c8b14e58b8d80c69bd  procedure set
+3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490  active 21-storage1 procedures
+3666da4b132e73e5767e15337f4bc19d210e6e760979f1c8b14e58b8d80c69bd  historical baseline 21 procedures
 c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 signed app executable
 366e734e29cd220f8277b77db405b89cda14bf75b11b82b118d42b4992574ee4  Windows x86-64
 451e4f1e9def4b5e7c1946f184cbb147440dc647406d2f3ae7a287f3b63a0670  Linux x86-64
@@ -35,7 +51,7 @@ c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 si
 
 ## Storage tests, 2026-12-16
 
-[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `b83e3bc` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The Windows mock initially needed manual cleanup after the test. The persistent Windows disk still retains freed blocks. See [storage gaps](gaps.md#host-storage).
+[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `f61e3de` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The last Windows run also verified automatic mock shutdown. The persistent Windows disk still retains freed blocks. See [storage gaps](gaps.md#host-storage).
 
 ## What earlier builds established
 

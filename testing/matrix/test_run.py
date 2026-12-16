@@ -1,0 +1,199 @@
+import csv
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import run
+
+
+@patch.multiple(run, WINDOWS=False, MAC=False)
+class MatrixTests(unittest.TestCase):
+    def test_fast_scope_and_resume(self):
+        cases = list(run.select_cases('fast', run.FAST, set()))
+        self.assertEqual(len(cases), 8)
+        self.assertEqual(len({case['pair_id'] for case in cases}), 8)
+        first = cases[0]
+        self.assertEqual(list(run.select_cases('fast', run.FAST, {(first['pair_id'], 1)})), cases[1:])
+        self.assertEqual({case['requested_api'] for case in cases if case['fixture_id'] == 'eden'}, {'vulkan'})
+
+    def test_all_workloads_and_profiles(self):
+        full = list(run.select_cases('full', run.CASES, set()))
+        self.assertEqual(set(run.CASES), {case['fixture_id'] for case in full})
+        self.assertEqual({case['preset'] for case in full if case['fixture_id'] == 'eden'}, {'plain', 'top-half'})
+        for profile, seconds in [('benchmark', 20), ('exhaustive', 60)]:
+            timed = list(run.select_cases(profile, ['dolphin'], set()))
+            self.assertEqual({case['seconds'] for case in timed}, {seconds})
+            self.assertEqual({case['refresh_hz'] for case in timed}, {'', 60, 165})
+            self.assertEqual({case['sample'] for case in timed}, {1, 2, 3})
+
+    def test_key_destination_independent_of_graphics_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in run.SWITCH:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'test fixture')
+            firmware = root / run.FIRMWARE / 'Firmware.23.5.0'
+            firmware.mkdir()
+            for number in range(238):
+                (firmware / f'{number}.nca').write_bytes(b'fixture')
+            for api in run.DUAL:
+                home = root / api
+                settings = [str(home), directory, 'eden', run.REQUIRED['eden'], run.recipe('eden', api, 'normal')[1]]
+                script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+                result = subprocess.run([sys.executable, '-c', script], capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for key in run.SWITCH:
+                    self.assertEqual((home / '.local/share/eden/keys' / Path(key).name).read_bytes(), b'test fixture')
+                self.assertNotIn(b'test fixture', result.stdout)
+
+    def test_azahar_stages_keys_inside_isolated_data_home(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / run.REQUIRED['azahar'][0]
+            source.parent.mkdir(parents=True)
+            source.write_bytes(b'fixture')
+            home = Path(directory) / 'profile'
+            settings = [str(home), directory, 'azahar', run.REQUIRED['azahar'], None]
+            script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+            subprocess.run([sys.executable, '-c', script], check=True, capture_output=True)
+            self.assertEqual((home / '.local/share/azahar-emu/sysdata/aes_keys.txt').read_bytes(), b'fixture')
+
+    def test_game_preflight_rejects_incomplete_or_unrelated_files(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
+            (run.ROOT / 'steamapps').mkdir()
+            (run.ROOT / 'steamapps/appmanifest_2552430.acf').write_text('"appid" "2552430"\n"StateFlags" "2"')
+            (run.ROOT / 'Repack').mkdir()
+            (run.ROOT / 'Repack/private.txt').write_text('not an installer')
+            _, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
+            self.assertIn('Steam collection manifest incomplete', inventory['steam'][1])
+            self.assertIn('KH II executable not verified', inventory['steam'][1])
+            for archive in run.STEAM_TOOLS:
+                self.assertIn('missing or wrong ' + archive, inventory['steam'][1])
+            self.assertIn('local authorized repack missing', inventory['repack'][1])
+            self.assertNotIn(directory, str(inventory))
+
+    def test_steamcmd_is_an_explicit_guest_control_not_a_game(self):
+        self.assertNotIn('steamcmd', run.CASES)
+        case, = run.select_cases('fast', ['steamcmd'], set())
+        self.assertEqual(case['mode'], 'local')
+        self.assertEqual(case['seconds'], 0)
+        self.assertEqual(case['workload_id'], 'P02')
+        case['lane'] = 'gamer'
+        with patch.object(run, 'run', side_effect=[{}, {'status': 'ready'}]) as procedure:
+            run.run_case(case, {'inventory': {'steamcmd': ({}, [])}})
+        self.assertEqual(case['status'], 'PASS')
+        self.assertIn('no account', case['notes'])
+        cache, check = procedure.call_args_list
+        self.assertEqual([item['sha256'] for item in cache.args[1]['packages']], list(run.STEAM_TOOLS.values()))
+        script = check.kwargs['script']
+        self.assertNotIn('PACKAGE_HASHES', script)
+        self.assertNotIn('+login', script)
+        compile(script, 'steamcmd.py', 'exec')
+        with patch.object(run, 'run', side_effect=[{}, {'status': 'incomplete'}]), self.assertRaises(run.InvalidRun):
+            run.run_case(case, {'inventory': {'steamcmd': ({}, [])}})
+
+    def test_no_implicit_package_or_update_selection(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Emulators').mkdir()
+            (run.ROOT / 'Emulators/Eden-other.AppImage').write_bytes(b'wrong')
+            (run.ROOT / 'Games').mkdir()
+            (run.ROOT / 'Games/Pokemon Legends Z-A [update].nsp').write_bytes(b'wrong')
+            _, inventory = run.preflight('linux-x86_64', ['eden'])
+            self.assertEqual(inventory['eden'][0], {})
+            self.assertIn('missing prod.keys', inventory['eden'][1])
+
+    def test_no_boot_for_check_and_no_secrets_in_csv(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)), patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'connect') as connect, patch.object(sys, 'argv', ['run.py', 'check', '--only', 'eden']):
+            self.assertEqual(run.main(), 1)
+            connect.assert_not_called()
+            with next(Path(directory).rglob('*.csv')).open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 4)
+            self.assertTrue(all(row['status'] == 'BLOCKED' and not row['app_fps'] for row in rows))
+            self.assertNotIn(directory, str(rows))
+
+    def test_native_and_guest_dolphin_use_matching_local_pairs(self):
+        cases = list(run.select_cases('fast', ['dolphin'], set(), 'both'))
+        local = [case for case in cases if case['mode'] == 'local']
+        self.assertEqual([case['requested_api'] for case in local], ['vulkan', 'opengl'])
+        self.assertEqual({case['preset'] for case in local}, {'plain'})
+
+    def test_frame_reader_ignores_warmup_and_rejects_short_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'Logs/render_times.txt'
+            log.parent.mkdir()
+            for count, expected in [(3, 'insufficient frames'), (100, 'measured')]:
+                log.write_text('1000\n' + '10.0\n' * count)
+                result = subprocess.check_output([sys.executable, run.FRAME_READER, directory, '1', '1'], text=True)
+                frames = json.loads(result.removeprefix('::result:: '))
+                self.assertEqual(frames['status'], expected)
+                if count == 100:
+                    self.assertEqual(frames['app_fps'], 100)
+                    self.assertEqual(frames['frame_ms_p95'], 10)
+
+    def test_cleanup_preserves_original_failure_and_drains_owned_launch(self):
+        for failure in ('stop', 'cancel', 'wait', 'window', 'lost', 'none'):
+            with self.subTest(failure=failure):
+                case = next(run.select_cases('fast', ['control'], set()))
+                case.update(lane='gamer', refresh_hz='')
+                session = {'inventory': {'control': ({}, [])}, 'clean': True}
+                dialog = {'windows': [{'title': 'Setup wizard'}]}
+                stop = OSError('private path') if failure == 'stop' else {'status': 'running'}
+                cancel = OSError('private path') if failure == 'cancel' else {}
+                result = {'finished': {'reason': 'lost' if failure == 'lost' else 'cancelled'}, 'markers': []}
+                with patch.object(run, 'queue', return_value='owned'), patch.object(run, 'run', side_effect=[{}, dialog, stop, dialog if failure == 'window' else {'windows': []}]), patch.object(run, 'call', side_effect=[{'finished': None}, {'finished': None}, cancel]) as request, patch.object(run, 'wait', return_value=result) as wait:
+                    if failure == 'wait':
+                        wait.side_effect = run.InvalidRun('deadline')
+                    run.run_case(case, session)
+                request.assert_called_with('commands/owned/cancel', {})
+                wait.assert_called_once_with('owned', 35)
+                self.assertEqual(session['clean'], failure == 'none')
+                self.assertEqual(case['status'], 'INVALID')
+                self.assertTrue(case['notes'].startswith('setup or error dialog'))
+                self.assertNotIn('private', case['notes'])
+                if failure != 'none':
+                    self.assertIn('; ', case['notes'])
+
+    def test_finished_launch_skips_stop_and_preserves_application_exit(self):
+        case = next(run.select_cases('fast', ['control'], set()))
+        case.update(lane='gamer', refresh_hz='')
+        session = {'inventory': {'control': ({}, [])}, 'clean': True}
+        record = {'finished': {'reason': 'exited', 'exit_code': 0, 'log_tail': 'private'},
+                  'markers': [{'kind': 'result', 'data': {'exit_code': 42}}]}
+        with patch.object(run, 'queue', return_value='owned'), patch.object(run, 'run', side_effect=[{}, {'windows': []}]) as procedure, patch.object(run, 'call', return_value=record), patch.object(run, 'wait', return_value=record):
+            run.run_case(case, session)
+        self.assertEqual([call.args[0] for call in procedure.call_args_list], ['configure', 'action'])
+        self.assertTrue(session['clean'])
+        self.assertEqual(case['notes'], 'launch ended before window; application exit 42')
+
+    def test_slow_start_is_not_counted_as_sample_time(self):
+        case = next(run.select_cases('fast', ['control'], set()))
+        case.update(lane='gamer')
+        session = {'inventory': {'control': ({}, [])}, 'clean': True, 'probe_allowance': 10}
+        screen = {'screens': [{'width': 2400, 'height': 1504}]}
+        game = {'windows': [{'title': 'control', 'screen': 0}]}
+        ended = {'finished': {'reason': 'cancelled'}, 'markers': []}
+        with (patch.object(run, 'queue', return_value='owned'),
+              patch.object(run, 'run', side_effect=[{}, screen, game, {}, {'windows': []}]),
+              patch.object(run, 'call', return_value={'finished': None}),
+              patch.object(run, 'wait', return_value=ended), patch.object(run, 'probe') as probe,
+              patch.object(run.time, 'monotonic', side_effect=[0, 1, 2, 11])):
+            probe.return_value.poll.return_value = None
+            run.run_case(case, session)
+        self.assertEqual(probe.call_args.args[3], 24)
+        self.assertEqual(case['status'], 'INVALID')
+        self.assertIn('startup 11.0 s exceeded probe allowance 10 s', case['notes'])
+        self.assertTrue(session['clean'])
+
+    def test_probe_counters_are_not_invented(self):
+        self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
+        self.assertEqual(run.probe_metrics('stream complete frames=40 mismatched=0 lat_p50_us=10100'),
+                         {'frames': 40, 'mismatched': 0, 'lat_p50_us': 10100})
+
+
+if __name__ == '__main__':
+    unittest.main()
