@@ -71,6 +71,25 @@ class MatrixTests(unittest.TestCase):
             self.assertTrue(all(row['status'] == 'BLOCKED' and not row['app_fps'] for row in rows))
             self.assertNotIn(directory, str(rows))
 
+    def test_native_and_guest_dolphin_use_matching_local_pairs(self):
+        cases = list(run.select_cases('fast', ['dolphin'], set(), 'both'))
+        local = [case for case in cases if case['mode'] == 'local']
+        self.assertEqual([case['requested_api'] for case in local], ['vulkan', 'opengl'])
+        self.assertEqual({case['preset'] for case in local}, {'plain'})
+
+    def test_frame_reader_ignores_warmup_and_rejects_short_runs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'Logs/render_times.txt'
+            log.parent.mkdir()
+            for count, expected in [(3, 'insufficient frames'), (100, 'measured')]:
+                log.write_text('1000\n' + '10.0\n' * count)
+                result = subprocess.check_output([sys.executable, run.FRAME_READER, directory, '1', '1'], text=True)
+                frames = json.loads(result.removeprefix('::result:: '))
+                self.assertEqual(frames['status'], expected)
+                if count == 100:
+                    self.assertEqual(frames['app_fps'], 100)
+                    self.assertEqual(frames['frame_ms_p95'], 10)
+
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
         self.assertEqual(run.probe_metrics('stream complete frames=40 mismatched=0 lat_p50_us=10100'),

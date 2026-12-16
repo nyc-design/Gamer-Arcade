@@ -30,6 +30,9 @@ ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
 SOURCE = BASE / 'source'
 STATE = BASE / 'matrix-state'
+NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', '/Applications/Dolphin.app/Contents/MacOS/Dolphin' if MAC else
+                                    str(BUILD / 'native/Dolphin/Dolphin.exe') if WINDOWS else '/usr/bin/dolphin-emu'))
+FRAME_READER = Path(__file__).with_name('dolphin.py')
 TOOLS = Path.home() / 'gamer-shader-test'
 APP = SOURCE / 'agent/target/package/dmg/Gamer Arcade.app/Contents/MacOS'
 AGENT = BASE / 'agent/gamer-arcade-agent-windows-x86_64.exe' if WINDOWS else APP / 'gamer-arcade-agent'
@@ -96,7 +99,7 @@ def available(port):
         return connection.connect_ex(('127.0.0.1', port)) == 0
 
 
-# OUTLINED: preflight
+# IMPLEMENTED: preflight
 def preflight(host, cases):
     """Return readiness for each case in `cases` using the local paths and candidate selected by `host`."""
     # Check the candidate, active agent, mock, measurement tools and free space before spending time on a boot.
@@ -138,7 +141,8 @@ def preflight(host, cases):
         locations = {}
         # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
         if game:
-            package = PACKAGES.get(name, name).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu='aarch64' if MAC else 'amd64')
+            unconfigured = {'vita3k': 'Vita3K-{arch}', 'rpcs3': 'rpcs3-v0.0.44-20769-33afa21f_linux_aarch64' if MAC else 'rpcs3-v0.0.44-20769-33afa21f_linux64'}
+            package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu='aarch64' if MAC else 'amd64')
             for folder, expected in [('Games', game), ('Emulators', package + '.AppImage')]:
                 matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
                 if '/' in expected and present(ROOT / folder / expected):
@@ -180,8 +184,8 @@ def preflight(host, cases):
     return shared, inventory
 
 
-# OUTLINED: select_cases
-def select_cases(profile, inventory, previous):
+# IMPLEMENTED: select_cases
+def select_cases(profile, inventory, previous, lane='gamer'):
     """Select cases for `profile` from `inventory`, reusing matching samples in `previous` only on explicit resume."""
     # For fast runs, select one graphics control per API, Dolphin on both APIs and Eden on Vulkan with a short stream sample.
     timed = profile in ('benchmark', 'exhaustive')
@@ -201,7 +205,12 @@ def select_cases(profile, inventory, previous):
                     presets.append('disabled')
             # Keep unavailable combinations visible and require application evidence before classifying an API as unsupported.
             for preset in presets:
-                for refresh in ([0, 60, 165] if timed else [60]):
+                modes = [0, 60, 165] if timed else [60]
+                if not timed and lane == 'native':
+                    modes = [0]
+                if not timed and name == 'dolphin' and lane == 'both' and preset == 'plain':
+                    modes = [0, 60]
+                for refresh in modes:
                     for speed in (['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']):
                         # Group runs by environment and stream mode, estimate the sample time and skip only completed samples with identical inputs and settings.
                         for sample in range(1, 4 if timed and preset != 'top-half' else 2):
@@ -381,6 +390,30 @@ def run_case(case, session):
     profile = MOUNT.removesuffix('mount/') + 'work/' + identifier + '-' + os.urandom(4).hex()
     paths = session['inventory'][name][0]
     arguments, config = recipe(name, api, case['speed_limit'])
+    warmup = 30 if '-exhaustive-' in identifier else 5 if '-benchmark-' in identifier else 2
+    if case['lane'] == 'native':
+        with tempfile.TemporaryDirectory(prefix='native-dolphin-', dir=BUILD) as home, ExitStack() as native:
+            case['application_build'] = digest(NATIVE_DOLPHIN)
+            process = start(native, [NATIVE_DOLPHIN, '--user', home, *arguments, paths['Games']], os.environ.copy())
+            deadline = time.monotonic() + 35
+            while not present(Path(home) / 'Logs/render_times.txt'):
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise InvalidRun('no native render log before deadline')
+                time.sleep(0.25)
+            try:
+                process.wait(timeout=warmup + case['seconds'] + 1)
+            except subprocess.TimeoutExpired:
+                pass
+            else:
+                raise InvalidRun('native application exited during sample')
+            measured = subprocess.run([sys.executable, FRAME_READER, home, str(warmup), str(case['seconds'])], capture_output=True, text=True, timeout=10)
+            if measured.returncode:
+                raise InvalidRun('native render log unreadable')
+            frames = json.loads(measured.stdout.removeprefix('::result:: '))
+            if frames.pop('status') != 'measured':
+                raise InvalidRun('native frame log incomplete')
+            case.update(frames, status='UNMATCHED', notes='local render sample only; confirm gameplay and API')
+        return
     if name == 'control':
         argv = ['vkcube', '--wsi', 'wayland'] if api == 'vulkan' else ['glxgears']
     else:
@@ -391,6 +424,8 @@ def run_case(case, session):
             session['cached'][package] = checksum
         case['application_build'] = session['cached'][package]
         argv = ['{package:' + case['application_build'] + '}', *arguments, MOUNT + 'Games/' + paths['Games'].name]
+    if name == 'dolphin':
+        argv[1:1] = ['--user', profile]
     settings = [profile, MOUNT, name, REQUIRED.get(name, []), config]
     run('configure', script=PREPARE.replace('PARAMETERS', repr(json.dumps(settings))), timeout=180)
     params = {'argv': argv, 'environment': {'HOME': profile, 'XDG_CONFIG_HOME': profile + '/.config', 'XDG_DATA_HOME': profile + '/.local/share', 'XDG_CACHE_HOME': profile + '/.cache'}}
@@ -402,7 +437,7 @@ def run_case(case, session):
     with ExitStack() as stack:
         if refresh:
             log = stack.enter_context(tempfile.TemporaryFile())
-            client = probe(stack, session, refresh, case['seconds'] + 8, log)
+            client = probe(stack, session, refresh, case['seconds'] + warmup + 10, log)
             case.update(resolution='2400x1504', codec='hevc')
             for _ in range(8):
                 screens = run('action', {'action': 'list_windows'})['screens']
@@ -418,7 +453,7 @@ def run_case(case, session):
         launch = queue('launch', params)
         try:
             # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
-            deadline = time.monotonic() + case['seconds']
+            deadline = time.monotonic() + (15 if '-fast-' in identifier else 45)
             visible = False
             while time.monotonic() < deadline:
                 if call('commands/' + launch)['finished'] is not None:
@@ -438,7 +473,10 @@ def run_case(case, session):
             if case['preset'] == 'disabled':
                 run('apply', {'appearance': {'enabled': False}})
             # Collect only observed counters for the timed interval and keep the application's rendering rate separate from delivered stream frames.
+            deadline = time.monotonic() + warmup + case['seconds']
             while time.monotonic() < deadline:
+                if refresh and client.poll() is not None:
+                    raise InvalidRun('probe ended before sample completed')
                 if call('commands/' + launch)['finished'] is not None:
                     case.update(status='FAIL', notes='early exit')
                     return
@@ -478,6 +516,13 @@ def run_case(case, session):
             if run('action', {'action': 'list_windows'})['windows']:
                 raise InvalidRun('window survived cleanup')
             session['clean'] = True
+        if name == 'dolphin' and case['status'] == 'UNMATCHED':
+            reader = FRAME_READER.read_text(encoding='utf8').replace('sys.argv[1]', repr(profile)).replace('sys.argv[2:]', repr([warmup, case['seconds']]))
+            frames = run('action', script=reader)
+            if frames.pop('status') == 'measured':
+                case.update(frames)
+            else:
+                case.update(status='INVALID', notes='insufficient Dolphin frame log')
 
 
 # OUTLINED: report
@@ -490,7 +535,8 @@ def report(sample, output):
             writer.writeheader()
         writer.writerow(sample)
     # Summarize failures, blocked inputs, unmatched controls and review items by workload and reason without printing secrets or private paths.
-    print(sample['status'], sample['lane'], sample['pair_id'], sample['notes'], flush=True)
+    rate = f"{sample['app_fps']} app fps" if sample.get('app_fps') else ''
+    print(sample['status'], sample['lane'], sample['pair_id'], rate, sample['notes'], flush=True)
 
     # Compare only complete matched full samples, reporting median performance ratios and latency differences separately from fast smoke results.
     if sample['sample'] == 3 and sample['status'] == 'PASS':
@@ -523,7 +569,9 @@ def main():
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     prefix = directory / f'21-{host}-{profile}-{lane}-{options.only or "all"}'
     output = prefix.with_suffix('.csv')
-    signature = hashlib.sha256(Path(__file__).read_bytes())
+    signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes())
+    if lane != 'gamer' and present(NATIVE_DOLPHIN):
+        signature.update(digest(NATIVE_DOLPHIN).encode())
     for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores'):
         for path in sorted((ROOT / folder).rglob('*')):
             info = path.stat()
@@ -531,11 +579,15 @@ def main():
     signature.update(platform.platform().encode())
     identity = prefix.with_suffix('.sha256')
     previous = set()
+    incomplete = False
     if options.resume:
         if not identity.exists() or identity.read_text() != signature.hexdigest() or not output.exists() or profile == 'check' or shared:
             parser.error('No matching checkpoint. Start a new run without --resume.')
         with output.open(newline='', encoding='utf8') as stream:
-            previous = {(row['pair_id'], int(row['sample'])) for row in csv.DictReader(stream) if row['status'] in ('PASS', 'UNMATCHED') and row['lane'] == 'gamer'}
+            for row in csv.DictReader(stream):
+                if row['status'] in ('PASS', 'UNMATCHED'):
+                    previous.add((row['lane'], row['pair_id'], int(row['sample'])))
+                    incomplete |= row['status'] == 'UNMATCHED'
     else:
         if output.exists():
             output.rename(directory / f'{prefix.name}-{time.time_ns()}.csv')
@@ -544,17 +596,20 @@ def main():
     presets = {label: next((path.name for path in (ROOT / 'presets').glob('*.slangp') if path.name in (label+'.slangp', 'TESTAID-'+label+'.slangp')), '') for label in ('top-half', 'scanline')}
     if profile == 'check':
         print('Scanline preset:', 'found' if presets['scanline'] else 'missing')
-    plan = list(select_cases(profile, inventory, previous))
     pending = []
-    failed = False
+    failed = incomplete
     for selected in (['native', 'gamer'] if lane == 'both' else [lane]):
-        for data in plan:
+        done = {(pair, number) for previous_lane, pair, number in previous if previous_lane == selected}
+        for data in select_cases(profile, inventory, done, lane):
             case = dict(data, candidate=21, date_utc=datetime.now(timezone.utc).date().isoformat(), host_id=host,
                         host_os=platform.system(), host_arch=platform.machine(), lane=selected)
             name = case['fixture_id']
             errors = []
             if selected == 'native':
-                errors.append('native scene and telemetry not configured')
+                if name != 'dolphin' or case['mode'] != 'local' or case['preset'] != 'plain':
+                    errors.append('native scene and telemetry not configured')
+                elif not present(NATIVE_DOLPHIN) or 'Games' not in inventory[name][0]:
+                    errors.append('native Dolphin or base game missing')
             else:
                 errors.extend(shared + inventory[name][1])
                 if case['mode'] == 'stream' and not present(PROBE):
@@ -571,7 +626,18 @@ def main():
                 failed |= bool(errors)
             else:
                 pending.append(case)
-    print(f'{len(pending)} runnable samples; minimum sample time {sum(case["seconds"] for case in pending)} s. Export: {output.name}')
+    if profile == 'check':
+        print(f'Preflight only. Export: {output.name}')
+    else:
+        print(f'{len(pending)} runnable samples; minimum sample time {sum(case["seconds"] for case in pending)} s. Export: {output.name}', flush=True)
+    for case in [sample for sample in pending if sample['lane'] == 'native']:
+        try:
+            run_case(case, {'inventory': inventory})
+        except (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError) as error:
+            case.update(status='INVALID', notes=str(error) if isinstance(error, InvalidRun) else type(error).__name__)
+        report(case, output)
+        failed |= case['status'] != 'PASS'
+    pending = [sample for sample in pending if sample['lane'] == 'gamer']
     if not pending:
         return int(failed or any(pair[0].split('-')[2] != 'control' for pair in previous))
     # Reuse a verified boot and probe where safe, isolate trial state and checkpoint every result so an interruption does not lose a batch.
