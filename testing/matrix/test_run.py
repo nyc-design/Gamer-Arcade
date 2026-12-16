@@ -1,0 +1,81 @@
+import csv
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import run
+
+
+@patch.multiple(run, WINDOWS=False, MAC=False)
+class MatrixTests(unittest.TestCase):
+    def test_fast_scope_and_resume(self):
+        cases = list(run.select_cases('fast', run.FAST, set()))
+        self.assertEqual(len(cases), 8)
+        self.assertEqual(len({case['pair_id'] for case in cases}), 8)
+        first = cases[0]
+        self.assertEqual(list(run.select_cases('fast', run.FAST, {(first['pair_id'], 1)})), cases[1:])
+        self.assertEqual({case['requested_api'] for case in cases if case['fixture_id'] == 'eden'}, {'vulkan'})
+
+    def test_all_workloads_and_profiles(self):
+        full = list(run.select_cases('full', run.CASES, set()))
+        self.assertEqual(set(run.CASES), {case['fixture_id'] for case in full})
+        self.assertEqual({case['preset'] for case in full if case['fixture_id'] == 'eden'}, {'plain', 'top-half'})
+        for profile, seconds in [('benchmark', 20), ('exhaustive', 60)]:
+            timed = list(run.select_cases(profile, ['dolphin'], set()))
+            self.assertEqual({case['seconds'] for case in timed}, {seconds})
+            self.assertEqual({case['refresh_hz'] for case in timed}, {'', 60, 165})
+            self.assertEqual({case['sample'] for case in timed}, {1, 2, 3})
+
+    def test_key_destination_independent_of_graphics_api(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in run.SWITCH:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'test fixture')
+            firmware = root / run.FIRMWARE / 'Firmware.23.5.0'
+            firmware.mkdir()
+            for number in range(238):
+                (firmware / f'{number}.nca').write_bytes(b'fixture')
+            for api in run.DUAL:
+                home = root / api
+                settings = [str(home), directory, 'eden', run.REQUIRED['eden'], run.recipe('eden', api, 'normal')[1]]
+                script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+                result = subprocess.run([sys.executable, '-c', script], capture_output=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for key in run.SWITCH:
+                    self.assertEqual((home / '.local/share/eden/keys' / Path(key).name).read_bytes(), b'test fixture')
+                self.assertNotIn(b'test fixture', result.stdout)
+
+    def test_no_implicit_package_or_update_selection(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Emulators').mkdir()
+            (run.ROOT / 'Emulators/Eden-other.AppImage').write_bytes(b'wrong')
+            (run.ROOT / 'Games').mkdir()
+            (run.ROOT / 'Games/Pokemon Legends Z-A [update].nsp').write_bytes(b'wrong')
+            _, inventory = run.preflight('linux-x86_64', ['eden'])
+            self.assertEqual(inventory['eden'][0], {})
+            self.assertIn('missing prod.keys', inventory['eden'][1])
+
+    def test_no_boot_for_check_and_no_secrets_in_csv(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)), patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'connect') as connect, patch.object(sys, 'argv', ['run.py', 'check', '--only', 'eden']):
+            self.assertEqual(run.main(), 1)
+            connect.assert_not_called()
+            with next(Path(directory).rglob('*.csv')).open() as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(len(rows), 4)
+            self.assertTrue(all(row['status'] == 'BLOCKED' and not row['app_fps'] for row in rows))
+            self.assertNotIn(directory, str(rows))
+
+    def test_probe_counters_are_not_invented(self):
+        self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
+        self.assertEqual(run.probe_metrics('stream complete frames=40 mismatched=0 lat_p50_us=10100'),
+                         {'frames': 40, 'mismatched': 0, 'lat_p50_us': 10100})
+
+
+if __name__ == '__main__':
+    unittest.main()

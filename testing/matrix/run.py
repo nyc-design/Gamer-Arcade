@@ -1,0 +1,605 @@
+"""Run baseline 21 checks from a private gamer-build directory, never the user's live arcade."""
+
+import argparse
+import csv
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import signal
+import socket
+import statistics
+import subprocess
+import sys
+import time
+import tempfile
+import unicodedata
+import urllib.request
+from contextlib import ExitStack
+from datetime import datetime, timezone
+from pathlib import Path
+
+TESTING = Path(__file__).resolve().parents[1]
+FIELDS = (TESTING / 'results.csv').read_text().strip().split(',')
+WINDOWS = sys.platform == 'win32'
+MAC = sys.platform == 'darwin'
+BUILD = Path.home() / 'gamer-build'
+ROOT = BUILD / 'matrix-tree'
+BASE = BUILD / 'baseline-21'
+SOURCE = BASE / 'source'
+STATE = BASE / 'matrix-state'
+TOOLS = Path.home() / 'gamer-shader-test'
+APP = SOURCE / 'agent/target/package/dmg/Gamer Arcade.app/Contents/MacOS'
+AGENT = BASE / 'agent/gamer-arcade-agent-windows-x86_64.exe' if WINDOWS else APP / 'gamer-arcade-agent'
+UV = TOOLS / 'arcade-tools/uv.exe' if WINDOWS else APP / 'uv'
+PROBE = TOOLS / 'winq/pfprobe/punktfunk-probe.exe' if WINDOWS else BUILD / 'punktfunk/target/release/punktfunk-probe'
+BACKEND = 'http://127.0.0.1:18780'
+SESSION = 'matrix21'
+MOUNT = f'/var/lib/gamer/sessions/{SESSION}/mount/'
+FIRMWARE = 'Firmware/Switch Firmware and Keys/'
+SWITCH = [FIRMWARE + 'Keys-23.5.0/' + name for name in ('prod.keys', 'title.keys')]
+DUAL = ('vulkan', 'opengl')
+BLUE = 'Pokemon - Blue Version (USA, Europe) (SGB Enhanced).gb'
+PLATINUM = 'Pokemon - Platinum Version (USA).nds'
+STADIUM = 'Pokemon Stadium (USA) (Rev 2).z64'
+# These are test fixtures, not platform routing rules. Require an exact base game, never DLC.
+CASES = {
+    'sameboy': ('E01', BLUE), 'mgba': ('E02', 'Pokemon - Ruby Version (USA, Europe).gba'),
+    'mupen64plus': ('E03', STADIUM), 'dolphin': ('E04', 'Pokemon Colosseum (USA).iso'),
+    'cemu': ('E05', 'POKKÉN TOURNAMENT (USA) (v64).wua'), 'melonds': ('E06', PLATINUM),
+    'desmume': ('E07', PLATINUM), 'azahar': ('E08', 'Pokemon X (USA) (En,Ja,Fr,De,Es,It,Ko).3ds'),
+    'citra': ('E09', 'Pokemon X (USA) (En,Ja,Fr,De,Es,It,Ko).3ds'),
+    'eden': ('E10', 'Pokemon Legends Z-A.nsp'), 'ryujinx': ('E11', 'Pokemon Legends Z-A.nsp'),
+    'duckstation': ('E12', 'Digimon World (USA).cue'), 'pcsx2': ('E13', 'Digimon World 4 (USA).iso'),
+    'rpcs3': ('E14', 'Digimon All-Star Rumble (USA) (En,Fr,Es,Pt).iso'),
+    'ppsspp': ('E15', 'Digimon Adventure (Japan).iso'), 'vita3k': ('E16', 'Digimon Cyber Sleuth for Vita/PCSE00755/eboot.bin'),
+    'flycast': ('E17', 'Sonic Adventure.cdi'), 'ares': ('E18', STADIUM),
+    'retroarch': ('E19', BLUE), 'retroarch32': ('E19', ''),
+    'steam': ('G01', ''), 'repack': ('G02', ''), 'control': ('P01', ''),
+}
+FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
+SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan'}
+REQUIRED = {
+    'eden': SWITCH, 'ryujinx': SWITCH, 'duckstation': ['Firmware/Playstation BIOS/scph5501.bin', 'Games/Digimon World (USA).bin'],
+    'pcsx2': ['Firmware/PS2 BIOS/ps2-0230a-20080220.bin'], 'azahar': ['Firmware/3DS Keys/aes_keys.txt'],
+    'melonds': ['Firmware/NDS Firmware/' + name for name in ('bios9.bin', 'bios7.bin', 'firmware.bin')],
+    'retroarch': ['Cores/gambatte_libretro.so'], 'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
+    'vita3k': ['Firmware/PS Vita Firmware/PSVUPDAT.PUP', 'Firmware/PS Vita Firmware/PSP2UPDAT.PUP'],
+}
+# Use an existing, verified emulator package for each architecture. Do not guess between variants.
+PACKAGES = {
+    'sameboy': 'SameBoy-1.0.5-1-anylinux-{arch}', 'mgba': 'mGBA-0.10.5-appimage-{short}',
+    'dolphin': 'dolphin-2609b-arm64' if MAC else 'Dolphin_Emulator-2609b-anylinux-x86_64',
+    'cemu': 'Cemu-2.6-4-anylinux-x86_64', 'melonds': 'melonDS-{arch}',
+    'azahar': 'Azahar-2127.1-anylinux-{arch}', 'eden': 'Eden-Linux-v0.2.1-{cpu}-gcc-standard',
+    'ryujinx': 'ryujinx-1.4.0-{short}', 'duckstation': 'DuckStation-{short}',
+    'pcsx2': 'ARMSX2-nightly-20261214-2eb73a3455-Linux-arm64' if MAC else 'pcsx2-v2.8.2-linux-appimage-x64-Qt',
+    'ppsspp': 'PPSSPP-v2.0-anylinux-{arch}', 'flycast': 'Flycast-2.7-anylinux-{arch}',
+    'ares': 'ares-v148-anylinux-{arch}', 'retroarch': 'RetroArch-1.22.2-anylinux-{arch}',
+}
+
+
+def digest(path):
+    with path.open('rb') as source:
+        return hashlib.file_digest(source, 'sha256').hexdigest()
+
+
+def present(path):
+    return path.is_file() and path.stat().st_size > 0
+
+
+def available(port):
+    with socket.socket() as connection:
+        connection.settimeout(1)
+        return connection.connect_ex(('127.0.0.1', port)) == 0
+
+
+# OUTLINED: preflight
+def preflight(host, cases):
+    """Return readiness for each case in `cases` using the local paths and candidate selected by `host`."""
+    # Check the candidate, active agent, mock, measurement tools and free space before spending time on a boot.
+    shared = []
+    if not (MAC or WINDOWS):
+        shared.append('Linux isolated environment not provisioned')
+    else:
+        manifest = json.loads((TESTING / 'baseline-21.json').read_text())['targets'][host]
+        pins = {BASE / 'image' / entry['name']: entry.get('sha256') or (
+            'f346122e892cb338d46db011c91c95433685b07461736625335c255d1a8f7180' if MAC else entry['parts'][0]['sha256'])
+            for entry in manifest['image']['files']}
+        pins[AGENT] = ('c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332' if MAC else
+                       '366e734e29cd220f8277b77db405b89cda14bf75b11b82b118d42b4992574ee4')
+        pins[BASE / 'runtime/bin' / ('OmacVM' if MAC else 'qemu-system-x86_64.exe')] = (
+            'c5dcc24ee66b14d487de70f2064daa7b1f8f717870d5155b7cfaa6047f3b36df' if MAC else
+            'd18bc067963657b0594eacb8e439409ec369f4af29b21e139614646bdb115825')
+        for path, expected in pins.items():
+            if not present(path) or digest(path) != expected:
+                shared.append('missing or wrong baseline ' + path.name)
+        scripts = sorted((SOURCE / 'procedures/dist').glob('*.py'))
+        listing = ''.join(hashlib.sha256(path.read_text(encoding='utf8').encode()).hexdigest() + '  ' + path.name + '\n' for path in scripts)
+        if hashlib.sha256(listing.encode()).hexdigest() != '3666da4b132e73e5767e15337f4bc19d210e6e760979f1c8b14e58b8d80c69bd':
+            shared.append('wrong procedure set; rebuild baseline with UTF-8')
+        if not all(present(path) for path in [UV, SOURCE / 'testing/mock_backend/server.py', SOURCE / 'testing/mock_webdav/server.py']):
+            shared.append('missing uv or mocks')
+        if not available(6399):
+            shared.append('test Redis offline on port 6399')
+        if available(18780) or available(18791) or (STATE / 'environment.json').exists():
+            shared.append('matrix state busy; inspect prior session')
+        if not BASE.exists() or shutil.disk_usage(BASE).free < 10 * 2**30:
+            shared.append('need 10 GiB free for boot')
+
+    # Compare each case with the private inventory under gamer-build/matrix-tree and report missing, ambiguous or incompatible inputs together.
+    inventory = {}
+    files = [path for folder in ('Games', 'Emulators') for path in (ROOT / folder).glob('*') if present(path)]
+    for name in cases:
+        game = CASES[name][1]
+        problems = []
+        locations = {}
+        # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
+        if game:
+            package = PACKAGES.get(name, name).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu='aarch64' if MAC else 'amd64')
+            for folder, expected in [('Games', game), ('Emulators', package + '.AppImage')]:
+                matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
+                if '/' in expected and present(ROOT / folder / expected):
+                    matches = [ROOT / folder / expected]
+                if len(matches) != 1:
+                    problems.append('missing or ambiguous ' + folder)
+                else:
+                    locations[folder] = matches[0]
+            if name == 'cemu' and MAC:
+                problems.append('ARM recompiler build required')
+            if name not in PACKAGES:
+                problems.append('validated launch recipe required')
+        for relative in REQUIRED.get(name, []):
+            if not present(ROOT / relative):
+                problems.append('missing ' + Path(relative).name)
+        if name in ('eden', 'ryujinx'):
+            firmware = sorted((ROOT / FIRMWARE / 'Firmware.23.5.0').glob('*.nca'))
+            if len(firmware) != 238 or not all(map(present, firmware)):
+                problems.append('Switch firmware 23.5.0 incomplete')
+        if name == 'retroarch32':
+            problems.append('32-bit pixel core and game required')
+
+        # Check the Steam app manifest, selected title, compatibility runtime and local package readiness without downloading games or exposing private values.
+        if name in ('steam', 'repack'):
+            if name == 'steam':
+                steam = Path(os.getenv('MATRIX_STEAM', str(Path.home() / 'Library/Application Support/Steam' if MAC else Path('C:/Program Files (x86)/Steam'))))
+                if not present(steam / 'steamapps/appmanifest_2552430.acf'):
+                    problems.append('Steam collection 2552430 not installed in selected library')
+                problems.append('guest Steam, Proton and KH II launch selection unverified')
+            else:
+                if not any(map(present, (ROOT / 'Repack').glob('*'))):
+                    problems.append('local authorized repack missing')
+                problems.append('compatibility runtime and launch selection unverified')
+            if MAC:
+                problems.append('x86 translation unverified')
+
+        # Block only dependent tests and give one actionable reason per missing prerequisite, including missing native controls.
+        inventory[name] = (locations, problems)
+    return shared, inventory
+
+
+# OUTLINED: select_cases
+def select_cases(profile, inventory, previous):
+    """Select cases for `profile` from `inventory`, reusing matching samples in `previous` only on explicit resume."""
+    # For fast runs, select one graphics control per API, Dolphin on both APIs and Eden on Vulkan with a short stream sample.
+    timed = profile in ('benchmark', 'exhaustive')
+    seconds = {'check': 0, 'fast': 12, 'full': 20, 'benchmark': 20, 'exhaustive': 60}[profile]
+    for name in inventory:
+        apis = ('default',) if name in ('steam', 'repack') else DUAL
+        if profile == 'fast':
+            apis = FAST.get(name, apis)
+        # For full runs, cover every workload briefly. Expand speeds, refresh rates and repetitions in benchmark and exhaustive runs.
+        for api in apis:
+            presets = ['plain']
+            if CASES[name][0].startswith('E') and (profile != 'fast' or name == 'dolphin') and profile != 'check':
+                presets.append('top-half')
+                if timed:
+                    presets.append('scanline')
+                if profile == 'exhaustive':
+                    presets.append('disabled')
+            # Keep unavailable combinations visible and require application evidence before classifying an API as unsupported.
+            for preset in presets:
+                for refresh in ([0, 60, 165] if timed else [60]):
+                    for speed in (['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']):
+                        # Group runs by environment and stream mode, estimate the sample time and skip only completed samples with identical inputs and settings.
+                        for sample in range(1, 4 if timed and preset != 'top-half' else 2):
+                            pair = f'21-{profile}-{name}-{api}-{preset}-{refresh}-{speed}'
+                            if (pair, sample) not in previous:
+                                yield dict(pair_id=pair, workload_id=CASES[name][0], fixture_id=name, requested_api=api,
+                                           preset=preset, mode='stream' if refresh else 'local', speed_limit=speed,
+                                           refresh_hz=refresh or '', sample=sample, seconds=seconds)
+
+
+class InvalidRun(Exception):
+    """A controlled test failure whose fixed message is safe to export."""
+
+
+def call(path, body=None):
+    request = urllib.request.Request(BACKEND + '/admin/' + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return json.load(response)
+
+
+def queue(kind, parameters, **extra):
+    host = kind in ('boot', 'shutdown')
+    return call('commands', dict(arcade_id=SESSION, session_id=None if host else SESSION, kind=kind, procedure=kind+'@1',
+                                 runs_on='host' if host else 'environment', parameters=parameters, **extra))['command_id']
+
+
+def wait(command, timeout):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        record = call('commands/' + command)
+        if record['finished'] is not None:
+            return record
+        time.sleep(0.4)
+    raise InvalidRun('command deadline; inspect isolated state')
+
+
+def run(kind, parameters=None, timeout=90, **extra):
+    record = wait(queue(kind, parameters or {}, **extra), timeout)
+    if record['status'] != 'succeeded':
+        raise InvalidRun(kind + ' failed')
+    return next(marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result')
+
+
+def stop_child(process):
+    if process.poll() is None:
+        if WINDOWS:
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, timeout=10)
+        else:
+            os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=15)
+
+
+def start(stack, arguments, environment, output=subprocess.DEVNULL):
+    process = subprocess.Popen(arguments, env=environment, stdout=output, stderr=subprocess.STDOUT, start_new_session=not WINDOWS)
+    stack.callback(stop_child, process)
+    return process
+
+
+def connect(stack, environment):
+    for service, arguments in [('backend', ['--redis', 'redis://127.0.0.1:6399', '--port', '18780']),
+                               ('webdav', ['--root', str(ROOT), '--port', '18791', '--synced', '/outputs'])]:
+        start(stack, [UV, 'run', SOURCE / f'testing/mock_{service}/server.py', *arguments], environment)
+    for _ in range(120):
+        if available(18780) and available(18791):
+            break
+        time.sleep(0.5)
+    else:
+        raise InvalidRun('mock startup timeout')
+    code = call('codes', {'arcade_id': SESSION})['code']
+    key = (SOURCE / 'testing/keys/test-1.pub').read_text().strip()
+    (STATE / 'config.json').write_text(json.dumps({'test_keys': {'test-1': key}}))
+    agent = [AGENT, '--state-dir', STATE]
+    enrolled = subprocess.run([*agent, 'enrol', '--backend', BACKEND, '--code', code, '--name', SESSION], capture_output=True, env=environment, timeout=30)
+    if enrolled.returncode:
+        raise InvalidRun('test agent enrollment failed')
+    start(stack, [*agent, 'run'], environment)
+    for _ in range(40):
+        if call('online/' + SESSION)['online']:
+            break
+        time.sleep(0.5)
+    else:
+        raise InvalidRun('isolated agent offline')
+    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(BASE / 'runtime')}, timeout=300)
+    stack.callback(run, 'shutdown', timeout=120)
+    run('mount', {'webdav_url': 'http://10.0.2.2:18791', 'synced_folders': ['/outputs/captures']}, secrets={'webdav_token': 'test-token'})
+    stack.callback(run, 'unmount')
+    stack.callback(run, 'flush', timeout=150)
+    return boot['stream_address']
+
+
+def probe(stack, session, refresh, seconds, log):
+    stream = run('stream')
+    address = f"{session['address']}:{stream['port']}"
+    client = [PROBE, '--connect', address]
+    paired = subprocess.run([*client, '--pair', '-'], input=stream['pin'], capture_output=True, text=True, env=session['env'], timeout=30)
+    fingerprint = re.search(r'--pin ([0-9a-f]{64})', paired.stdout + paired.stderr)
+    if not fingerprint or paired.returncode:
+        raise InvalidRun('probe pairing failed')
+    return start(stack, [*client, '--pin', fingerprint[1], '--mode', f'2400x1504x{refresh}', '--codec', 'hevc',
+                         '--seconds', str(seconds), '--out', os.devnull], session['env'], log)
+
+
+def recipe(name, api, speed):
+    vulkan = api == 'vulkan'
+    graphics = 'Vulkan' if vulkan else 'OpenGL'
+    configs = {
+        'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
+        'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
+        'ppsspp': ('.config/ppsspp/PSP/SYSTEM/ppsspp.ini', '[General]\nFirstRun = False\n[Graphics]\nGraphicsBackend = ' + ('3 (VULKAN)' if vulkan else '0 (OPENGL)') + '\n'),
+        'retroarch': ('.config/retroarch/retroarch.cfg', 'video_driver = "' + ('vulkan' if vulkan else 'gl') + '"\n'),
+        'flycast': ('.config/flycast/emu.cfg', f'[config]\npvr.rend = {4 if vulkan else 0}\n'),
+        'duckstation': ('.local/share/duckstation/settings.ini', f'[Main]\nSetupWizardIncomplete = false\nConfirmPowerOff = false\n[BIOS]\nSearchDirectory = {MOUNT}Firmware/Playstation BIOS\n[GPU]\nRenderer = {graphics}\n'),
+        'cemu': ('.config/Cemu/settings.xml', f'<content><Graphic><api>{int(vulkan)}</api></Graphic></content>'),
+        'pcsx2': ('.config/PCSX2/inis/PCSX2.ini', f'[UI]\nSetupWizardIncomplete = false\n[Folders]\nBios = {MOUNT}Firmware/PS2 BIOS\n[Filenames]\nBIOS = ps2-0230a-20080220.bin\n[EmuCore/GS]\nRenderer = {14 if vulkan else 12}\n'),
+    }
+    arguments = {
+        'dolphin': ['-b', '-C', 'Dolphin.Analytics.PermissionAsked=True', '-C', 'Dolphin.Core.GFXBackend=' + ('Vulkan' if vulkan else 'OGL'),
+                    '-C', 'Dolphin.Core.EmulationSpeed=' + ('0' if speed == 'uncapped' else '1'), '-C', 'Graphics.Settings.LogRenderTimeToFile=True', '-e'],
+        'duckstation': ['-batch', '-fullscreen'], 'ppsspp': ['--fullscreen'], 'cemu': ['-f', '-g'], 'eden': ['-f', '-g'],
+        'ryujinx': ['--fullscreen'], 'ares': ['--system', 'Nintendo 64', '--fullscreen', '--no-file-prompt'],
+        'retroarch': ['-f', '-L', MOUNT + 'Cores/gambatte_libretro.so'], 'pcsx2': ['-fullscreen', '-batch', '--'],
+    }
+    return arguments.get(name, []), configs.get(name)
+
+
+# Only locally defined paths and fixed test settings enter this signed test procedure.
+PREPARE = '''# /// script
+# requires-python = ">=3.12"
+# ///
+import json, shutil, filecmp
+from pathlib import Path
+profile, mount, name, required, config = json.loads(PARAMETERS)
+home = Path(profile)
+root = Path(mount)
+home.mkdir(parents=True, exist_ok=False)
+for relative in required:
+    source = root / relative
+    if not source.is_file() or not source.stat().st_size:
+        raise ValueError('missing guest input')
+    if name in ('eden','ryujinx'):
+        keys = '.local/share/eden/keys' if name == 'eden' else '.config/Ryujinx/system'
+        destination = home / keys / source.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        if not filecmp.cmp(source, destination, shallow=False):
+            raise ValueError('key staging mismatch')
+if name in ('eden','ryujinx'):
+    files = list((root / 'Firmware/Switch Firmware and Keys/Firmware.23.5.0').glob('*.nca'))
+    if len(files) != 238:
+        raise ValueError('incomplete firmware')
+    for source in files:
+        target = (home / '.local/share/eden/nand/system/Contents/registered' / source.name if name == 'eden' else
+                  home / '.config/Ryujinx/bis/system/Contents/registered' / source.name.replace('.cnmt','') / '00')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.symlink_to(source)
+        if not target.stat().st_size:
+            raise ValueError('empty firmware')
+if config:
+    path = home / config[0]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(config[1])
+print('::result:: {"status":"ready"}')
+'''
+
+
+def probe_metrics(text):
+    summary = next((line for line in text.splitlines() if 'stream complete' in line), '')
+    return {field: int(value) for field, value in re.findall(r'\b(frames|mismatched|lat_p50_us|lat_p95_us)=(\d+)', summary)}
+
+
+# OUTLINED: run_case
+def run_case(case, session):
+    """Collect one `case` in `session`, which owns the native or guest processes and measurement tools."""
+    # Prepare a fresh test profile and verify required inputs at their final destination before any plain or shaded launch.
+    name, api = case['fixture_id'], case['requested_api']
+    identifier = case['pair_id'] + '-' + str(case['sample'])
+    profile = MOUNT.removesuffix('mount/') + 'work/' + identifier + '-' + os.urandom(4).hex()
+    paths = session['inventory'][name][0]
+    arguments, config = recipe(name, api, case['speed_limit'])
+    if name == 'control':
+        argv = ['vkcube', '--wsi', 'wayland'] if api == 'vulkan' else ['glxgears']
+    else:
+        package = paths['Emulators']
+        if package not in session['cached']:
+            checksum = digest(package)
+            run('cache', {'packages': [{'path': '/Emulators/' + package.name, 'sha256': checksum, 'executable': True}]}, timeout=600)
+            session['cached'][package] = checksum
+        case['application_build'] = session['cached'][package]
+        argv = ['{package:' + case['application_build'] + '}', *arguments, MOUNT + 'Games/' + paths['Games'].name]
+    settings = [profile, MOUNT, name, REQUIRED.get(name, []), config]
+    run('configure', script=PREPARE.replace('PARAMETERS', repr(json.dumps(settings))), timeout=180)
+    params = {'argv': argv, 'environment': {'HOME': profile, 'XDG_CONFIG_HOME': profile + '/.config', 'XDG_DATA_HOME': profile + '/.local/share', 'XDG_CACHE_HOME': profile + '/.cache'}}
+    if case['preset'] != 'plain':
+        preset = 'scanline' if case['preset'] == 'scanline' else 'top-half'
+        params['appearance'] = {'preset': MOUNT + 'presets/' + session['presets'][preset], 'opengl': api == 'opengl'}
+    # Connect the requested stream first and launch through the pinned agent or the equivalent native application without global driver overrides.
+    refresh = case['refresh_hz']
+    with ExitStack() as stack:
+        if refresh:
+            log = stack.enter_context(tempfile.TemporaryFile())
+            client = probe(stack, session, refresh, case['seconds'] + 8, log)
+            case.update(resolution='2400x1504', codec='hevc')
+            for _ in range(8):
+                screens = run('action', {'action': 'list_windows'})['screens']
+                if len(screens) == 1 and screens[0]['width'] == 2400 and screens[0]['height'] == 1504:
+                    break
+                if client.poll() is not None:
+                    break
+                time.sleep(0.5)
+            else:
+                raise InvalidRun('probe display not ready')
+            if client.poll() is not None:
+                raise InvalidRun('probe exited before launch')
+        launch = queue('launch', params)
+        try:
+            # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
+            deadline = time.monotonic() + case['seconds']
+            visible = False
+            while time.monotonic() < deadline:
+                if call('commands/' + launch)['finished'] is not None:
+                    case.update(status='FAIL', notes='launch ended before sample')
+                    return
+                windows = run('action', {'action': 'list_windows'})['windows']
+                if any(re.search('error|missing keys|setup wizard|failed', window['title'], re.I) for window in windows):
+                    case.update(status='INVALID', notes='setup or error dialog')
+                    return
+                visible = any(not refresh or window['screen'] == 0 for window in windows)
+                if visible:
+                    break
+                time.sleep(1)
+            if not visible:
+                case.update(status='INVALID', notes='no window on selected display')
+                return
+            if case['preset'] == 'disabled':
+                run('apply', {'appearance': {'enabled': False}})
+            # Collect only observed counters for the timed interval and keep the application's rendering rate separate from delivered stream frames.
+            while time.monotonic() < deadline:
+                if call('commands/' + launch)['finished'] is not None:
+                    case.update(status='FAIL', notes='early exit')
+                    return
+                time.sleep(0.5)
+            if call('commands/' + launch)['finished'] is not None:
+                case.update(status='FAIL', notes='early exit')
+                return
+            if refresh:
+                if case['preset'] == 'top-half':
+                    capture = run('action', {'action': 'screenshot'})['file']
+                    case['evidence_id'] = Path(capture).stem
+                client.wait(timeout=25)
+                log.seek(0)
+                metrics = probe_metrics(log.read().decode(errors='replace'))
+                if client.returncode or not metrics.get('frames') or metrics.get('mismatched') != 0:
+                    raise InvalidRun('missing or inconsistent probe summary')
+                for percentile in ('p50', 'p95'):
+                    field = 'lat_' + percentile + '_us'
+                    if field in metrics:
+                        case['capture_to_receipt_ms_' + percentile] = metrics[field] / 1000
+                case['notes'] = 'whole probe including startup: ' + str(metrics['frames']) + ' frames; '
+            # Check shader placement when requested and flag unproven gameplay or visual quality for review instead of inferring success from a live process.
+            if case['preset'] == 'top-half':
+                case['visual_input_check'] = 'review tint placement'
+            if name == 'control' and refresh:
+                case.update(status='PASS', present_api=api, notes=case['notes'] + 'control window and stream only')
+            else:
+                case['status'] = 'UNMATCHED'
+                case['notes'] = case.get('notes', '') + 'window seen; confirm gameplay and API'
+        finally:
+            # Always stop this test's application and verify cleanup before reusing the environment, including after a timeout or interruption.
+            session['clean'] = False
+            run('stop', {'timeout_seconds': 3}, timeout=25)
+            if call('commands/' + launch)['finished'] is None:
+                call('commands/' + launch + '/cancel', {})
+            wait(launch, 35)
+            if run('action', {'action': 'list_windows'})['windows']:
+                raise InvalidRun('window survived cleanup')
+            session['clean'] = True
+
+
+# OUTLINED: report
+def report(sample, output):
+    """Save one `sample` in the private run directory `output` and refresh the export."""
+    # Append a sanitized row matching testing/results.csv immediately, leaving unknown counters empty and keeping raw evidence private.
+    with output.open('a', newline='', encoding='utf8') as stream:
+        writer = csv.DictWriter(stream, FIELDS)
+        if not stream.tell():
+            writer.writeheader()
+        writer.writerow(sample)
+    # Summarize failures, blocked inputs, unmatched controls and review items by workload and reason without printing secrets or private paths.
+    print(sample['status'], sample['lane'], sample['pair_id'], sample['notes'], flush=True)
+
+    # Compare only complete matched full samples, reporting median performance ratios and latency differences separately from fast smoke results.
+    if sample['sample'] == 3 and sample['status'] == 'PASS':
+        with output.open(newline='', encoding='utf8') as stream:
+            matched = [row for row in csv.DictReader(stream) if row['pair_id'] == sample['pair_id'] and row['status'] == 'PASS']
+        for metric in ('app_fps', 'unique_received_fps', 'capture_to_receipt_ms_p50', 'capture_to_receipt_ms_p95'):
+            groups = [{row['sample']: float(row[metric]) for row in matched if row['lane'] == lane and row[metric]} for lane in ('native', 'gamer')]
+            if all(set(group) == {'1', '2', '3'} for group in groups):
+                native, gamer = [statistics.median(group.values()) for group in groups]
+                if native > 0:
+                    print(metric, f'{gamer - native:+.2f} ms' if '_ms_' in metric else f'{100 * gamer / native:.1f}% of native')
+
+
+# OUTLINED: main
+def main():
+    """Run check, fast, full or timed samples and return a status suitable for unattended use."""
+    # Discover the host and default test folders, select the requested scope and run the same preflight for all three commands.
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('profile', choices=['check', 'fast', 'full', 'benchmark', 'exhaustive'])
+    parser.add_argument('--only', choices=CASES)
+    parser.add_argument('--resume', action='store_true')
+    parser.add_argument('--lane', choices=['native', 'gamer', 'both'])
+    options = parser.parse_args()
+    profile = options.profile
+    names = [options.only] if options.only else list(FAST if profile == 'fast' else CASES)
+    lane = options.lane or ('gamer' if profile == 'fast' else 'both')
+    host = 'darwin-arm64' if MAC else 'windows-x86_64' if WINDOWS else 'linux-' + platform.machine()
+    shared, inventory = preflight(host, names)
+    directory = BUILD / 'matrix-results'
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    prefix = directory / f'21-{host}-{profile}-{lane}-{options.only or "all"}'
+    output = prefix.with_suffix('.csv')
+    signature = hashlib.sha256(Path(__file__).read_bytes())
+    for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores'):
+        for path in sorted((ROOT / folder).rglob('*')):
+            info = path.stat()
+            signature.update(str((path, info.st_size, info.st_mtime_ns)).encode())
+    signature.update(platform.platform().encode())
+    identity = prefix.with_suffix('.sha256')
+    previous = set()
+    if options.resume:
+        if not identity.exists() or identity.read_text() != signature.hexdigest() or not output.exists() or profile == 'check' or shared:
+            parser.error('No matching checkpoint. Start a new run without --resume.')
+        with output.open(newline='', encoding='utf8') as stream:
+            previous = {(row['pair_id'], int(row['sample'])) for row in csv.DictReader(stream) if row['status'] in ('PASS', 'UNMATCHED') and row['lane'] == 'gamer'}
+    else:
+        if output.exists():
+            output.rename(directory / f'{prefix.name}-{time.time_ns()}.csv')
+        identity.write_text(signature.hexdigest())
+    # For check, export the readiness report and estimated duration without booting a guest or launching an application.
+    presets = {label: next((path.name for path in (ROOT / 'presets').glob('*.slangp') if path.name in (label+'.slangp', 'TESTAID-'+label+'.slangp')), '') for label in ('top-half', 'scanline')}
+    if profile == 'check':
+        print('Scanline preset:', 'found' if presets['scanline'] else 'missing')
+    plan = list(select_cases(profile, inventory, previous))
+    pending = []
+    failed = False
+    for selected in (['native', 'gamer'] if lane == 'both' else [lane]):
+        for data in plan:
+            case = dict(data, candidate=21, date_utc=datetime.now(timezone.utc).date().isoformat(), host_id=host,
+                        host_os=platform.system(), host_arch=platform.machine(), lane=selected)
+            name = case['fixture_id']
+            errors = []
+            if selected == 'native':
+                errors.append('native scene and telemetry not configured')
+            else:
+                errors.extend(shared + inventory[name][1])
+                if case['mode'] == 'stream' and not present(PROBE):
+                    errors.append('missing Punktfunk probe')
+                if name in SINGLE and case['requested_api'] != SINGLE[name]:
+                    errors.append('no validated backend recipe for this build')
+                if case['speed_limit'] == 'uncapped' and name != 'dolphin':
+                    errors.append('uncapped recipe unverified')
+                if case['preset'] in ('top-half', 'scanline', 'disabled') and not presets['scanline' if case['preset'] == 'scanline' else 'top-half']:
+                    errors.append('preset missing')
+            if errors or profile == 'check':
+                case.update(status='BLOCKED' if errors else 'UNMATCHED', notes='; '.join(errors) or 'preflight ready; not run', seconds=0)
+                report(case, output)
+                failed |= bool(errors)
+            else:
+                pending.append(case)
+    print(f'{len(pending)} runnable samples; minimum sample time {sum(case["seconds"] for case in pending)} s. Export: {output.name}')
+    if not pending:
+        return int(failed or any(pair[0].split('-')[2] != 'control' for pair in previous))
+    # Reuse a verified boot and probe where safe, isolate trial state and checkpoint every result so an interruption does not lose a batch.
+    STATE.mkdir(mode=0o700, exist_ok=True)
+    environment = dict(os.environ, PYTHONUTF8='1', NO_COLOR='1', PUNKTFUNK_CONFIG_DIR=str(STATE / 'probe'), PATH=str(UV.parent) + os.pathsep + os.environ['PATH'])
+    before = shutil.disk_usage(BASE).free
+    with ExitStack() as stack:
+        session = dict(env=environment, inventory=inventory, cached={}, clean=True, presets=presets)
+        try:
+            session['address'] = connect(stack, environment)
+        except (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError) as error:
+            session['clean'] = False
+            print('Startup failed:', str(error) if isinstance(error, InvalidRun) else type(error).__name__)
+        # Continue independent cases after a failure and stop the affected group if cleanup or measurement integrity fails.
+        for case in sorted(pending, key=lambda row: str(row['refresh_hz'])):
+            if not session['clean'] or shutil.disk_usage(BASE).free < 10 * 2**30:
+                case.update(status='BLOCKED', notes='environment unavailable or insufficient space', seconds=0)
+            else:
+                try:
+                    run_case(case, session)
+                except (OSError, InvalidRun, subprocess.SubprocessError, ValueError, KeyError) as error:
+                    case.update(status='INVALID', notes=str(error) if isinstance(error, InvalidRun) else type(error).__name__)
+            report(case, output)
+            failed |= case['status'] != 'PASS'
+    # Release only resources this run started and report the export location and a nonzero exit for failed or incomplete required checks.
+    print(f'Host space used: {(before - shutil.disk_usage(BASE).free) / 2**20:.1f} MiB. Export: {output.name}')
+    return int(failed or (STATE / 'environment.json').exists())
+
+
+if __name__ == '__main__':
+    sys.exit(main())
