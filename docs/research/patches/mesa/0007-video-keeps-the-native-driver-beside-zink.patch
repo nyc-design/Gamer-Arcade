@@ -1,0 +1,56 @@
+diff --git a/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c b/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
+index d030845..b1afba0 100644
+--- a/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
++++ b/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
+@@ -141,6 +141,16 @@ pipe_loader_drm_probe_fd_nodup(struct pipe_loader_device **dev, int fd, bool zin
+    if (!ddev->base.driver_name)
+       goto fail;
+ 
++   /* Zink is OpenGL only. A caller that did not ask for it (the video
++    * frontends) gets the device's own driver when a setting names Zink as
++    * the OpenGL driver, so that video keeps working beside OpenGL on Zink. */
++   if (!zink && strcmp(ddev->base.driver_name, "zink") == 0) {
++      FREE(ddev->base.driver_name);
++      ddev->base.driver_name = loader_get_native_driver_for_fd(fd);
++      if (!ddev->base.driver_name)
++         goto fail;
++   }
++
+    /* For the closed source AMD OpenGL driver, we want libgbm to load
+     * "amdgpu_dri.so", but we want Gallium multimedia drivers to load
+     * "radeonsi". So change amdgpu to radeonsi for Gallium.
+diff --git a/src/loader/loader.c b/src/loader/loader.c
+index 50426eb..4e731de 100644
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -824,7 +824,15 @@ loader_get_driver_for_fd(int fd)
+       return driver;
+ #endif
+ 
+-   driver = loader_get_pci_driver(fd);
++   return loader_get_native_driver_for_fd(fd);
++}
++
++/* The driver that belongs to the device behind fd, ignoring
++ * MESA_LOADER_DRIVER_OVERRIDE and the dri_driver option. */
++char *
++loader_get_native_driver_for_fd(int fd)
++{
++   char *driver = loader_get_pci_driver(fd);
+    if (!driver)
+       driver = loader_get_kernel_driver_name(fd);
+ 
+diff --git a/src/loader/loader.h b/src/loader/loader.h
+index a7a795c..2464746 100644
+--- a/src/loader/loader.h
++++ b/src/loader/loader.h
+@@ -66,6 +66,9 @@ loader_get_pci_id_for_fd(int fd, int *vendor_id, int *chip_id);
+ char *
+ loader_get_driver_for_fd(int fd);
+ 
++char *
++loader_get_native_driver_for_fd(int fd);
++
+ void *
+ loader_open_driver_lib(const char *driver_name,
+                        const char *lib_suffix,
