@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex, Once};
 use gamer_shader_common::areas::{screen_areas, Area};
 use gamer_shader_common::control::{self, current_settings, wanted, Settings};
 use gamer_shader_common::measure::{
-    measure, part_of, Placement, Reading, Turn, CHANNELS_AS_STORED,
+    measure, part_of, Placement, Reading, References, Turn, CHANNELS_AS_STORED, GREY,
 };
 use glow::HasContext;
 use librashader::presets::{ShaderFeatures, ShaderPreset};
@@ -1101,30 +1101,33 @@ impl Renderer {
                 }
                 let framebuffer = gl.create_framebuffer()?;
                 gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
-                // The black texture first, then a white area and a pattern for each screen.
-                let kinds = std::iter::once(None).chain(
-                    areas
-                        .iter()
-                        .flat_map(|area| [Some((area, false)), Some((area, true))]),
-                );
+                // The black texture first, then for each screen a white area, a grey area and the pattern. `None`
+                // stands for the pattern and a number for a level of grey.
+                let kinds = std::iter::once(None).chain(areas.iter().flat_map(|area| {
+                    [
+                        Some((area, Some(1.0))),
+                        Some((area, Some(GREY))),
+                        Some((area, None)),
+                    ]
+                }));
                 for kind in kinds {
                     let stand_in = new_texture(&gl, size, shape)?;
                     probe.stand_ins.push(stand_in);
                     shape.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(stand_in));
                     gl.disable(glow::SCISSOR_TEST);
                     gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
-                    let Some((area, pattern)) = kind else {
+                    let Some((area, level)) = kind else {
                         continue;
                     };
                     let rectangle =
                         [area.x, area.y, area.width, area.height].map(|side| side as i32);
-                    if let (true, Some(copier)) = (pattern, copier.as_mut()) {
-                        let colours = colour_matrix(CHANNELS_AS_STORED, false);
-                        copier.draw(&gl, embedded, None, colours, Turn::UPRIGHT, rectangle)?;
-                    } else {
+                    if let Some(level) = level {
                         gl.enable(glow::SCISSOR_TEST);
                         gl.scissor(rectangle[0], rectangle[1], rectangle[2], rectangle[3]);
-                        gl.clear_buffer_f32_slice(glow::COLOR, 0, &[1.0, 1.0, 1.0, 1.0]);
+                        gl.clear_buffer_f32_slice(glow::COLOR, 0, &[level, level, level, 1.0]);
+                    } else if let Some(copier) = copier.as_mut() {
+                        let colours = colour_matrix(CHANNELS_AS_STORED, false);
+                        copier.draw(&gl, embedded, None, colours, Turn::UPRIGHT, rectangle)?;
                     }
                 }
                 gl.disable(glow::SCISSOR_TEST);
@@ -1229,13 +1232,17 @@ impl Renderer {
                 let mut placements = Vec::new();
                 let mut failure = None;
                 if mapped.iter().all(|pixels| !pixels.is_null())
-                    && mapped.len() == 1 + 2 * probe.areas.len()
+                    && mapped.len() == 1 + 3 * probe.areas.len()
                 {
                     let pixels = |index: usize| std::slice::from_raw_parts(mapped[index], length);
                     for (screen, &area) in probe.areas.iter().enumerate() {
                         let reading = Reading {
-                            pattern: pixels(2 + 2 * screen),
-                            references: Some((pixels(0), pixels(1 + 2 * screen))),
+                            pattern: pixels(3 + 3 * screen),
+                            references: Some(References {
+                                black: pixels(0),
+                                white: pixels(1 + 3 * screen),
+                                grey: pixels(2 + 3 * screen),
+                            }),
                         };
                         match measure(&reading, window.0 as usize, window.1 as usize, true) {
                             Ok(measured) => placements.push(Shown {

@@ -7,9 +7,11 @@
 //! of the screen that is shown.
 //!
 //! A program may change the colours it reads, or mix the picture with another one (SameBoy mixes
-//! it with the frame before). So the draws are also repeated with a black and with a white
-//! texture in the picture's place. Between those two, every colour of the pattern is known
-//! exactly, whatever the program adds to it or multiplies it by.
+//! it with the frame before). So the draws are also repeated with a black, a grey and a white
+//! texture in the picture's place. Between black and white, every colour of the pattern is known
+//! exactly, whatever the program adds to it or multiplies it by. A program may do that sum on
+//! colours raised to a power, as one that mixes light does; where grey comes out between black
+//! and white gives that power.
 
 use crate::areas::Area;
 
@@ -24,6 +26,15 @@ const PROBE_SMALLEST: usize = 16;
 /// A colour that differs by less than this between the black and the white texture, in steps of
 /// 255, does not show the picture there.
 const RESPONSE_SMALLEST: i32 = 32;
+/// The level of the grey texture, as a part of full brightness.
+pub const GREY: f32 = 128.0 / 255.0;
+/// The power is looked for between these two, and taken from at most this many colours.
+const POWERS: (f32, f32) = (0.25, 4.0);
+const POWER_SAMPLES: usize = 256;
+/// A power this close to 1 is taken to be 1, which a program that only adds and multiplies has.
+const POWER_PLAIN: f32 = 0.1;
+/// Black must come out at least this bright for a colour to say anything about the power.
+const POWER_FLOOR: u8 = 16;
 
 /// How a screen lies in its picture: a point (x, y) of the upright screen, each from 0 to 1, is
 /// at `linear * (x, y) + offset` of the screen's area in the picture. `linear` holds the two
@@ -83,10 +94,58 @@ pub const CHANNELS_AS_STORED: [usize; 3] = [0, 1, 2];
 pub struct Reading<'a> {
     /// The program's draws with the pattern in the picture's place.
     pub pattern: &'a [u8],
-    /// The same draws with a black texture and with a white texture in the picture's place. Without
-    /// them the pattern's colours are taken as they were read, which is only right for a program
-    /// that shows the picture's colours unchanged.
-    pub references: Option<(&'a [u8], &'a [u8])>,
+    /// The same draws with plain textures in the picture's place. Without them the pattern's
+    /// colours are taken as they were read, which is only right for a program that shows the
+    /// picture's colours unchanged.
+    pub references: Option<References<'a>>,
+}
+
+/// The program's draws with a black, a white and a grey texture (of level `GREY`) in the
+/// picture's place.
+#[derive(Clone, Copy)]
+pub struct References<'a> {
+    pub black: &'a [u8],
+    pub white: &'a [u8],
+    pub grey: &'a [u8],
+}
+
+/// Returns the power to which the program raises the picture's colours before it adds to them
+/// and multiplies them, and to whose inverse it raises the result. `colours` gives, for some
+/// colours of some pixels, what black, grey and white came out as. Returns 1 for a program that
+/// uses no power, and when the colours do not tell.
+fn power(colours: impl Iterator<Item = (u8, u8, u8)>) -> f32 {
+    let part = |level: u8| level as f32 / 255.0;
+    let mut found: Vec<f32> = colours
+        .filter_map(|(black, grey, white)| {
+            let (black, grey, white) = (part(black), part(grey), part(white));
+            // Zero at the power with which grey lies where the grey level belongs.
+            let miss = |power: f32| {
+                (grey.powf(power) - black.powf(power)) / (white.powf(power) - black.powf(power))
+                    - GREY.powf(power)
+            };
+            let (mut low, mut high) = POWERS;
+            if miss(low).signum() == miss(high).signum() {
+                return None;
+            }
+            for _ in 0..16 {
+                let middle = (low + high) / 2.0;
+                match miss(middle).signum() == miss(low).signum() {
+                    true => low = middle,
+                    false => high = middle,
+                }
+            }
+            Some((low + high) / 2.0)
+        })
+        .collect();
+    if found.len() < 8 {
+        return 1.0;
+    }
+    found.sort_by(f32::total_cmp);
+    let middle = found[found.len() / 2];
+    match (middle - 1.0).abs() < POWER_PLAIN {
+        true => 1.0,
+        false => middle,
+    }
 }
 
 /// Fits a straight line through `values`, which are a colour of the pattern at the pixels from
@@ -159,27 +218,63 @@ pub fn measure(
     let length = width * height * 4;
     let complete = |pixels: &[u8]| pixels.len() >= length;
     if !complete(reading.pattern)
-        || !reading
-            .references
-            .is_none_or(|(black, white)| complete(black) && complete(white))
+        || !reading.references.is_none_or(|references| {
+            complete(references.black) && complete(references.white) && complete(references.grey)
+        })
     {
         return Err("a reading is smaller than the window");
     }
-    let at = |x: usize, y: usize| {
+    let index_of = |x: usize, y: usize| {
         let row = if bottom_row_first { height - 1 - y } else { y };
-        let index = (row * width + x) * 4;
+        (row * width + x) * 4
+    };
+    // The power comes from colours all over the window in which the picture clearly shows.
+    let power = reading.references.map_or(1.0, |references| {
+        let rows = (0..height).step_by(PROBE_STEP);
+        let pixels = rows.flat_map(|y| (0..width).step_by(PROBE_STEP).map(move |x| (x, y)));
+        let colours = pixels.flat_map(|(x, y)| {
+            let index = index_of(x, y);
+            (index..index + 3).map(|colour| {
+                (
+                    references.black[colour],
+                    references.grey[colour],
+                    references.white[colour],
+                )
+            })
+        });
+        power(
+            colours
+                .filter(|&(black, _, white)| {
+                    black >= POWER_FLOOR && white as i32 - black as i32 >= RESPONSE_SMALLEST
+                })
+                .take(POWER_SAMPLES),
+        )
+    });
+    let raised: Vec<f32> = (0..=255)
+        .map(|level| (level as f32 / 255.0).powf(power))
+        .collect();
+    let at = |x: usize, y: usize| {
+        let index = index_of(x, y);
         [0, 1, 2].map(|colour| {
-            let shown = reading.pattern[index + colour] as i32;
-            let Some((black, white)) = reading.references else {
-                return shown;
+            let shown = reading.pattern[index + colour];
+            let Some(references) = reading.references else {
+                return shown as i32;
             };
             // Where the pattern's colour lies between what black and what white came out as.
-            let low = black[index + colour] as i32;
-            let response = white[index + colour] as i32 - low;
-            if response.abs() < RESPONSE_SMALLEST {
+            let (low, high) = (
+                references.black[index + colour],
+                references.white[index + colour],
+            );
+            if (high as i32 - low as i32).abs() < RESPONSE_SMALLEST {
                 return 0;
             }
-            ((shown - low) * 255 / response).clamp(0, 255)
+            if power == 1.0 {
+                let (shown, low, high) = (shown as i32, low as i32, high as i32);
+                return ((shown - low) * 255 / (high - low)).clamp(0, 255);
+            }
+            let raised = |level: u8| raised[level as usize];
+            let part = (raised(shown) - raised(low)) / (raised(high) - raised(low));
+            (part.clamp(0.0, 1.0).powf(1.0 / power) * 255.0).round() as i32
         })
     };
     let lit = |x: usize, y: usize| {
@@ -443,6 +538,55 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_mixed_as_light_is_measured() {
+        // SameBoy raises the frame and the frame before to the power 2.2, mixes them with a weight
+        // that changes from one row of the picture to the next, and raises the sum to 1 / 2.2.
+        // The picture is 160 by 144 texels, shown eight times as large at (40, 16).
+        let (width, height) = (1360, 1184);
+        let other = |x: usize, y: usize| ((x * 7 + y * 13) % 200) as f32 / 255.0 + 0.2;
+        let shown = |texture: &dyn Fn(f32, f32) -> [f32; 3]| -> Vec<u8> {
+            let mut pixels = vec![0; width * height * 4];
+            for y in 0..144 * 8 {
+                for x in 0..160 * 8 {
+                    let (column, row) = (x / 8, y / 8);
+                    let weight = if row % 2 == 0 { 0.6 } else { 0.4 };
+                    let texel = texture((column as f32 + 0.5) / 160.0, (row as f32 + 0.5) / 144.0);
+                    let index = ((16 + y) * width + 40 + x) * 4;
+                    for colour in 0..3 {
+                        let light = weight * texel[colour].powf(2.2)
+                            + (1.0 - weight) * other(column, row).powf(2.2);
+                        pixels[index + colour] = (light.powf(1.0 / 2.2) * 255.0).round() as u8;
+                    }
+                }
+            }
+            pixels
+        };
+        let level = |part: f32| (255.0 * (0.25 + 0.75 * part)).round() / 255.0;
+        let pattern = shown(&|x, y| [level(x), level(y), 1.0]);
+        let black = shown(&|_, _| [0.0; 3]);
+        let white = shown(&|_, _| [1.0; 3]);
+        let grey = shown(&|_, _| [GREY; 3]);
+        let reading = Reading {
+            pattern: &pattern,
+            references: Some(References {
+                black: &black,
+                white: &white,
+                grey: &grey,
+            }),
+        };
+        let measured = measure(&reading, width, height, false).unwrap();
+        assert_eq!(measured.placement.size, (1280, 1152));
+        assert_eq!(measured.placement.turn, Turn::UPRIGHT);
+        let whole = Area {
+            x: 0,
+            y: 0,
+            width: 160,
+            height: 144,
+        };
+        assert_eq!(part_of(whole, measured.part), whole);
+    }
+
+    #[test]
     fn an_edge_between_texels_is_moved_outward() {
         let area = Area {
             x: 100,
@@ -496,10 +640,15 @@ mod tests {
         let pattern = mixed(&window((640, 480), (37, 51), (400, 300), |x, y| (x, y)));
         let black = mixed(&vec![0; 640 * 480 * 4]);
         let white = mixed(&vec![255; 640 * 480 * 4]);
+        let grey = mixed(&vec![128; 640 * 480 * 4]);
         assert!(measure(&alone(&pattern), 640, 480, false).is_err());
         let reading = Reading {
             pattern: &pattern,
-            references: Some((&black, &white)),
+            references: Some(References {
+                black: &black,
+                white: &white,
+                grey: &grey,
+            }),
         };
         let measured = measure(&reading, 640, 480, false).unwrap();
         assert_eq!(measured.placement.size, (400, 300));
