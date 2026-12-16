@@ -2,6 +2,27 @@
 
 Run the [frozen candidate](arcade-status.md) without fixes. The purpose of the first round is to find **all** gaps, not to produce a green table. Start on Mac, then Windows, then Linux. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during the round.
 
+## Run the harness
+
+Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep the pinned artifacts under `~/gamer-build/baseline-21` and private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
+
+```sh
+python -B testing/matrix/run.py check --lane gamer
+python -B testing/matrix/run.py fast
+python -B testing/matrix/run.py fast --resume
+python -B testing/matrix/run.py fast --only dolphin --lane both
+```
+
+Use Python 3.11 or newer (`python3` on Mac). `check` verifies prerequisites without launching applications or a VM. A ready row is `UNMATCHED`, not a gameplay pass. `fast` defaults to eight streamed guest smoke tests. Other profiles default to both lanes. `--only` takes a fixture ID such as `eden`, `steam` or `repack`. `--resume` needs the same arguments, runner and inventory. Completed controls and unmatched observations are skipped. The retry has a longer startup allowance, not a longer sample.
+
+Each invocation exports private rows under `~/gamer-build/matrix-results/` using the [CSV schema](../testing/results.csv). Starting over archives the previous CSV. A nonzero exit indicates a blocked, invalid, failed or unmatched requirement. Inspect the row rather than assuming an application failed. A control pass covers a window and stream only. Probe frame counts and capture-to-receipt latency include startup. Unknown counters remain blank.
+
+`full` expands the smoke cases. `benchmark` and `exhaustive` generate timed combinations but are not ready for acceptance. Only local Dolphin has a native measurement path. Set `MATRIX_DOLPHIN` to the native executable if needed. Confirm the actual API, scene, input, native stream and distinct frame counts before scoring.
+
+The opt-in `fast --only steamcmd` control lets the Linux console client update itself in a temporary guest home and quit. It requires network access but no login. The runner verifies three archives in `Tools/Steam` against `STEAM_TOOLS`: Valve's `steamcmd_linux.tar.gz` and Arch's x86-64 `lib32-glibc` and `lib32-gcc-libs` packages named `glibc.pkg.tar.zst` and `gcc.pkg.tar.zst`. The control does not install software on the host or change the image. It is blocked on arm64 until CPU translation is available.
+
+Keep Steam credentials, account files, private download links and download tools containing secrets **outside** `matrix-tree`, Git and exports. `MATRIX_STEAM` selects the local library containing `steamapps`, not the account directory. Stage only authorized offline packages under `matrix-tree/Repack`. Inspect installers in isolation, never on the host desktop. An archive or app manifest alone does not enable a game test.
+
 ## Coverage
 
 Each row below has **two separate API cases**, OpenGL and Vulkan, in **both** the native and Gamer lanes on **each** host. Run every offered backend and verify the actual presentation API in the log. Include the default path for games using Direct3D, Metal or another API. Record the game's original API separately from any translation layer. Never force a substitute to fill a missing cell.
@@ -39,7 +60,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E17 | Flycast | Check a Dreamcast scene beyond the title screen. |
 | E18 | ares | Pin the system and core. Check scaling and borders. |
 | E19 | RetroArch | Run Gambatte and a second core producing 32-bit pixels as separate cases. |
-| G01 | Steam game | User supplies title and build. Test launch through Steam, gameplay, save and resume. Record CPU and graphics translation. |
+| G01 | Steam game | The initial target is Kingdom Hearts II Final Mix in collection `2552430`. Pin the selected game and build before timing. Test Steam launch, gameplay, save and resume. Record CPU and graphics translation. |
 | G02 | Repack game | User supplies the authorized package. Test extraction, first launch, replay from a save and a second launch. |
 | P01 | Linux graphics controls | Check `glxgears` and `vkcube` separately, windowed and fullscreen. Record feature lists, buffer sharing and hardware encode. These are diagnostic, not game scores. |
 
@@ -56,7 +77,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 
 Use the median of the three runs for each matched pair. Compute `100 × Gamer / native` separately for application fps (local and streamed) and unique frames received per second. Each needs at least **95%**. A capped pass cannot replace an uncapped comparison. Report p50 and p95 latency deltas in milliseconds, jitter, quality and visible or input differences separately. Do not certify parity without comparable latency data and a play check. Never average away a failed case.
 
-Append one row per sample or unavailable case to the [results ledger](../testing/results.csv). Use `native` or `gamer` for lane and `local` or `stream` for mode. Leave unobservable fields empty, never zero. For example, `21-win01-E04-vk-plain-stream-165-free` pairs uncapped Dolphin Vulkan samples on one PC. Retain raw timestamps so the two lanes can be compared using the same clock boundaries. Use the same pair ID for matched lanes. Use distinct IDs for different hardware, workloads, builds, APIs, modes and presets. Keep hashes and traces in a private run record referenced by an opaque evidence ID. Never commit user files or credentials.
+Append one row per sample or unavailable case to the private ledger using the [results schema](../testing/results.csv). Use `native` or `gamer` for lane and `local` or `stream` for mode. Leave unobservable fields empty, never zero. For example, `21-win01-E04-vk-plain-stream-165-free` pairs uncapped Dolphin Vulkan samples on one PC. Retain raw timestamps so the two lanes can be compared using the same clock boundaries. Use the same pair ID for matched lanes. Use distinct IDs for different hardware, workloads, builds, APIs, modes and presets. Keep hashes and traces in a private run record referenced by an opaque evidence ID. Never commit user files or credentials.
 
 | Status | Meaning |
 |---|---|

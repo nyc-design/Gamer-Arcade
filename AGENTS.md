@@ -2,7 +2,7 @@
 
 Read the short [platform goal](docs/runtime-architecture.md) and [current candidate](docs/arcade-status.md) first. The backend is in `nyc-design/Gamer`. Load history only for a specific question.
 
-**Code freeze:** Run the [paired matrix](docs/test-matrix.md) across Mac, Windows and Linux. Log every run in [results.csv](testing/results.csv), update [gaps](docs/gaps.md) and summarize round or candidate changes in the status page. Do not change code until the full round and cross-host review are complete. Do not claim OS coverage without a second machine and GPU vendor.
+**Code freeze:** Only test infrastructure and storage lifecycle work may change before the [paired matrix](docs/test-matrix.md) and cross-host review. Keep the runner's CSVs private, update [gaps](docs/gaps.md) and summarize round or candidate changes in the status page. Do not claim OS coverage without a second machine and GPU vendor.
 
 ## Platform rules
 
@@ -10,6 +10,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Keep one image. Fix shared causes, not individual applications. Launchers derive resources and addresses from the host and explain preflight failures. Keep OS differences small. Deliver applications and tools over session WebDAV.
 - Require vendor-neutral hardware encode without CPU copies. No AMF or Punktfunk changes. VMs use Venus for Vulkan. Select Zink or virgl by the boot probe, never by GPU name. `gamer.opengl=virgl` is diagnostic only.
 - Read [session tooling](docs/session-tooling.md) before changing tools. Use the user's own [tailnet](docs/networking.md) without a custom relay or routing logic.
+- On prepared hosts start with `python -B testing/matrix/run.py check --lane gamer`. Use the runner's checkout for the mock and procedures, not `baseline-21/source`. Check the runner with `python -B -m unittest discover -s testing/matrix`.
 - Test VM disk changes with `python testing/storage/verify_vm.py` on the prepared test hosts. Measure allocated bytes, not virtual size or QEMU discard acknowledgments.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
 

@@ -36,6 +36,7 @@ STATE = BASE / 'matrix-state'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', '/Applications/Dolphin.app/Contents/MacOS/Dolphin' if MAC else
                                     str(BUILD / 'native/Dolphin/Dolphin.exe') if WINDOWS else '/usr/bin/dolphin-emu'))
 FRAME_READER = Path(__file__).with_name('dolphin.py')
+STEAM_CHECK = Path(__file__).with_name('steamcmd.py')
 TOOLS = Path.home() / 'gamer-shader-test'
 APP = BASE / 'source/agent/target/package/dmg/Gamer Arcade.app/Contents/MacOS'
 AGENT = BASE / 'agent/gamer-arcade-agent-windows-x86_64.exe' if WINDOWS else APP / 'gamer-arcade-agent'
@@ -46,6 +47,11 @@ SESSION = 'matrix21'
 MOUNT = f'/var/lib/gamer/sessions/{SESSION}/mount/'
 FIRMWARE = 'Firmware/Switch Firmware and Keys/'
 SWITCH = [FIRMWARE + 'Keys-23.5.0/' + name for name in ('prod.keys', 'title.keys')]
+STEAM_TOOLS = {
+    'steamcmd_linux.tar.gz': 'cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c',
+    'glibc.pkg.tar.zst': 'ab5dd83028d075aa3ea0a03eab1f01121aaf77d1f7e4b606d7cc6c9dab5aa963',
+    'gcc.pkg.tar.zst': '21fde8d5c5fda174b0277515fb6e49a450763a9c8a05f1956f719779e459465a',
+}
 DUAL = ('vulkan', 'opengl')
 BLUE = 'Pokemon - Blue Version (USA, Europe) (SGB Enhanced).gb'
 PLATINUM = 'Pokemon - Platinum Version (USA).nds'
@@ -145,7 +151,7 @@ def preflight(host, cases):
     inventory = {}
     files = [path for folder in ('Games', 'Emulators') for path in (ROOT / folder).glob('*') if present(path)]
     for name in cases:
-        game = CASES[name][1]
+        game = '' if name == 'steamcmd' else CASES[name][1]
         problems = []
         locations = {}
         # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
@@ -175,6 +181,13 @@ def preflight(host, cases):
             problems.append('32-bit pixel core and game required')
 
         # Check the Steam app manifest, selected title, compatibility runtime and local package readiness without downloading games or exposing private values.
+        if name in ('steam', 'steamcmd'):
+            for name_in_bundle, checksum in STEAM_TOOLS.items():
+                archive = ROOT / 'Tools/Steam' / name_in_bundle
+                if not present(archive) or digest(archive) != checksum:
+                    problems.append('missing or wrong ' + name_in_bundle)
+        if name in ('steam', 'steamcmd', 'repack') and MAC:
+            problems.append('x86 translation unverified')
         if name in ('steam', 'repack'):
             if name == 'steam':
                 library = Path.home() / ('Library/Application Support/Steam' if MAC else '.local/share/Steam')
@@ -189,10 +202,6 @@ def preflight(host, cases):
                         problems.append('Steam collection manifest incomplete')
                     if not folder or folder in ('.', '..') or re.search(r'[/\\:]', folder) or not present(steamapps / 'common' / folder / 'KINGDOM HEARTS II FINAL MIX.exe'):
                         problems.append('KH II executable not verified')
-                archive = ROOT / 'Tools/Steam/steamcmd_linux.tar.gz'
-                if not present(archive) or digest(archive) != 'cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c':
-                    problems.append('missing or wrong Linux SteamCMD archive')
-                problems.append('guest 32-bit Linux loader not staged')
                 problems.append('guest Steam and KH II launch selection unverified')
             else:
                 if not any(path.suffix.lower() in ('.exe', '.7z', '.rar', '.zip', '.iso') and present(path) for path in (ROOT / 'Repack').rglob('*')):
@@ -200,8 +209,6 @@ def preflight(host, cases):
                 problems.append('isolated installer and launch selection unverified')
             if not present(ROOT / 'Tools/Proton/proton'):
                 problems.append('guest Proton not staged')
-            if MAC:
-                problems.append('x86 translation unverified')
 
         # Block only dependent tests and give one actionable reason per missing prerequisite, including missing native controls.
         inventory[name] = (locations, problems)
@@ -215,6 +222,12 @@ def select_cases(profile, inventory, previous, lane='gamer'):
     timed = profile in ('benchmark', 'exhaustive')
     seconds = {'check': 0, 'fast': 12, 'full': 20, 'benchmark': 20, 'exhaustive': 60}[profile]
     for name in inventory:
+        if name == 'steamcmd':
+            pair = f'{CANDIDATE}-{profile}-steamcmd'
+            if (pair, 1) not in previous:
+                yield dict(pair_id=pair, workload_id='P02', fixture_id=name, requested_api='', preset='plain',
+                           mode='local', speed_limit='', refresh_hz='', sample=1, seconds=0)
+            continue
         apis = ('default',) if name in ('steam', 'repack') else DUAL
         if profile == 'fast':
             apis = FAST.get(name, apis)
@@ -453,6 +466,15 @@ def run_case(case, session):
                 raise InvalidRun('native frame log incomplete')
             case.update(frames, status='UNMATCHED', notes='local render sample only; confirm gameplay and API')
         return
+    if name == 'steamcmd':
+        packages = [dict(path='/Tools/Steam/' + filename, sha256=checksum, extract=True) for filename, checksum in STEAM_TOOLS.items()]
+        run('cache', {'packages': packages}, timeout=150)
+        script = STEAM_CHECK.read_text(encoding='utf8').replace('PACKAGE_HASHES', repr(list(STEAM_TOOLS.values())))
+        result = run('action', script=script, timeout=160)
+        if result['status'] != 'ready':
+            raise InvalidRun('SteamCMD bootstrap incomplete')
+        case.update(status='PASS', notes='SteamCMD bootstrap only; no account, game or Proton test')
+        return
     if name == 'control':
         argv = ['vkcube', '--wsi', 'wayland'] if api == 'vulkan' else ['glxgears']
     else:
@@ -477,7 +499,7 @@ def run_case(case, session):
     with ExitStack() as stack:
         if refresh:
             log = stack.enter_context(tempfile.TemporaryFile())
-            # The probe clock includes display setup and the launch deadline. Neither is part of the sample.
+            # The probe clock includes display setup and launch time. Neither is part of the sample.
             startup = session['probe_allowance']
             probe_seconds = startup + warmup + case['seconds']
             client = probe(stack, session, refresh, probe_seconds, log)
@@ -635,24 +657,26 @@ def report(sample, output):
 # OUTLINED: main
 def main():
     """Run check, fast, full or timed samples and return a status suitable for unattended use."""
-    # Discover the host and default test folders, select the requested scope and run the same preflight for all three commands.
+    # Discover the host and default test folders, select the requested scope and run the same preflight for all profiles.
     started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('profile', choices=['check', 'fast', 'full', 'benchmark', 'exhaustive'])
-    parser.add_argument('--only', choices=CASES)
+    parser.add_argument('--only', choices=[*CASES, 'steamcmd'])
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--lane', choices=['native', 'gamer', 'both'])
     options = parser.parse_args()
     profile = options.profile
     names = [options.only] if options.only else list(FAST if profile == 'fast' else CASES)
-    lane = options.lane or ('gamer' if profile == 'fast' else 'both')
+    lane = options.lane or ('gamer' if profile == 'fast' or options.only == 'steamcmd' else 'both')
+    if options.only == 'steamcmd' and (profile not in ('check', 'fast') or lane != 'gamer'):
+        parser.error('SteamCMD is a guest prerequisite. Use check or fast --only steamcmd.')
     host = 'darwin-arm64' if MAC else 'windows-x86_64' if WINDOWS else 'linux-' + platform.machine()
     shared, inventory = preflight(host, names)
     directory = BUILD / 'matrix-results'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     prefix = directory / f'{CANDIDATE}-{host}-{profile}-{lane}-{options.only or "all"}'
     output = prefix.with_suffix('.csv')
-    signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes())
+    signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes() + STEAM_CHECK.read_bytes())
     if lane != 'gamer' and present(NATIVE_DOLPHIN):
         signature.update(digest(NATIVE_DOLPHIN).encode())
     for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores', 'Repack', 'Tools'):

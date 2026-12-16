@@ -71,8 +71,30 @@ class MatrixTests(unittest.TestCase):
             _, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
             self.assertIn('Steam collection manifest incomplete', inventory['steam'][1])
             self.assertIn('KH II executable not verified', inventory['steam'][1])
+            for archive in run.STEAM_TOOLS:
+                self.assertIn('missing or wrong ' + archive, inventory['steam'][1])
             self.assertIn('local authorized repack missing', inventory['repack'][1])
             self.assertNotIn(directory, str(inventory))
+
+    def test_steamcmd_is_an_explicit_guest_control_not_a_game(self):
+        self.assertNotIn('steamcmd', run.CASES)
+        case, = run.select_cases('fast', ['steamcmd'], set())
+        self.assertEqual(case['mode'], 'local')
+        self.assertEqual(case['seconds'], 0)
+        self.assertEqual(case['workload_id'], 'P02')
+        case['lane'] = 'gamer'
+        with patch.object(run, 'run', side_effect=[{}, {'status': 'ready'}]) as procedure:
+            run.run_case(case, {'inventory': {'steamcmd': ({}, [])}})
+        self.assertEqual(case['status'], 'PASS')
+        self.assertIn('no account', case['notes'])
+        cache, check = procedure.call_args_list
+        self.assertEqual([item['sha256'] for item in cache.args[1]['packages']], list(run.STEAM_TOOLS.values()))
+        script = check.kwargs['script']
+        self.assertNotIn('PACKAGE_HASHES', script)
+        self.assertNotIn('+login', script)
+        compile(script, 'steamcmd.py', 'exec')
+        with patch.object(run, 'run', side_effect=[{}, {'status': 'incomplete'}]), self.assertRaises(run.InvalidRun):
+            run.run_case(case, {'inventory': {'steamcmd': ({}, [])}})
 
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
