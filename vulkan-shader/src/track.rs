@@ -17,6 +17,7 @@ use std::fmt::Write as _;
 use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::Write as _;
+use std::sync::Arc;
 
 /// A render pass with more draws than this is the game's own rendering, not the composition of
 /// the window, so its textures are not pictures and the trace prints only its first draw.
@@ -381,14 +382,77 @@ pub struct Pipeline {
     pub scissor: Option<vk::Rect2D>,
 }
 
-/// One `vkCmdBindDescriptorSets` slot as the program last set it.
+/// What one pushed descriptor names.
+#[derive(Clone, Copy)]
+pub enum Content {
+    Image(vk::DescriptorImageInfo),
+    Buffer(vk::DescriptorBufferInfo),
+    TexelView(vk::BufferView),
+}
+
+/// One descriptor that the program pushed into a slot with `vkCmdPushDescriptorSetKHR`, or
+/// that a descriptor update template describes.
+#[derive(Clone, Copy)]
+pub struct Descriptor {
+    pub binding: u32,
+    pub element: u32,
+    pub kind: vk::DescriptorType,
+    pub content: Content,
+}
+
+impl Descriptor {
+    /// The descriptor as an image that a shader samples, or nothing when it is of another kind.
+    pub fn sampled(&self) -> Option<Entry> {
+        match self.content {
+            Content::Image(info) if IMAGE_DESCRIPTORS.contains(&self.kind) => Some(Entry {
+                binding: self.binding,
+                element: self.element,
+                kind: self.kind,
+                info,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// The descriptor types through which a shader samples an image.
+pub const IMAGE_DESCRIPTORS: [vk::DescriptorType; 2] = [
+    vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+    vk::DescriptorType::SAMPLED_IMAGE,
+];
+
+/// One entry of a descriptor update template: `count` descriptors of one kind, read from the
+/// program's data at `offset` and then every `stride` bytes.
+#[derive(Clone, Copy)]
+pub struct TemplateEntry {
+    pub binding: u32,
+    pub element: u32,
+    pub count: u32,
+    pub kind: vk::DescriptorType,
+    pub offset: usize,
+    pub stride: usize,
+}
+
+/// One descriptor set slot of a command buffer as the program last set it, with
+/// `vkCmdBindDescriptorSets` or with `vkCmdPushDescriptorSetKHR`.
 #[derive(Clone, Default)]
 pub struct BoundSet {
     /// The position of the bind among the command buffer's binds.
     pub sequence: u64,
     pub layout: vk::PipelineLayout,
+    /// The bound descriptor set. Null when the slot holds pushed descriptors or nothing.
     pub set: vk::DescriptorSet,
     pub offsets: Vec<u32>,
+    /// The descriptors that the program pushed into the slot. Shared, because every recorded
+    /// draw keeps a copy of its slots.
+    pub pushed: Arc<Vec<Descriptor>>,
+}
+
+impl BoundSet {
+    /// True when the slot holds a descriptor set or pushed descriptors.
+    pub fn filled(&self) -> bool {
+        self.set != vk::DescriptorSet::null() || !self.pushed.is_empty()
+    }
 }
 
 struct Texture {
@@ -419,6 +483,24 @@ enum Event {
         detail: String,
     },
     Note(String),
+}
+
+/// Returns the images that a shader samples through the slot `bound`, and the number of frames
+/// since the program wrote them. Pushed descriptors are written in the frame itself. `sets` and
+/// `frame` are the fields of `State`, so that a caller can hold other fields meanwhile.
+pub fn sampled_through(
+    sets: &HashMap<vk::DescriptorSet, Set>,
+    frame: u64,
+    bound: &BoundSet,
+) -> (Vec<Entry>, u64) {
+    if !bound.pushed.is_empty() {
+        let entries = bound.pushed.iter().filter_map(Descriptor::sampled);
+        return (entries.collect(), 0);
+    }
+    match sets.get(&bound.set) {
+        Some(set) => (set.entries.clone(), frame - set.written),
+        None => (Vec::new(), 0),
+    }
 }
 
 /// One `vkCmdPushConstants` call.
@@ -497,6 +579,7 @@ pub struct State {
     pub set_layouts: HashMap<vk::DescriptorSetLayout, SetLayout>,
     pub pipeline_layouts: HashMap<vk::PipelineLayout, Vec<vk::DescriptorSetLayout>>,
     pub sets: HashMap<vk::DescriptorSet, Set>,
+    pub templates: HashMap<vk::DescriptorUpdateTemplate, Vec<TemplateEntry>>,
     pub recordings: HashMap<vk::CommandBuffer, Recording>,
     swapchains: HashMap<vk::SwapchainKHR, (vk::Format, vk::Extent2D)>,
     /// Window images and the images that are copied into them.
@@ -547,6 +630,7 @@ impl State {
             set_layouts: HashMap::new(),
             pipeline_layouts: HashMap::new(),
             sets: HashMap::new(),
+            templates: HashMap::new(),
             recordings: HashMap::new(),
             swapchains: HashMap::new(),
             composition: HashSet::new(),
@@ -667,6 +751,57 @@ impl State {
                 info: *info,
             });
         }
+    }
+
+    /// Records that the program pushed `descriptors` into slot `slot` of `command` with the
+    /// pipeline layout `layout`. Descriptors pushed earlier with the same layout stay, as
+    /// Vulkan keeps them; nothing means the layer could not read the push and forgets the slot.
+    pub fn pushed(
+        &mut self,
+        command: vk::CommandBuffer,
+        layout: vk::PipelineLayout,
+        slot: u32,
+        descriptors: Option<Vec<Descriptor>>,
+    ) {
+        let set_layout = |layout: &vk::PipelineLayout| {
+            let layouts = self.pipeline_layouts.get(layout)?;
+            layouts.get(slot as usize).copied()
+        };
+        let Some(recording) = self.recordings.get(&command) else {
+            return;
+        };
+        let Some(before) = recording.sets.get(slot as usize) else {
+            return;
+        };
+        let kept = before.layout == layout
+            || (set_layout(&layout).is_some() && set_layout(&before.layout) == set_layout(&layout));
+        let merged = descriptors.map(|descriptors| {
+            let mut merged = if kept {
+                before.pushed.to_vec()
+            } else {
+                Vec::new()
+            };
+            for descriptor in descriptors {
+                let place = (descriptor.binding, descriptor.element);
+                merged.retain(|other| (other.binding, other.element) != place);
+                merged.push(descriptor);
+            }
+            merged
+        });
+        let Some(recording) = self.recordings.get_mut(&command) else {
+            return;
+        };
+        recording.binds += 1;
+        recording.sets[slot as usize] = match merged {
+            Some(merged) => BoundSet {
+                sequence: recording.binds,
+                layout,
+                set: vk::DescriptorSet::null(),
+                offsets: Vec::new(),
+                pushed: Arc::new(merged),
+            },
+            None => BoundSet::default(),
+        };
     }
 
     /// Adds a remark to the trace of a command buffer, or of the frame when `command` is nothing.
@@ -836,11 +971,10 @@ impl State {
             .get(&pipeline.layout)
             .map_or(0, Vec::len);
         let mut textures = Vec::new();
-        for (index, bound) in recording.sets.iter().enumerate().take(slots) {
-            let Some(set) = self.sets.get(&bound.set) else {
-                continue;
-            };
-            for entry in &set.entries {
+        for index in 0..recording.sets.len().min(slots) {
+            let (entries, set_age) =
+                sampled_through(&self.sets, self.frame, &recording.sets[index]);
+            for entry in entries {
                 if recording.composing && recording.pass.draw_count <= COMPOSITION_DRAWS {
                     recording.sampled.push(entry.info);
                 }
@@ -848,7 +982,7 @@ impl State {
                     set: index,
                     binding: entry.binding,
                     view: entry.info.image_view,
-                    set_age: self.frame - set.written,
+                    set_age,
                 });
             }
         }
@@ -1075,6 +1209,51 @@ mod tests {
         width: 1024,
         height: 512,
     };
+
+    fn pushed_image(binding: u32, view: u64) -> Descriptor {
+        use ash::vk::Handle;
+        let info = vk::DescriptorImageInfo::default().image_view(vk::ImageView::from_raw(view));
+        Descriptor {
+            binding,
+            element: 0,
+            kind: vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
+            content: Content::Image(info),
+        }
+    }
+
+    /// A push with the same layout adds to what the slot holds and replaces the same binding;
+    /// a push with another layout starts the slot again; an unreadable push empties it.
+    #[test]
+    fn pushed_slot_follows_vulkan() {
+        use ash::vk::Handle;
+        let mut state = State::new();
+        let command = vk::CommandBuffer::from_raw(1);
+        let (first, second) = (
+            vk::PipelineLayout::from_raw(1),
+            vk::PipelineLayout::from_raw(2),
+        );
+        let recording = Recording::new(vk::CommandPool::null(), false);
+        state.recordings.insert(command, recording);
+        let views = |state: &State| {
+            let (entries, _) = sampled_through(&state.sets, 0, &state.recordings[&command].sets[0]);
+            let mut views: Vec<_> = entries
+                .iter()
+                .map(|entry| (entry.binding, entry.info.image_view.as_raw()))
+                .collect();
+            views.sort();
+            views
+        };
+        state.pushed(command, first, 0, Some(vec![pushed_image(0, 10)]));
+        state.pushed(command, first, 0, Some(vec![pushed_image(1, 11)]));
+        assert_eq!(views(&state), [(0, 10), (1, 11)]);
+        state.pushed(command, first, 0, Some(vec![pushed_image(0, 12)]));
+        assert_eq!(views(&state), [(0, 12), (1, 11)]);
+        state.pushed(command, second, 0, Some(vec![pushed_image(2, 13)]));
+        assert_eq!(views(&state), [(2, 13)]);
+        assert!(state.recordings[&command].sets[0].filled());
+        state.pushed(command, second, 0, None);
+        assert!(!state.recordings[&command].sets[0].filled());
+    }
 
     fn area(x: u32, y: u32, width: u32, height: u32) -> Area {
         Area {

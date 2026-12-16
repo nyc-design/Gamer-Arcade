@@ -16,7 +16,7 @@
 //! when the draws that show it change (`Picture::shown_with`).
 
 use crate::shade::{areas_of, is_depth, Canvas, Gpu, Placement, Turn, MAXIMUM_SIDE, PRESET_FORMAT};
-use crate::track::{DrawCall, DrawKind, PassShape, State};
+use crate::track::{sampled_through, DrawCall, DrawKind, PassShape, State};
 use crate::Device;
 use ash::vk;
 use ash::vk::Handle;
@@ -425,12 +425,11 @@ impl Device {
         let pass = std::mem::take(&mut recording.pass);
         let shaded: Vec<_> = recording.ready.keys().copied().collect();
         let samples = |draw: &DrawCall, view: vk::ImageView| {
-            let sets = draw
+            let mut entries = draw
                 .sets
                 .iter()
-                .filter_map(|bound| state.sets.get(&bound.set));
-            sets.flat_map(|set| &set.entries)
-                .any(|entry| entry.info.image_view == view)
+                .flat_map(|bound| sampled_through(&state.sets, frame, bound).0);
+            entries.any(|entry| entry.info.image_view == view)
         };
         // A hash of what decides where a draw puts the picture, as far as the layer sees it: the
         // pipeline, its push constants, the viewport, the scissor and the number of vertices.
@@ -664,18 +663,7 @@ impl Device {
                 .collect();
             slots.sort_by_key(|(_, bound)| bound.sequence);
             for (slot, bound) in slots {
-                let first = slot as u32;
-                let sets = self
-                    .substitute(state, command, bound.layout, first, &[bound.set], &replaced)
-                    .unwrap_or_else(|| vec![bound.set]);
-                core.cmd_bind_descriptor_sets(
-                    command,
-                    point,
-                    bound.layout,
-                    first,
-                    &sets,
-                    &bound.offsets,
-                );
+                self.bind_slot(state, command, point, slot as u32, bound, &replaced);
             }
             match draw.kind {
                 DrawKind::Plain {

@@ -467,12 +467,105 @@ unsafe extern "system" fn update_descriptor_sets(
     (device.core.fp_v1_0().update_descriptor_sets)(handle, write_count, writes, copy_count, copies);
 }
 
-/// Returns the image views of a descriptor write, or nothing when the write is not of images.
-/// The descriptor types through which a shader samples an image.
-const IMAGE_DESCRIPTORS: [vk::DescriptorType; 2] = [
-    vk::DescriptorType::COMBINED_IMAGE_SAMPLER,
-    vk::DescriptorType::SAMPLED_IMAGE,
-];
+use track::IMAGE_DESCRIPTORS;
+
+/// The struct that Vulkan defines for the data of one descriptor.
+enum DescriptorData {
+    Image,
+    Buffer,
+    TexelView,
+}
+
+/// Returns which struct holds a descriptor of type `kind`, or nothing for a type whose data
+/// lies elsewhere, such as an inline uniform block.
+fn descriptor_data(kind: vk::DescriptorType) -> Option<DescriptorData> {
+    use vk::DescriptorType as Kind;
+    Some(match kind {
+        Kind::SAMPLER
+        | Kind::COMBINED_IMAGE_SAMPLER
+        | Kind::SAMPLED_IMAGE
+        | Kind::STORAGE_IMAGE
+        | Kind::INPUT_ATTACHMENT => DescriptorData::Image,
+        Kind::UNIFORM_BUFFER
+        | Kind::STORAGE_BUFFER
+        | Kind::UNIFORM_BUFFER_DYNAMIC
+        | Kind::STORAGE_BUFFER_DYNAMIC => DescriptorData::Buffer,
+        Kind::UNIFORM_TEXEL_BUFFER | Kind::STORAGE_TEXEL_BUFFER => DescriptorData::TexelView,
+        _ => return None,
+    })
+}
+
+/// Reads what one descriptor names from `pointer`, which points at a struct of the kind `data`.
+unsafe fn content_at(data: &DescriptorData, pointer: *const c_void) -> Option<track::Content> {
+    if pointer.is_null() {
+        return None;
+    }
+    Some(match data {
+        DescriptorData::Image => {
+            track::Content::Image(pointer.cast::<vk::DescriptorImageInfo>().read_unaligned())
+        }
+        DescriptorData::Buffer => {
+            track::Content::Buffer(pointer.cast::<vk::DescriptorBufferInfo>().read_unaligned())
+        }
+        DescriptorData::TexelView => {
+            track::Content::TexelView(pointer.cast::<vk::BufferView>().read_unaligned())
+        }
+    })
+}
+
+/// Returns the descriptors that `writes` name, one for each array element, or nothing when a
+/// write is of a type that the layer cannot read.
+unsafe fn descriptors_of_writes(
+    writes: &[vk::WriteDescriptorSet],
+) -> Option<Vec<track::Descriptor>> {
+    let mut descriptors = Vec::new();
+    for write in writes {
+        let kind = write.descriptor_type;
+        let data = descriptor_data(kind)?;
+        for index in 0..write.descriptor_count as usize {
+            let pointer: *const c_void = match data {
+                DescriptorData::Image if write.p_image_info.is_null() => return None,
+                DescriptorData::Buffer if write.p_buffer_info.is_null() => return None,
+                DescriptorData::TexelView if write.p_texel_buffer_view.is_null() => return None,
+                DescriptorData::Image => write.p_image_info.add(index).cast(),
+                DescriptorData::Buffer => write.p_buffer_info.add(index).cast(),
+                DescriptorData::TexelView => write.p_texel_buffer_view.add(index).cast(),
+            };
+            descriptors.push(track::Descriptor {
+                binding: write.dst_binding,
+                element: write.dst_array_element + index as u32,
+                kind,
+                content: content_at(&data, pointer)?,
+            });
+        }
+    }
+    Some(descriptors)
+}
+
+/// Returns the descriptors that `data` holds for a descriptor update template with `entries`,
+/// or nothing when an entry is of a type that the layer cannot read.
+unsafe fn descriptors_of_template(
+    entries: &[track::TemplateEntry],
+    data: *const c_void,
+) -> Option<Vec<track::Descriptor>> {
+    let mut descriptors = Vec::new();
+    if data.is_null() {
+        return None;
+    }
+    for entry in entries {
+        let kind = descriptor_data(entry.kind)?;
+        for index in 0..entry.count as usize {
+            let pointer = data.cast::<u8>().add(entry.offset + index * entry.stride);
+            descriptors.push(track::Descriptor {
+                binding: entry.binding,
+                element: entry.element + index as u32,
+                kind: entry.kind,
+                content: content_at(&kind, pointer.cast())?,
+            });
+        }
+    }
+    Some(descriptors)
+}
 
 unsafe extern "system" fn allocate_descriptor_sets(
     handle: vk::Device,
@@ -585,15 +678,62 @@ unsafe extern "system" fn update_descriptor_set_with_template(
 ) {
     let device = device_of(handle);
     {
-        // The layer does not read templates, so it no longer knows what the set holds.
         let mut state = device.state();
-        state.sets.remove(&set);
-        state.note(
-            None,
-            "vkUpdateDescriptorSetWithTemplate (not followed)".into(),
-        );
+        let entries = state.templates.get(&template);
+        match entries.and_then(|entries| descriptors_of_template(entries, data)) {
+            Some(descriptors) => {
+                for entry in descriptors.iter().filter_map(track::Descriptor::sampled) {
+                    state.set_written(set, entry.binding, entry.element, entry.kind, &[entry.info]);
+                }
+            }
+            // The layer could not read the data, so it no longer knows what the set holds.
+            None => {
+                state.sets.remove(&set);
+                state.note(
+                    None,
+                    "vkUpdateDescriptorSetWithTemplate (not followed)".into(),
+                );
+            }
+        }
     }
     (device.core.fp_v1_1().update_descriptor_set_with_template)(handle, set, template, data);
+}
+
+unsafe extern "system" fn create_descriptor_update_template(
+    handle: vk::Device,
+    info: *const vk::DescriptorUpdateTemplateCreateInfo,
+    allocator: *const vk::AllocationCallbacks,
+    out: *mut vk::DescriptorUpdateTemplate,
+) -> vk::Result {
+    let device = device_of(handle);
+    let create = device.core.fp_v1_1().create_descriptor_update_template;
+    let result = create(handle, info, allocator, out);
+    if result == vk::Result::SUCCESS {
+        let entries = slice(
+            (*info).p_descriptor_update_entries,
+            (*info).descriptor_update_entry_count,
+        );
+        let entries = entries.iter().map(|entry| track::TemplateEntry {
+            binding: entry.dst_binding,
+            element: entry.dst_array_element,
+            count: entry.descriptor_count,
+            kind: entry.descriptor_type,
+            offset: entry.offset,
+            stride: entry.stride,
+        });
+        device.state().templates.insert(*out, entries.collect());
+    }
+    result
+}
+
+unsafe extern "system" fn destroy_descriptor_update_template(
+    handle: vk::Device,
+    template: vk::DescriptorUpdateTemplate,
+    allocator: *const vk::AllocationCallbacks,
+) {
+    let device = device_of(handle);
+    device.state().templates.remove(&template);
+    (device.core.fp_v1_1().destroy_descriptor_update_template)(handle, template, allocator);
 }
 
 unsafe extern "system" fn allocate_command_buffers(
@@ -990,6 +1130,7 @@ unsafe extern "system" fn cmd_bind_descriptor_sets(
                             layout,
                             set: *set,
                             offsets: own.to_vec(),
+                            pushed: Default::default(),
                         }
                     }
                     None => track::BoundSet::default(),
@@ -1066,6 +1207,37 @@ unsafe extern "system" fn cmd_bind_index_buffer(
     (device.core.fp_v1_0().cmd_bind_index_buffer)(command, buffer, offset, kind);
 }
 
+/// Records a push of `descriptors` into slot `set` and returns the image views to exchange in
+/// it, when the command buffer is drawing a window picture for which shaded pictures are ready.
+fn push_recorded(
+    device: &Device,
+    command: vk::CommandBuffer,
+    point: vk::PipelineBindPoint,
+    layout: vk::PipelineLayout,
+    set: u32,
+    descriptors: &Option<Vec<track::Descriptor>>,
+    call: &str,
+) -> Option<HashMap<vk::ImageView, vk::ImageView>> {
+    if point != vk::PipelineBindPoint::GRAPHICS {
+        return None;
+    }
+    let mut state = device.state();
+    if descriptors.is_none() {
+        state.note(Some(command), format!("{call} set {set} (not followed)"));
+    }
+    state.pushed(command, layout, set, descriptors.clone());
+    let recording = state.recordings.get(&command)?;
+    let sampled = descriptors
+        .iter()
+        .flatten()
+        .filter_map(track::Descriptor::sampled);
+    let exchange = recording.composing
+        && sampled
+            .into_iter()
+            .any(|entry| recording.ready.contains_key(&entry.info.image_view));
+    exchange.then(|| recording.ready.clone())
+}
+
 unsafe extern "system" fn cmd_push_descriptor_set(
     command: vk::CommandBuffer,
     point: vk::PipelineBindPoint,
@@ -1075,11 +1247,17 @@ unsafe extern "system" fn cmd_push_descriptor_set(
     writes: *const vk::WriteDescriptorSet,
 ) {
     let device = device_of(command);
-    device.state().note(
-        Some(command),
-        format!("vkCmdPushDescriptorSetKHR set {set} (not followed)"),
-    );
-    (device.push.cmd_push_descriptor_set_khr)(command, point, layout, set, count, writes);
+    let descriptors = descriptors_of_writes(slice(writes, count));
+    let call = "vkCmdPushDescriptorSetKHR";
+    match push_recorded(&device, command, point, layout, set, &descriptors, call) {
+        Some(ready) => {
+            let descriptors = descriptors.unwrap_or_default();
+            device.push_descriptors(command, point, layout, set, &descriptors, &ready);
+        }
+        None => {
+            (device.push.cmd_push_descriptor_set_khr)(command, point, layout, set, count, writes)
+        }
+    }
 }
 
 unsafe extern "system" fn cmd_push_descriptor_set_with_template(
@@ -1090,11 +1268,20 @@ unsafe extern "system" fn cmd_push_descriptor_set_with_template(
     data: *const c_void,
 ) {
     let device = device_of(command);
-    device.state().note(
-        Some(command),
-        format!("vkCmdPushDescriptorSetWithTemplateKHR set {set} (not followed)"),
-    );
-    (device.push.cmd_push_descriptor_set_with_template_khr)(command, template, layout, set, data);
+    let entries = device.state().templates.get(&template).cloned();
+    let descriptors = entries.and_then(|entries| descriptors_of_template(&entries, data));
+    // A template is made for one bind point, and the layer shades only what graphics draws.
+    let point = vk::PipelineBindPoint::GRAPHICS;
+    let call = "vkCmdPushDescriptorSetWithTemplateKHR";
+    match push_recorded(&device, command, point, layout, set, &descriptors, call) {
+        Some(ready) => {
+            let descriptors = descriptors.unwrap_or_default();
+            device.push_descriptors(command, point, layout, set, &descriptors, &ready);
+        }
+        None => (device.push.cmd_push_descriptor_set_with_template_khr)(
+            command, template, layout, set, data,
+        ),
+    }
 }
 
 unsafe extern "system" fn cmd_set_viewport(
@@ -1473,6 +1660,12 @@ fn device_hook(name: &[u8]) -> Option<*const ()> {
         b"vkUpdateDescriptorSetWithTemplate" | b"vkUpdateDescriptorSetWithTemplateKHR" => {
             update_descriptor_set_with_template as *const ()
         }
+        b"vkCreateDescriptorUpdateTemplate" | b"vkCreateDescriptorUpdateTemplateKHR" => {
+            create_descriptor_update_template as *const ()
+        }
+        b"vkDestroyDescriptorUpdateTemplate" | b"vkDestroyDescriptorUpdateTemplateKHR" => {
+            destroy_descriptor_update_template as *const ()
+        }
         b"vkBeginCommandBuffer" => begin_command_buffer as *const (),
         b"vkCmdBeginRenderPass" => cmd_begin_render_pass as *const (),
         b"vkCmdBeginRenderPass2" | b"vkCmdBeginRenderPass2KHR" => {
@@ -1579,4 +1772,59 @@ pub unsafe extern "system" fn vkNegotiateLoaderLayerInterfaceVersion(
     interface.device_lookup = Some(get_device_proc_addr);
     interface.physical_device_lookup = None;
     vk::Result::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ryujinx's shape of template data: an image info, then two buffer infos one stride apart.
+    #[test]
+    fn template_data_becomes_descriptors() {
+        #[repr(C)]
+        struct Data {
+            image: vk::DescriptorImageInfo,
+            buffers: [(vk::DescriptorBufferInfo, u64); 2],
+        }
+        let buffer = |raw| vk::DescriptorBufferInfo::default().buffer(vk::Buffer::from_raw(raw));
+        let data = Data {
+            image: vk::DescriptorImageInfo::default().image_view(vk::ImageView::from_raw(7)),
+            buffers: [(buffer(8), 0), (buffer(9), 0)],
+        };
+        let entry = |binding, count, kind, offset, stride| track::TemplateEntry {
+            binding,
+            element: 0,
+            count,
+            kind,
+            offset,
+            stride,
+        };
+        let stride = std::mem::size_of::<(vk::DescriptorBufferInfo, u64)>();
+        let entries = [
+            entry(3, 1, vk::DescriptorType::COMBINED_IMAGE_SAMPLER, 0, 0),
+            entry(
+                5,
+                2,
+                vk::DescriptorType::UNIFORM_BUFFER,
+                std::mem::offset_of!(Data, buffers),
+                stride,
+            ),
+        ];
+        let pointer = std::ptr::from_ref(&data).cast();
+        let descriptors = unsafe { descriptors_of_template(&entries, pointer) }.unwrap();
+        assert_eq!(descriptors.len(), 3);
+        let sampled = descriptors[0].sampled().unwrap();
+        assert_eq!((sampled.binding, sampled.info.image_view.as_raw()), (3, 7));
+        let buffers: Vec<_> = descriptors[1..]
+            .iter()
+            .map(|descriptor| match descriptor.content {
+                track::Content::Buffer(info) => (descriptor.element, info.buffer.as_raw()),
+                _ => panic!("not a buffer"),
+            })
+            .collect();
+        assert_eq!(buffers, [(0, 8), (1, 9)]);
+        // An inline uniform block keeps its data elsewhere, so the layer does not follow it.
+        let inline = [entry(0, 4, vk::DescriptorType::INLINE_UNIFORM_BLOCK, 0, 0)];
+        assert!(unsafe { descriptors_of_template(&inline, pointer) }.is_none());
+    }
 }
