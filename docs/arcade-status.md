@@ -140,6 +140,41 @@ Known faults of the Zink session:
 - **Custom border colours.** Metal has none, so Zink warns on the Mac that a sampler with such a colour may draw wrongly. No game has shown a wrong picture yet.
 - **Latency at 60 Hz** is about two frames on the Mac in either session, against three at 165 Hz. No native figure exists to compare it with.
 
+## Shader presets by emulator
+
+Tested on 2026-12-16 with image `gamer-image-19` on the Mac (M4, guest through Venus on KosmicKrisp) and on the Windows PC (AMD Radeon, guest through Venus), with shader libraries built in the dev container from the branch `shader-pushed-descriptors` and copied into the running guest. The preset `top-half.slangp` tints the top half of what it is given, so each screenshot was judged by where the tint lies, never by average colour. "Correct" means that the tint covers exactly the top half of the game's picture, or of each screen, and nothing else. The image's own build of the libraries has not been run yet.
+
+| Emulator | Vulkan, Mac | Vulkan, Windows | OpenGL, Mac | OpenGL, Windows |
+|---|---|---|---|---|
+| Dolphin | Correct | Correct | Correct | Correct |
+| Flycast | Correct | Correct | Correct | Correct |
+| PPSSPP | Correct | Correct | Correct | Correct |
+| Azahar (two screens) | Correct | Correct | Correct | Correct |
+| RetroArch (Gambatte core) | Correct | Correct | Correct | Correct |
+| DuckStation | Not run: DuckStation does not start, see below | Correct | Not run, same cause | Correct |
+| PCSX2 (x86-64 only) | No build for arm64 | Correct | No build for arm64 | Correct |
+| ARMSX2 (arm64 only) | Correct | No build for x86-64 | The tint is placed correctly, but the game's picture is black without the hook too | No build for x86-64 |
+| Ryujinx | Correct | Correct | Vulkan only | Vulkan only |
+| melonDS (two screens in one texture) | OpenGL only | OpenGL only | Correct | Correct |
+| mGBA | OpenGL only | OpenGL only | The arm64 AppImage shows an empty window without the hook too, see below | Correct |
+| SameBoy | OpenGL only | OpenGL only | Correct | Correct |
+| ares | OpenGL only | OpenGL only | Correct | Correct |
+| Eden, Cemu, RPCS3, Vita3K | Not judged: the emulator did not reach a game in the test | Not judged, same | Not judged | Not judged |
+
+What stands behind the table:
+
+- **Frame rate and stream latency with a preset on were not measured in this round.** The only figure is Dolphin on Vulkan on the Mac from 2026-12-15: 390 to 394 frames per second with a light preset against 397 without the layer.
+- **mGBA on the Mac.** The arm64 AppImage of mGBA 0.10.5 carries its own `libGLESv2.so.2` without the `libGLdispatch.so.0` it was built with, prints "Unrecognized OpenGL version" and shows an empty window, with and without the hook. The `mgba-qt` package of Arch was shaded correctly in the Mac guest on 2026-12-15. This is a fault of that file, so the session needs a different mGBA build for arm64.
+- **DuckStation on the Mac** shows the dialog "Process Startup Failed" before any graphics. Not traced yet.
+- **Eden, Cemu, RPCS3 and Vita3K** stopped before a game ran: missing keys or firmware in the test tree, a first-run dialog, or a crash (Cemu on the Mac ends with signal 4). These are faults of the guest or of the test setup, not of the shader libraries, and they are open.
+- **Judged by position by a program; looked at by eye only in part.** Seen by eye in this round: Azahar OpenGL (both hosts), Flycast OpenGL (Mac), DuckStation Vulkan and OpenGL, ares (Windows), RetroArch Vulkan (Mac). The scanline presets were not run in this round.
+
+- **RetroArch on Vulkan was tested with one core only**, Gambatte, whose 16-bit picture RetroArch converts with a compute shader. A core with a 32-bit picture takes another path in RetroArch (an image written through mapped memory). The layer has a rule for that path, but no test has exercised it.
+
+Found on the way: `apply` failed when an emulator that was killed had left its control socket behind, because nothing listens on such a file. `apply` now deletes a socket that refuses the connection and goes on (in the branch; **not yet run in a guest**).
+
+Found on the way: a cancelled command could live for 90 seconds, because the command's unit had systemd's default stop timeout. Azahar ignores the request to end, so its window stayed on the screen during the next game. The agent now starts each unit with a stop timeout of 10 seconds (in the branch, unit test only; **not yet run in a guest**).
+
 ## Known gaps
 
 - **A real game and its save.** Dolphin ran the homebrew program Swiss, which writes no save, so no Dolphin save has gone through the mount to the server yet. Dolphin was started with `--user {mount}/users/dolphin` and `APPIMAGE_EXTRACT_AND_RUN=1`; whether the folders it created there stayed local was not checked. The shader layer was not turned on in this run.
