@@ -6,3 +6,12 @@ hl.monitor({
     position = "auto",
     scale    = "auto",
 })
+
+-- Hyprland opens a donation window each December and a news window after an update. A streamed
+-- game session has no place for either.
+hl.config({
+    ecosystem = {
+        no_donation_nag = true,
+        no_update_news  = true,
+    },
+})
