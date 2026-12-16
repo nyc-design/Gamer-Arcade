@@ -10,6 +10,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Keep one image. Fix shared causes, not individual applications. Launchers derive resources and addresses from the host and explain preflight failures. Keep OS differences small. Deliver applications and tools over session WebDAV.
 - Require vendor-neutral hardware encode without CPU copies. No AMF or Punktfunk changes. VMs use Venus for Vulkan. Select Zink or virgl by the boot probe, never by GPU name. `gamer.opengl=virgl` is diagnostic only.
 - Read [session tooling](docs/session-tooling.md) before changing tools. Use the user's own [tailnet](docs/networking.md) without a custom relay or routing logic.
+- Test VM disk changes with `python testing/storage/verify_vm.py` on the prepared test hosts. Measure allocated bytes, not virtual size or QEMU discard acknowledgments.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
 
 ## When changing a component after review

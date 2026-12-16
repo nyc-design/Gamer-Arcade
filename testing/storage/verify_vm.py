@@ -52,7 +52,8 @@ if windows:
     @atexit.register
     def stop_mock():
         if server.poll() is None:
-            subprocess.run(['taskkill', '/T', '/F', '/PID', str(server.pid)], capture_output=True, timeout=10)
+            subprocess.run(['taskkill', '/T', '/F', '/PID', str(server.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+            server.wait(timeout=10)
     for _ in range(60):
         if server.poll() is not None:
             sys.exit('Storage test backend exited.')
@@ -151,6 +152,7 @@ for cycle in range(3):
 if windows:
     worker.terminate()
     worker.wait(timeout=15)
+    stop_mock()
 if not descriptor.exists():
     shutil.rmtree(state)
 print('Clean shutdown and persistence checks passed.')
