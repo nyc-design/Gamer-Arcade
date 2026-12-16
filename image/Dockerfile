@@ -153,7 +153,7 @@ RUN pacman -Syu --noconfirm --needed \
       hyprland xdg-desktop-portal-hyprland xorg-xwayland \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
-      rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
+      rclone fuse3 fuse2 uv python openssh qemu-guest-agent sudo libfaketime \
       python-evdev grim wf-recorder ffmpeg tailscale zram-generator \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm

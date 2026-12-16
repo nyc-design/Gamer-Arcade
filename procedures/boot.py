@@ -55,7 +55,7 @@ null_device = "NUL" if host_os == "Windows" else "/dev/null"
 
 def guest(descriptor: dict, command: str, timeout: float = 15) -> subprocess.CompletedProcess:
     """Runs `command` in the virtual machine that `descriptor` names. The host key is pinned once the descriptor has one."""
-    host_key = ["-o", f"UserKnownHostsFile={vm / 'known_hosts'}", "-o", "StrictHostKeyChecking=yes"] if descriptor.get("host_key") else ["-o", f"UserKnownHostsFile={null_device}", "-o", "StrictHostKeyChecking=no"]
+    host_key = ["-o", f"UserKnownHostsFile=\"{vm / 'known_hosts'}\"", "-o", "StrictHostKeyChecking=yes"] if descriptor.get("host_key") else ["-o", f"UserKnownHostsFile={null_device}", "-o", "StrictHostKeyChecking=no"]
     return run(
         "ssh", "-p", descriptor["port"], "-i", key, *host_key, "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR",
         f"{descriptor['user']}@{descriptor['host']}", command, check=False, timeout=timeout,
@@ -317,6 +317,10 @@ environment = dict(os.environ)
 if host_os == "Darwin":
     program = runtime / "bin" / "OmacVM"
     environment.update(OMACVM_VULKAN_DRIVER="kosmickrisp", OMACVM_LOGS=str(vm))
+    # The defaults of OmacVM's own app (Runner.swift): virgl's GPU commands run without QEMU's big
+    # lock, so a frame copied for the compositor does not hold up the guest's Vulkan fences; and
+    # Mesa's PRIME buffer for a Vulkan window is an IOSurface that virgl reads without a CPU copy.
+    environment.update(OMACVM_GPU_UNLOCKED="1", OMACVM_VK_WINDOWS="iosurface")
     if not values.get("show_window"):
         environment["OMACVM_COCOA_HIDDEN"] = "1"  # the window still provides the GL context
     command = [
