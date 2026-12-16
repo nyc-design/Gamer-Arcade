@@ -1,8 +1,8 @@
-# Gamer guest image (first draft)
+# Gamer guest image
 
-Status: first draft, 2026-12-13. It builds in CI; nothing below is tested on a host until the "Tested" section says so.
+See the [current candidate](../docs/arcade-status.md) for tested builds. The measurements below are historical.
 
-This folder defines the one Linux userspace that every Gamer runtime machine runs. The design is in [docs/runtime-architecture.md](../docs/runtime-architecture.md), and the evidence behind it is in [docs/research/](../docs/research/). Linux hosts run the image as a container. Mac and Windows hosts boot the same files as a VM, because their GPU and encoder are reached through a virtual GPU device. The only build difference is the CPU architecture.
+This folder defines the one Linux userspace that every Gamer runtime machine runs. The design is in [docs/runtime-architecture.md](../docs/runtime-architecture.md), and the evidence behind it is in [docs/research/](../docs/research/). Linux deployment on a general-purpose host is still open. Mac and Windows hosts boot the same files as a VM, because their GPU and encoder are reached through a virtual GPU device. The only build difference is the CPU architecture.
 
 ## What is in the image
 

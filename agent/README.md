@@ -22,7 +22,7 @@ The tray writes its log to `agent.log` in the state folder, and renames a log ab
 
 On Linux the feature needs GTK 3 and the Ayatana AppIndicator library: `sudo apt install libgtk-3-dev libayatana-appindicator3-dev` to build. On Windows a build with the feature has no console window, so its `enrol` and `run` print nothing; use the build without the feature in a terminal.
 
-**Nobody has looked at the tray yet.** It compiles on the three systems and its unit tests pass. The icon, the menu, the dialogs and the start at login have not been tried on a desktop.
+The Mac tray icon was seen on an earlier build. Verify the [current agent](../docs/arcade-status.md), menus, dialogs and start at login on each desktop before claiming support.
 
 ## Packages
 
