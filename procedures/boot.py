@@ -337,7 +337,9 @@ else:
     environment["PATH"] = f"{runtime / 'bin'};{environment['PATH']}"
     command = [
         program, "-machine", "q35,accel=whpx", "-cpu", "host",
-        "-append", kernel_arguments + " console=ttyS0",
+        # OpenGL stays on virgl on Windows until a Zink session has run on a Windows GPU whose driver
+        # offers what Zink requires. Without the argument the guest tests Zink itself (gamer-opengl-driver).
+        "-append", kernel_arguments + " gamer.opengl=virgl console=ttyS0",
         "-device", "virtio-vga-gl,blob=on,hostmem=4G,venus=on", "-display", "sdl,gl=on",
         "-usb", "-device", "usb-tablet", "-device", "virtio-net-pci,netdev=net0",
         *common,

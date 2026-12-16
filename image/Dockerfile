@@ -196,6 +196,9 @@ ARG GAMER_IMAGE_VERSION=dev
 # The link is made here and not kept in image/rootfs, because Git for Windows checks a symlink
 # out as a text file, and Punktfunk then cannot create its folder.
 RUN ln -s /var/lib/gamer/punktfunk /home/gamer/.config/punktfunk \
+ # Mesa reads /etc/drirc in every program, also in an AppImage's own Mesa. gamer-opengl-driver
+ # writes the target at each start of the compositor.
+ && ln -s /run/gamer/drirc /etc/drirc \
  && chown -R gamer:gamer /home/gamer \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
