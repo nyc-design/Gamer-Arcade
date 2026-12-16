@@ -33,44 +33,7 @@ pub const MAXIMUM_SIDE: u64 = 8192;
 /// The format of the images that the presets read and write, as in RetroArch.
 pub const PRESET_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
-/// How a screen lies in its picture: a point (x, y) of the upright screen, each from 0 to 1, is
-/// at `linear * (x, y) + offset` of the screen's area in the picture. `linear` holds the two
-/// columns of a matrix whose entries are 0, 1 or -1, so a turn is a quarter turn or a flip.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Turn {
-    pub linear: [f32; 4],
-    pub offset: [f32; 2],
-}
-
-impl Turn {
-    pub const UPRIGHT: Turn = Turn {
-        linear: [1.0, 0.0, 0.0, 1.0],
-        offset: [0.0, 0.0],
-    };
-
-    /// True when the screen's width lies along the picture's height.
-    pub fn swaps(&self) -> bool {
-        self.linear[0] == 0.0
-    }
-
-    /// The turn that takes a point of the area in the picture back to the upright screen.
-    pub fn inverse(&self) -> Turn {
-        let [a, b, c, d] = self.linear;
-        let [x, y] = self.offset;
-        Turn {
-            linear: [a, c, b, d],
-            offset: [-(a * x + b * y), -(c * x + d * y)],
-        }
-    }
-}
-
-/// Where the program shows one screen of a picture.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Placement {
-    /// The size in window pixels at which the upright screen is shown.
-    pub size: (u32, u32),
-    pub turn: Turn,
-}
+pub use gamer_shader_common::measure::{Placement, Turn};
 
 /// The push constants of `shaders/copy.vert` and `shaders/copy.frag`.
 #[repr(C)]
