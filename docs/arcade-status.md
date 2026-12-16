@@ -13,6 +13,8 @@ Both hosts used an isolated agent process and separate state, not the live tray 
 
 Both hosts released their VMs and mock ports. No Windows snapshot remained. At `fdcfb2f`, a separate Windows Eden run measured 21.2 s of startup against a 20 s allowance. `--resume` completed the sample with 20.0 s of startup and 1,046 whole-probe frames. No gameplay or renderer claim follows from a stream.
 
+At `9dc9376`, `fast --only steamcmd` passed on the Windows guest in 79.1 s including boot and teardown. SteamCMD updated in a private home with session-supplied 32-bit libraries. No VM, snapshot, pending command or mock listener remained. The Mac verified the same archives but blocked execution because x86 translation is unverified. This did not test sign-in, Proton or a game.
+
 The earlier Mac Dolphin `fast --only dolphin --lane both` at `b4f98a8` took 254.2 s. Normal-speed local native samples measured 59.69/59.52 application fps versus 59.86/59.86 locally in the guest for requested Vulkan/OpenGL. These are capped, unmatched observations. No native stream, matched replay or unique-frame measurement exists yet. The full cross-host campaign has not started.
 
 ## One candidate
