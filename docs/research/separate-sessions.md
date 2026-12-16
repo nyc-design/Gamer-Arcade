@@ -61,7 +61,7 @@ So the memory comes back on Windows as well. One difference: QEMU's private byte
 
 - **Mac:** the smaller of half the machine and the available memory minus 1536 MB. Available memory is the machine's size times `kern.memorystatus_level`, the percentage that macOS's `memory_pressure` tool reports as free. Before this change the Mac launcher did not look at free memory at all.
 - **Windows:** the smaller of available physical memory and available commit, minus 1536 MB.
-- On both, `maximum_memory_mb` (default 6144) caps the size, and below 3072 MB boot refuses with a message that names closing programs or ending another session.
+- On both, `maximum_memory_mb` caps the size when it is given (until 2026-12-15 it defaulted to 6144; the guest now gets what the machine can give, up to three quarters of its memory and never its last 4 GB), and below 3072 MB boot refuses with a message that names closing programs or ending another session.
 
 Nothing is reserved for a second environment, and a running environment is never shrunk. The research boot scripts have the device too.
 

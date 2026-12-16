@@ -70,7 +70,7 @@ COPY --from=build-mesa /home/builder/out/ /
 FROM alpine:3.22 AS mesa-packages-fetch
 ARG TARGETARCH
 # Raise MESA_BUILD, then run gamer-mesa.yml, whenever the Mesa version or the patch series changes.
-ARG MESA_BUILD=26.3.2-g5
+ARG MESA_BUILD=26.3.2-g7
 RUN apk add --no-cache curl && mkdir /out \
  && curl -fsSL "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-mesa-$MESA_BUILD/gamer-mesa-$TARGETARCH.tar" | tar -xf - -C /out
 
@@ -153,7 +153,7 @@ RUN pacman -Syu --noconfirm --needed \
       hyprland xdg-desktop-portal-hyprland xorg-xwayland \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
-      rclone fuse3 uv python openssh qemu-guest-agent sudo libfaketime \
+      rclone fuse3 fuse2 uv python openssh qemu-guest-agent sudo libfaketime \
       python-evdev grim wf-recorder ffmpeg tailscale zram-generator \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
@@ -196,11 +196,14 @@ ARG GAMER_IMAGE_VERSION=dev
 # The link is made here and not kept in image/rootfs, because Git for Windows checks a symlink
 # out as a text file, and Punktfunk then cannot create its folder.
 RUN ln -s /var/lib/gamer/punktfunk /home/gamer/.config/punktfunk \
+ # Mesa reads /etc/drirc in every program, also in an AppImage's own Mesa. gamer-opengl-driver
+ # writes the target at each start of the compositor.
+ && ln -s /run/gamer/drirc /etc/drirc \
  && chown -R gamer:gamer /home/gamer \
  # Nobody answers systemd-firstboot's console questions on a runtime machine, and it blocks boot.
  && ln -sf /usr/share/zoneinfo/UTC /etc/localtime && echo LANG=C.UTF-8 > /etc/locale.conf \
  && echo KEYMAP=us > /etc/vconsole.conf && systemctl mask systemd-firstboot.service \
- && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved qemu-guest-agent gamer-state gamer-pad-broker tailscaled \
+ && systemctl enable getty@tty1 sshd systemd-networkd systemd-resolved systemd-timesyncd qemu-guest-agent gamer-state gamer-pad-broker tailscaled \
  && mkdir -p /var/lib/gamer && echo "$GAMER_IMAGE_VERSION" > /etc/gamer-image-version \
  && systemctl --global enable punktfunk-host.service gamer-screens.service pipewire.socket pipewire-pulse.socket wireplumber.service \
  && kernel=$(ls /usr/lib/modules | head -1) \

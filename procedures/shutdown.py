@@ -29,7 +29,7 @@ windows = platform.system() == "Windows"
 
 def guest(command: str) -> subprocess.CompletedProcess:
     return run(
-        "ssh", "-p", descriptor["port"], "-i", descriptor["identity_file"], "-o", f"UserKnownHostsFile={state / 'vm' / 'known_hosts'}",
+        "ssh", "-p", descriptor["port"], "-i", descriptor["identity_file"], "-o", f"UserKnownHostsFile=\"{state / 'vm' / 'known_hosts'}\"",
         "-o", "ConnectTimeout=5", "-o", "BatchMode=yes", "-o", "LogLevel=ERROR", f"{descriptor['user']}@{descriptor['host']}", command, check=False, timeout=20,
     )
 
