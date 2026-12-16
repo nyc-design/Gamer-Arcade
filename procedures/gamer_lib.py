@@ -28,6 +28,16 @@ def read_json_file(variable: str) -> dict:
     return json.loads(Path(path).read_text()) if path else {}
 
 
+def remove_windows_snapshots(state: Path) -> None:
+    """Remove QEMU scratch files under `state`. Windows refuses to unlink an open snapshot."""
+    folder = state / "vm" / "snapshots"
+    if folder.resolve() != state.resolve() / "vm" / "snapshots":
+        fail("the QEMU snapshot folder must not be redirected")
+    for snapshot in folder.glob("vl.??????"):
+        if re.fullmatch(r"vl\.[a-zA-Z0-9]{6}", snapshot.name) and snapshot.is_file() and not snapshot.is_symlink():
+            snapshot.unlink(missing_ok=True)
+
+
 def parameters() -> dict:
     return read_json_file("GAMER_PARAMETERS")
 

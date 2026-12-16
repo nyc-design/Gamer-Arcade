@@ -23,6 +23,11 @@
 | P3 | Mac · open | A light Zink workload waited about 1.4 ms on a fence. Disabling `Virtual-1` already stopped scanout errors. | Compare game frame times and synchronization waits with native. Confirm the display remains off. Do not optimize a synthetic score alone. |
 | S1 | All · verify | Earlier mock sessions passed. Real saves, unexpected disconnects, cancellation, reconnect placement and simultaneous sessions lack full coverage. | Verify save round-trip, recovery from lost storage and guest restart, input/audio, display ownership and shutdown. Include browser and tailnet reachability and replay overhead. |
 
+## Host storage
+
+- **S2 · Windows snapshots:** Previous global temporary files accumulated after crashes. A private per-state QEMU temp folder contained the interrupted snapshot. Subsequent boot reclaimed it. Verify cancellation before the environment descriptor is published separately. Never sweep system temp or unlink an active disk.
+- **S3 · Persistent allocation:** The Mac reclaimed space with discard forwarding and shutdown trim. Windows r31-g14 reported a successful 16 MiB discard on a disposable sparse raw disk, but `fsutil sparse queryrange` still reported 16 MiB allocated. The first sector remained nonzero. Resolve in the Windows storage backend and verify physical bytes before enabling discard there. Preserve cached packages, identity and pending saves.
+
 ## Round review
 
 Append observations to the [ledger](../testing/results.csv). Reuse an ID for a shared symptom. Add a row for a distinct gap with scope, evidence, hypothesis and next check. Link the result IDs here when a finding changes. Close a gap only with a new candidate's confirming run and cross-host regression results.
