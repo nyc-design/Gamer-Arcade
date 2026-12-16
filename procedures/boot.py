@@ -74,6 +74,7 @@ def host_facts() -> dict:
     problems = []
     if host_os == "Windows":
         facts = json.loads(powershell(
+            "$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='$env:SystemDrive'\"; "
             "$s = Get-CimInstance Win32_ComputerSystem; @{hypervisor = [bool]$s.HypervisorPresent; "
             "cores = [int](Get-CimInstance Win32_Processor | Measure-Object NumberOfCores -Sum).Sum; "
             "available = [int](Get-Counter '\\Memory\\Available MBytes').CounterSamples[0].CookedValue; "
@@ -81,7 +82,6 @@ def host_facts() -> dict:
             "total = [int]($s.TotalPhysicalMemory / 1MB); "
             "page_file_automatic = [bool]$s.AutomaticManagedPagefile; "
             "page_file = [int](Get-CimInstance Win32_PageFileUsage | Measure-Object AllocatedBaseSize -Sum).Sum; "
-            "$d = Get-CimInstance Win32_LogicalDisk -Filter \"DeviceID='$env:SystemDrive'\"; "
             "system_disk = [int]($d.Size / 1MB); system_disk_free = [int]($d.FreeSpace / 1MB); "
             "session = (Get-Process -Id $PID).SessionId} | ConvertTo-Json"
         ))
