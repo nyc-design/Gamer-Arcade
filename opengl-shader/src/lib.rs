@@ -11,11 +11,11 @@
 //! See docs/opengl-shader.md.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_int, c_uint, c_ulong, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Once};
+use std::sync::{Arc, Mutex, Once};
 
 use gamer_shader_common::areas::{screen_areas, Area};
 use gamer_shader_common::control::{self, current_settings, wanted, Settings};
@@ -145,13 +145,163 @@ impl Binding {
     }
 }
 
+/// How the program made a texture. It decides how the hook binds the texture, attaches it and measures it.
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum Shape {
+    /// A `GL_TEXTURE_2D` texture.
+    #[default]
+    Flat,
+    /// A `GL_TEXTURE_2D_ARRAY` texture; the picture is its layer 0. Dolphin makes every texture this way.
+    Layered,
+    /// Any other kind, such as a multisampled or a three-dimensional texture. It is never taken for a picture.
+    Other,
+}
+
+impl Shape {
+    fn of_target(target: c_uint) -> Shape {
+        match target {
+            glow::TEXTURE_2D => Shape::Flat,
+            glow::TEXTURE_2D_ARRAY => Shape::Layered,
+            _ => Shape::Other,
+        }
+    }
+
+    fn target(self) -> u32 {
+        match self {
+            Shape::Layered => glow::TEXTURE_2D_ARRAY,
+            _ => glow::TEXTURE_2D,
+        }
+    }
+
+    fn binding(self) -> u32 {
+        match self {
+            Shape::Layered => glow::TEXTURE_BINDING_2D_ARRAY,
+            _ => glow::TEXTURE_BINDING_2D,
+        }
+    }
+
+    /// Makes `texture` colour attachment 0 of the framebuffer bound to `framebuffer_target`.
+    unsafe fn attach(
+        self,
+        gl: &glow::Context,
+        framebuffer_target: u32,
+        texture: Option<glow::Texture>,
+    ) {
+        match self {
+            Shape::Layered => gl.framebuffer_texture_layer(
+                framebuffer_target,
+                glow::COLOR_ATTACHMENT0,
+                texture,
+                0,
+                0,
+            ),
+            _ => gl.framebuffer_texture_2d(
+                framebuffer_target,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                texture,
+                0,
+            ),
+        }
+    }
+
+    /// Returns the size in texels of the texture of this shape that is bound to the active unit.
+    unsafe fn bound_size(self, gl: &glow::Context) -> (u32, u32) {
+        let target = self.target();
+        (
+            gl.get_tex_level_parameter_i32(target, 0, glow::TEXTURE_WIDTH) as u32,
+            gl.get_tex_level_parameter_i32(target, 0, glow::TEXTURE_HEIGHT) as u32,
+        )
+    }
+}
+
 /// What the hook knows about one texture of the program.
 #[derive(Default, Clone, Copy)]
 struct TextureRecord {
+    shape: Shape,
     /// The last frame in which the program uploaded pixels to the texture or drew into it.
     updated_frame: u64,
     /// In how many different frames that happened, counted up to `GAME_PICTURE_FRAMES`.
     updated_frames: u32,
+    /// Tells this texture from an earlier one that had the same name and was deleted.
+    generation: u64,
+}
+
+/// What the hook knows about the textures of the contexts that share them. A program may fill a texture in one
+/// context and show it in another, each in its own thread (Azahar does), so this is not kept for each context.
+#[derive(Default)]
+struct SharedTextures {
+    /// Counts the swaps of every context of the group.
+    frame: u64,
+    textures: HashMap<u32, TextureRecord>,
+    generations: u64,
+}
+
+impl SharedTextures {
+    fn record(&mut self, name: u32) -> &mut TextureRecord {
+        let generations = &mut self.generations;
+        self.textures.entry(name).or_insert_with(|| {
+            *generations += 1;
+            TextureRecord {
+                generation: *generations,
+                ..TextureRecord::default()
+            }
+        })
+    }
+}
+
+/// Which contexts share their textures: for each context the number of its group, and what is kept for each group.
+#[derive(Default)]
+struct ContextGroups {
+    of_context: HashMap<usize, usize>,
+    textures: HashMap<usize, Arc<Mutex<SharedTextures>>>,
+    groups: usize,
+}
+
+static CONTEXT_GROUPS: Mutex<Option<ContextGroups>> = Mutex::new(None);
+
+impl ContextGroups {
+    fn with<R>(action: impl FnOnce(&mut ContextGroups) -> R) -> R {
+        let mut groups = CONTEXT_GROUPS
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        action(groups.get_or_insert_with(ContextGroups::default))
+    }
+
+    fn group_of(&mut self, context: usize) -> usize {
+        if let Some(&group) = self.of_context.get(&context) {
+            return group;
+        }
+        self.groups += 1;
+        self.of_context.insert(context, self.groups);
+        self.groups
+    }
+
+    /// Notes that the program made `context`, sharing the textures of `share` unless `share` is 0.
+    fn created(context: usize, share: usize) {
+        if context == 0 {
+            return;
+        }
+        ContextGroups::with(|groups| {
+            // A context that was destroyed may have had the same address.
+            groups.of_context.remove(&context);
+            if share != 0 {
+                let group = groups.group_of(share);
+                groups.of_context.insert(context, group);
+            } else {
+                groups.group_of(context);
+            }
+        });
+    }
+
+    /// Returns what is kept for the group of `context`. A context that was made before this library was loaded
+    /// is taken to share with no other.
+    fn textures_of(context: usize) -> Arc<Mutex<SharedTextures>> {
+        ContextGroups::with(|groups| {
+            let group = groups.group_of(context);
+            groups.textures.entry(group).or_default().clone()
+        })
+    }
 }
 
 /// A texture that changed in this many different frames is taken for a game's picture. A texture of the
@@ -302,6 +452,8 @@ struct Source {
     /// Where the program shows each screen, from the last probe; empty before the first one.
     placements: Vec<Placement>,
     probe: Probe,
+    /// The `generation` of the texture that all of this was made for.
+    generation: u64,
     /// The frame for which `output` was drawn, so that two draws of one picture in a frame run the presets once.
     drawn_frame: u64,
     /// The texture to show in the picture's place, and its size.
@@ -332,11 +484,15 @@ impl Source {
 /// What a draw wrapper must put back after the program's own draw: the program's texture on `unit`.
 struct Substituted {
     unit: u32,
+    shape: Shape,
     original: Option<glow::Texture>,
 }
 
-/// For a copy into the window: the presets' output, the game picture's size and the output's size.
-type ShadedCopy = (glow::Texture, (u32, u32), (u32, u32));
+/// For a copy into the window: the presets' output and its shape, the game picture's size and the output's size.
+type ShadedCopy = (glow::Texture, Shape, (u32, u32), (u32, u32));
+
+/// The texture units that a program without a program object may read a picture from.
+const UNITS_WITHOUT_PROGRAM: u32 = 8;
 
 /// Everything the hook keeps for one OpenGL context.
 struct Renderer {
@@ -356,7 +512,9 @@ struct Renderer {
     read_framebuffer: u32,
     /// The texture that is colour attachment 0 of each framebuffer of the program.
     attachments: HashMap<u32, u32>,
-    textures: HashMap<u32, TextureRecord>,
+    shared: Arc<Mutex<SharedTextures>>,
+    /// For each program object, the texture units that its samplers read and the frame in which that was asked.
+    samplers: HashMap<u32, (u64, Vec<(u32, Shape)>)>,
     sources: HashMap<u32, Source>,
     /// Two framebuffers of the hook, for copying from one texture into another.
     framebuffers: Option<(glow::Framebuffer, glow::Framebuffer)>,
@@ -377,7 +535,7 @@ fn with_renderer<R>(action: impl FnOnce(&mut Renderer) -> R) -> Option<R> {
         let mut renderers = renderers.try_borrow_mut().ok()?;
         let renderer = renderers
             .entry(context)
-            .or_insert_with(|| unsafe { Renderer::new(binding) });
+            .or_insert_with(|| unsafe { Renderer::new(binding, context) });
         catch_unwind(AssertUnwindSafe(|| action(renderer))).ok()
     })
 }
@@ -388,16 +546,14 @@ fn debug() -> bool {
     *DEBUG.get_or_init(|| std::env::var_os("GAMER_OPENGL_SHADER_DEBUG").is_some())
 }
 
-/// With debugging on, reports the first calls of `what` and every thousandth one after.
-fn note(what: &str) {
-    static CALLS: AtomicUsize = AtomicUsize::new(0);
+/// With debugging on: how often each replaced function was called since the last report, in every thread.
+static CALLS: Mutex<BTreeMap<&'static str, u64>> = Mutex::new(BTreeMap::new());
+
+/// With debugging on, counts a call of `what`; `before_swap` reports the counts.
+fn note(what: &'static str) {
     if debug() {
-        let call = CALLS.fetch_add(1, Ordering::Relaxed);
-        if call < 60 || call.is_multiple_of(1000) {
-            eprintln!(
-                "gamer-opengl-shader: call {call}: {what} in thread {:?}",
-                std::thread::current().id()
-            );
+        if let Ok(mut calls) = CALLS.lock() {
+            *calls.entry(what).or_default() += 1;
         }
     }
 }
@@ -411,7 +567,7 @@ fn texture_handle(name: u32) -> Option<glow::Texture> {
 }
 
 impl Renderer {
-    unsafe fn new(binding: Binding) -> Renderer {
+    unsafe fn new(binding: Binding, context: usize) -> Renderer {
         static START: Once = Once::new();
         START.call_once(|| control::start_control_socket("opengl"));
         let gl = Arc::new(glow::Context::from_loader_function(|name| {
@@ -443,11 +599,18 @@ impl Renderer {
             draw_framebuffer: 0,
             read_framebuffer: 0,
             attachments: HashMap::new(),
-            textures: HashMap::new(),
+            shared: ContextGroups::textures_of(context),
+            samplers: HashMap::new(),
             sources: HashMap::new(),
             framebuffers: None,
             status: None,
         }
+    }
+
+    fn shared(&self) -> std::sync::MutexGuard<'_, SharedTextures> {
+        self.shared
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Notes that the program changed the pixels of texture `name` in this frame.
@@ -455,17 +618,77 @@ impl Renderer {
         if name == 0 {
             return;
         }
-        let record = self.textures.entry(name).or_default();
-        if record.updated_frame != self.frame {
-            record.updated_frame = self.frame;
+        let mut shared = self.shared();
+        let frame = shared.frame;
+        let record = shared.record(name);
+        if record.updated_frame != frame {
+            record.updated_frame = frame;
             record.updated_frames = (record.updated_frames + 1).min(GAME_PICTURE_FRAMES);
         }
     }
 
-    fn is_game_picture(&self, name: u32) -> bool {
-        self.textures
-            .get(&name)
-            .is_some_and(|record| record.updated_frames >= GAME_PICTURE_FRAMES)
+    /// Notes the shape of texture `name`, which the program made or used in a way that tells it.
+    fn shaped(&mut self, name: u32, shape: Shape) {
+        if name != 0 {
+            self.shared().record(name).shape = shape;
+        }
+    }
+
+    /// Returns the record of texture `name` when it is a game picture: a texture of a shape that the hook can
+    /// read, which the program changed in `GAME_PICTURE_FRAMES` different frames.
+    fn game_picture(&self, name: u32) -> Option<TextureRecord> {
+        self.shared().textures.get(&name).copied().filter(|record| {
+            record.shape != Shape::Other && record.updated_frames >= GAME_PICTURE_FRAMES
+        })
+    }
+
+    /// Returns the texture units that the program's current draw reads through a sampler of a shape that the hook
+    /// can replace. The answer is kept for each program object and asked again after `PROBE_INTERVAL` frames,
+    /// because a program may point a sampler at another unit.
+    unsafe fn sampled_units(&mut self) -> Vec<(u32, Shape)> {
+        let gl = self.gl.clone();
+        let Some(program) = gl.get_parameter_program(glow::CURRENT_PROGRAM) else {
+            return (0..UNITS_WITHOUT_PROGRAM)
+                .flat_map(|unit| [(unit, Shape::Flat), (unit, Shape::Layered)])
+                .collect();
+        };
+        if let Some((asked, units)) = self.samplers.get(&program.0.get()) {
+            if self.frame - asked < PROBE_INTERVAL {
+                return units.clone();
+            }
+        }
+        let mut units = Vec::new();
+        for index in 0..gl.get_active_uniforms(program) {
+            let Some(uniform) = gl.get_active_uniform(program, index) else {
+                continue;
+            };
+            let shape = match uniform.utype {
+                glow::SAMPLER_2D => Shape::Flat,
+                glow::SAMPLER_2D_ARRAY => Shape::Layered,
+                _ => continue,
+            };
+            // An array of samplers is reported once, under the name of its first element.
+            let array = uniform.name.trim_end_matches("[0]");
+            for element in 0..uniform.size.max(1) {
+                let name = if uniform.size > 1 {
+                    format!("{array}[{element}]")
+                } else {
+                    uniform.name.clone()
+                };
+                let Some(location) = gl.get_uniform_location(program, &name) else {
+                    continue;
+                };
+                let mut unit = [0];
+                gl.get_uniform_i32(program, &location, &mut unit);
+                units.push((unit[0] as u32, shape));
+            }
+        }
+        if self.samplers.len() >= 256 {
+            self.samplers.clear();
+        }
+        self.samplers
+            .insert(program.0.get(), (self.frame, units.clone()));
+        units
     }
 
     fn active(&self) -> bool {
@@ -486,42 +709,48 @@ impl Renderer {
             return None;
         }
         let gl = self.gl.clone();
+        let units = self.sampled_units();
+        if units.is_empty() {
+            return None;
+        }
         let active_unit = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
         let mut found = None;
-        for unit in 0..4 {
+        for (unit, shape) in units {
             gl.active_texture(glow::TEXTURE0 + unit);
-            let name = texture_name(gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
-            if self.is_game_picture(name) {
-                let width =
-                    gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_WIDTH) as u32;
-                let height =
-                    gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_HEIGHT)
-                        as u32;
-                if width >= GAME_PICTURE_MINIMUM && height >= GAME_PICTURE_MINIMUM {
-                    found = Some((unit, name, (width, height)));
+            let name = texture_name(gl.get_parameter_texture(shape.binding()));
+            if name == 0 {
+                continue;
+            }
+            // The texture is bound to this shape's target, which settles its shape.
+            self.shaped(name, shape);
+            if let Some(record) = self.game_picture(name) {
+                let size = shape.bound_size(&gl);
+                if size.0 >= GAME_PICTURE_MINIMUM && size.1 >= GAME_PICTURE_MINIMUM {
+                    found = Some((unit, name, size, record));
                     break;
                 }
             }
         }
         gl.active_texture(active_unit);
-        let (unit, name, size) = found?;
-        if !self.sources.contains_key(&name) && self.sources.len() >= MAXIMUM_SOURCES {
+        let (unit, name, size, record) = found?;
+        if !self.source_for(name, record) {
             return None;
         }
         let window = self.window_size?;
         let (_, areas) = screen_areas(size, self.native_size);
-        self.probe(name, size, &areas, window, unit, repeat_draw);
+        self.probe(name, record.shape, size, &areas, window, unit, repeat_draw);
         // Until the first probe has been read, nothing is known about where the picture is shown.
         let placements = self.sources.get(&name)?.placements.clone();
         if placements.len() != areas.len() {
             return None;
         }
-        let (output, _) = self.shade(name, size, &placements)?;
+        let (output, _) = self.shade(name, record.shape, size, &placements)?;
         gl.active_texture(glow::TEXTURE0 + unit);
-        gl.bind_texture(glow::TEXTURE_2D, Some(output));
+        gl.bind_texture(record.shape.target(), Some(output));
         gl.active_texture(active_unit);
         Some(Substituted {
             unit,
+            shape: record.shape,
             original: texture_handle(name),
         })
     }
@@ -530,17 +759,58 @@ impl Renderer {
         let gl = &self.gl;
         let active_unit = gl.get_parameter_i32(glow::ACTIVE_TEXTURE) as u32;
         gl.active_texture(glow::TEXTURE0 + substituted.unit);
-        gl.bind_texture(glow::TEXTURE_2D, substituted.original);
+        gl.bind_texture(substituted.shape.target(), substituted.original);
         gl.active_texture(active_unit);
+    }
+
+    /// Makes sure that `sources` has an entry for game picture `name`, whose record is `record`. What was made for
+    /// an earlier texture of that name is freed first. Returns false when `MAXIMUM_SOURCES` others have one.
+    unsafe fn source_for(&mut self, name: u32, record: TextureRecord) -> bool {
+        if let Some(mut source) = self.sources.remove(&name) {
+            if source.generation == record.generation {
+                self.sources.insert(name, source);
+                return true;
+            }
+            source.free(&self.gl);
+            source.probe.free(&self.gl);
+        }
+        if self.sources.len() >= MAXIMUM_SOURCES {
+            return false;
+        }
+        self.sources.entry(name).or_default().generation = record.generation;
+        true
+    }
+
+    /// Frees what was made for the pictures whose texture the program has deleted, in whichever context.
+    unsafe fn free_deleted_sources(&mut self) {
+        let deleted: Vec<u32> = {
+            let shared = self.shared();
+            self.sources
+                .iter()
+                .filter(|(name, source)| {
+                    shared.textures.get(name).map(|record| record.generation)
+                        != Some(source.generation)
+                })
+                .map(|(&name, _)| name)
+                .collect()
+        };
+        for name in deleted {
+            if let Some(mut source) = self.sources.remove(&name) {
+                source.free(&self.gl);
+                source.probe.free(&self.gl);
+            }
+        }
     }
 
     /// Measures where the program's draws show each screen of game picture `name`. When a measurement is due, the
     /// program's draw is made once more for each screen, into a texture of the hook's as large as the window, with
     /// a pattern bound to texture unit `unit` in the picture's place. The pattern is black except for that screen,
     /// which gets brighter from its row 0 to its last row. `read_probes` reads the result at a later swap.
+    #[allow(clippy::too_many_arguments)]
     unsafe fn probe(
         &mut self,
         name: u32,
+        shape: Shape,
         size: (u32, u32),
         areas: &[Area],
         window: (u32, u32),
@@ -569,16 +839,10 @@ impl Renderer {
             if !fits {
                 probe.free(&gl);
                 for area in areas {
-                    let pattern = new_texture(&gl, size)?;
+                    let pattern = new_texture(&gl, size, shape)?;
                     let framebuffer = gl.create_framebuffer()?;
                     gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
-                    gl.framebuffer_texture_2d(
-                        glow::DRAW_FRAMEBUFFER,
-                        glow::COLOR_ATTACHMENT0,
-                        glow::TEXTURE_2D,
-                        Some(pattern),
-                        0,
-                    );
+                    shape.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(pattern));
                     gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
                     // The pattern is drawn as bands of rows, each cleared to its brightness.
                     gl.enable(glow::SCISSOR_TEST);
@@ -604,7 +868,7 @@ impl Renderer {
                     gl.delete_framebuffer(framebuffer);
                     probe.patterns.push(pattern);
 
-                    let target = new_texture(&gl, window)?;
+                    let target = new_texture(&gl, window, Shape::Flat)?;
                     let framebuffer = gl.create_framebuffer()?;
                     gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
                     gl.framebuffer_texture_2d(
@@ -636,7 +900,7 @@ impl Renderer {
         // The program's own state stays as it is, except for what would keep the pattern from being drawn plainly.
         for (pattern, (framebuffer, _)) in probe.patterns.iter().zip(&probe.targets) {
             gl.active_texture(glow::TEXTURE0 + unit);
-            gl.bind_texture(glow::TEXTURE_2D, Some(*pattern));
+            gl.bind_texture(shape.target(), Some(*pattern));
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(*framebuffer));
             gl.color_mask(true, true, true, true);
             for switch in [glow::BLEND, glow::DEPTH_TEST, glow::STENCIL_TEST] {
@@ -758,38 +1022,40 @@ impl Renderer {
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, read_framebuffer);
     }
 
-    /// Called before a copy from the read framebuffer into the window, `destination` pixels large. `bottom_first`
-    /// says that the copy shows row 0 of the read framebuffer at the bottom. When the read framebuffer holds a
-    /// game picture, returns the presets' output and its size, for the copy to read in the picture's place.
+    /// Called before a copy from framebuffer `read_framebuffer` into framebuffer `draw_framebuffer`, `destination`
+    /// pixels large. `bottom_first` says that the copy shows row 0 of the source at the bottom. When the copy is
+    /// from a game picture into the window, returns the presets' output and its size, for the copy to read in the
+    /// picture's place.
     unsafe fn before_blit(
         &mut self,
+        read_framebuffer: u32,
+        draw_framebuffer: u32,
         destination: (u32, u32),
         bottom_first: bool,
     ) -> Option<ShadedCopy> {
-        if self.draw_framebuffer != 0 || self.read_framebuffer == 0 || !self.active() {
-            if self.draw_framebuffer != 0 {
-                if let Some(&attachment) = self.attachments.get(&self.draw_framebuffer) {
+        if draw_framebuffer != 0 || read_framebuffer == 0 || !self.active() {
+            if draw_framebuffer != 0 {
+                if let Some(&attachment) = self.attachments.get(&draw_framebuffer) {
                     self.updated(attachment);
                 }
             }
             return None;
         }
-        let name = *self.attachments.get(&self.read_framebuffer)?;
-        if !self.is_game_picture(name) {
+        let name = *self.attachments.get(&read_framebuffer)?;
+        let record = self.game_picture(name)?;
+        let shape = record.shape;
+        let gl = self.gl.clone();
+        let previous = gl.get_parameter_texture(shape.binding());
+        gl.bind_texture(shape.target(), texture_handle(name));
+        let size = shape.bound_size(&gl);
+        gl.bind_texture(shape.target(), previous);
+        if size.0 < GAME_PICTURE_MINIMUM || size.1 < GAME_PICTURE_MINIMUM {
             return None;
         }
-        let gl = self.gl.clone();
-        let previous = gl.get_parameter_texture(glow::TEXTURE_BINDING_2D);
-        gl.bind_texture(glow::TEXTURE_2D, texture_handle(name));
-        let width = gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_WIDTH) as u32;
-        let height =
-            gl.get_tex_level_parameter_i32(glow::TEXTURE_2D, 0, glow::TEXTURE_HEIGHT) as u32;
-        gl.bind_texture(glow::TEXTURE_2D, previous);
-        if width < GAME_PICTURE_MINIMUM || height < GAME_PICTURE_MINIMUM {
+        if !self.source_for(name, record) {
             return None;
         }
         // A copy says itself where the picture goes, so nothing has to be measured.
-        let size = (width, height);
         let placements: Vec<Placement> = screen_areas(size, self.native_size)
             .1
             .iter()
@@ -801,8 +1067,8 @@ impl Renderer {
                 }
             })
             .collect();
-        let (output, output_size) = self.shade(name, size, &placements)?;
-        Some((output, size, output_size))
+        let (output, output_size) = self.shade(name, shape, size, &placements)?;
+        Some((output, shape, size, output_size))
     }
 
     /// Runs the presets over the game picture in texture `name`, which is `size` texels, with each of its screens
@@ -810,12 +1076,10 @@ impl Renderer {
     unsafe fn shade(
         &mut self,
         name: u32,
+        shape: Shape,
         size: (u32, u32),
         placements: &[Placement],
     ) -> Option<(glow::Texture, (u32, u32))> {
-        if !self.sources.contains_key(&name) && self.sources.len() >= MAXIMUM_SOURCES {
-            return None;
-        }
         let frame = self.frame;
         if let Some(source) = self.sources.get(&name) {
             if source.drawn_frame == frame
@@ -826,7 +1090,7 @@ impl Renderer {
         }
         let gl = self.gl.clone();
         let saved = SavedState::save(&gl, self.embedded);
-        let result = self.shade_with_state_saved(name, size, placements);
+        let result = self.shade_with_state_saved(name, shape, size, placements);
         saved.restore(&gl);
         let source = self.sources.get_mut(&name)?;
         source.drawn_frame = frame;
@@ -844,6 +1108,7 @@ impl Renderer {
     unsafe fn shade_with_state_saved(
         &mut self,
         name: u32,
+        shape: Shape,
         size: (u32, u32),
         placements: &[Placement],
     ) -> Result<(glow::Texture, (u32, u32)), String> {
@@ -942,8 +1207,9 @@ impl Renderer {
         // The program samples the texture it is given with the coordinates it uses for the picture, so the result
         // must be arranged as the picture is. One screen with its top row first can be handed over as the presets
         // drew it. Anything else is put together in `composed`, which is the picture enlarged so that the screen
-        // shown largest has one texel for each pixel it covers in the window.
-        let compose = areas.len() > 1 || placements[0].bottom_first;
+        // shown largest has one texel for each pixel it covers in the window. `composed` has the picture's shape,
+        // so a picture that is not a plain texture is always put together.
+        let compose = areas.len() > 1 || placements[0].bottom_first || shape != Shape::Flat;
         let composed_size = areas
             .iter()
             .zip(placements)
@@ -966,22 +1232,19 @@ impl Renderer {
                 screen.textures.push(new_texture(
                     &gl,
                     (area.width / reduction, area.height / reduction),
+                    Shape::Flat,
                 )?);
                 for _ in 0..screen.chains.len() {
-                    screen.textures.push(new_texture(&gl, placement.size)?);
+                    screen
+                        .textures
+                        .push(new_texture(&gl, placement.size, Shape::Flat)?);
                 }
             }
             if compose {
-                let composed = new_texture(&gl, composed_size)?;
+                let composed = new_texture(&gl, composed_size, shape)?;
                 // Black where no screen is, such as the gap between two screens.
                 gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
-                gl.framebuffer_texture_2d(
-                    glow::DRAW_FRAMEBUFFER,
-                    glow::COLOR_ATTACHMENT0,
-                    glow::TEXTURE_2D,
-                    Some(composed),
-                    0,
-                );
+                shape.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(composed));
                 gl.clear_buffer_f32_slice(glow::COLOR, 0, &[0.0, 0.0, 0.0, 1.0]);
                 source.composed = Some(composed);
             }
@@ -1002,13 +1265,7 @@ impl Renderer {
             let count = screen.chains.len();
             let input_size = (area.width / reduction, area.height / reduction);
             gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(read_framebuffer));
-            gl.framebuffer_texture_2d(
-                glow::READ_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                texture_handle(name),
-                0,
-            );
+            shape.attach(&gl, glow::READ_FRAMEBUFFER, texture_handle(name));
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
             gl.framebuffer_texture_2d(
                 glow::DRAW_FRAMEBUFFER,
@@ -1077,13 +1334,7 @@ impl Renderer {
                 0,
             );
             gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(draw_framebuffer));
-            gl.framebuffer_texture_2d(
-                glow::DRAW_FRAMEBUFFER,
-                glow::COLOR_ATTACHMENT0,
-                glow::TEXTURE_2D,
-                Some(composed),
-                0,
-            );
+            shape.attach(&gl, glow::DRAW_FRAMEBUFFER, Some(composed));
             // A screen that is shown smaller than the largest one is enlarged here and made smaller again by the
             // program's draw, which softens fine patterns on it.
             let place = area.scaled(size, composed_size);
@@ -1114,7 +1365,7 @@ impl Renderer {
 
     /// Forgets texture `name`, which the program deleted, and frees what was made for it.
     unsafe fn forget(&mut self, name: u32) {
-        self.textures.remove(&name);
+        self.shared().textures.remove(&name);
         self.attachments.retain(|_, attachment| *attachment != name);
         if let Some(mut source) = self.sources.remove(&name) {
             source.free(&self.gl);
@@ -1132,24 +1383,29 @@ fn turned(bottom_first: bool, first: i32, last: i32) -> (i32, i32) {
     }
 }
 
-/// Makes a texture of `size` texels that a preset can draw into and read.
-unsafe fn new_texture(gl: &glow::Context, size: (u32, u32)) -> Result<glow::Texture, String> {
+/// Makes a texture of `size` texels that a preset can draw into and read. With `Shape::Layered` it has one layer
+/// and stands in for a layered texture of the program.
+unsafe fn new_texture(
+    gl: &glow::Context,
+    size: (u32, u32),
+    shape: Shape,
+) -> Result<glow::Texture, String> {
     let texture = gl.create_texture()?;
-    gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-    gl.tex_storage_2d(
-        glow::TEXTURE_2D,
-        1,
-        glow::RGBA8,
-        size.0.max(1) as i32,
-        size.1.max(1) as i32,
-    );
+    let target = shape.target();
+    let (width, height) = (size.0.max(1) as i32, size.1.max(1) as i32);
+    gl.bind_texture(target, Some(texture));
+    if shape == Shape::Layered {
+        gl.tex_storage_3d(target, 1, glow::RGBA8, width, height, 1);
+    } else {
+        gl.tex_storage_2d(target, 1, glow::RGBA8, width, height);
+    }
     for (parameter, value) in [
         (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
         (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
         (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
         (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
     ] {
-        gl.tex_parameter_i32(glow::TEXTURE_2D, parameter, value as i32);
+        gl.tex_parameter_i32(target, parameter, value as i32);
     }
     Ok(texture)
 }
@@ -1163,7 +1419,8 @@ struct SavedState {
     array_buffer: Option<glow::Buffer>,
     uniform_buffer: Option<glow::Buffer>,
     active_texture: u32,
-    textures: Vec<(Option<glow::Texture>, i32)>,
+    /// For each unit, the plain texture, the layered texture and the sampler that are bound to it.
+    textures: Vec<(Option<glow::Texture>, Option<glow::Texture>, i32)>,
     viewport: [i32; 4],
     scissor: [i32; 4],
     color_mask: [bool; 4],
@@ -1182,6 +1439,7 @@ impl SavedState {
             gl.active_texture(glow::TEXTURE0 + unit);
             textures.push((
                 gl.get_parameter_texture(glow::TEXTURE_BINDING_2D),
+                gl.get_parameter_texture(glow::TEXTURE_BINDING_2D_ARRAY),
                 gl.get_parameter_i32(glow::SAMPLER_BINDING),
             ));
         }
@@ -1219,9 +1477,10 @@ impl SavedState {
     }
 
     unsafe fn restore(&self, gl: &glow::Context) {
-        for (unit, &(texture, sampler)) in self.textures.iter().enumerate() {
+        for (unit, &(texture, layered, sampler)) in self.textures.iter().enumerate() {
             gl.active_texture(glow::TEXTURE0 + unit as u32);
             gl.bind_texture(glow::TEXTURE_2D, texture);
+            gl.bind_texture(glow::TEXTURE_2D_ARRAY, layered);
             gl.bind_sampler(
                 unit as u32,
                 std::num::NonZeroU32::new(sampler as u32).map(glow::NativeSampler),
@@ -1268,14 +1527,30 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
     let status = with_renderer(|renderer| {
         renderer.read_probes();
         renderer.frame += 1;
+        renderer.shared().frame += 1;
+        if renderer.frame.is_multiple_of(PROBE_INTERVAL) {
+            renderer.free_deleted_sources();
+        }
         if debug() && renderer.frame.is_multiple_of(120) {
+            let calls = CALLS.lock().map(|mut calls| std::mem::take(&mut *calls));
+            let shared = renderer.shared();
+            let pictures: Vec<(u32, Shape)> = shared
+                .textures
+                .iter()
+                .filter(|(_, record)| record.updated_frames >= GAME_PICTURE_FRAMES)
+                .map(|(&name, record)| (name, record.shape))
+                .collect();
             eprintln!(
-                "gamer-opengl-shader: frame {}, active {}, draw framebuffer {}, {} textures seen, attachments {:?}",
+                "gamer-opengl-shader: frame {} in thread {:?}, active {}, draw framebuffer {}, {} textures seen, changing textures {:?}, attachments {:?}, shaded {:?}, calls {:?}",
                 renderer.frame,
+                std::thread::current().id(),
                 renderer.active(),
                 renderer.draw_framebuffer,
-                renderer.textures.len(),
-                renderer.attachments
+                shared.textures.len(),
+                pictures,
+                renderer.attachments,
+                renderer.sources.keys().collect::<Vec<_>>(),
+                calls.unwrap_or_default()
             );
         }
         renderer.settings = settings;
@@ -1334,7 +1609,7 @@ macro_rules! draw_function {
         #[no_mangle]
         pub unsafe extern "C" fn $function($($argument: $kind),*) {
             let Some(function) = real!($name, unsafe extern "C" fn($($kind),*)) else { return };
-            note(stringify!($function));
+            note("draw");
             let substituted =
                 with_renderer(|renderer| renderer.before_draw(&|| function($($argument),*))).flatten();
             function($($argument),*);
@@ -1360,20 +1635,199 @@ draw_function!(
     c"glDrawElementsInstanced",
     (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void, instances: c_int)
 );
+draw_function!(
+    glDrawArraysInstancedBaseInstance,
+    c"glDrawArraysInstancedBaseInstance",
+    (mode: c_uint, first: c_int, count: c_int, instances: c_int, base_instance: c_uint)
+);
+draw_function!(
+    glDrawElementsInstancedBaseVertex,
+    c"glDrawElementsInstancedBaseVertex",
+    (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void, instances: c_int, base: c_int)
+);
+draw_function!(
+    glDrawElementsInstancedBaseInstance,
+    c"glDrawElementsInstancedBaseInstance",
+    (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void, instances: c_int, base_instance: c_uint)
+);
+draw_function!(
+    glDrawElementsInstancedBaseVertexBaseInstance,
+    c"glDrawElementsInstancedBaseVertexBaseInstance",
+    (mode: c_uint, count: c_int, kind: c_uint, indices: *const c_void, instances: c_int, base: c_int, base_instance: c_uint)
+);
+draw_function!(glMultiDrawArrays, c"glMultiDrawArrays", (mode: c_uint, first: *const c_int, count: *const c_int, draws: c_int));
+draw_function!(
+    glMultiDrawElements,
+    c"glMultiDrawElements",
+    (mode: c_uint, count: *const c_int, kind: c_uint, indices: *const *const c_void, draws: c_int)
+);
+draw_function!(
+    glMultiDrawElementsBaseVertex,
+    c"glMultiDrawElementsBaseVertex",
+    (mode: c_uint, count: *const c_int, kind: c_uint, indices: *const *const c_void, draws: c_int, base: *const c_int)
+);
+draw_function!(glDrawArraysIndirect, c"glDrawArraysIndirect", (mode: c_uint, indirect: *const c_void));
+draw_function!(glDrawElementsIndirect, c"glDrawElementsIndirect", (mode: c_uint, kind: c_uint, indirect: *const c_void));
+draw_function!(
+    glMultiDrawArraysIndirect,
+    c"glMultiDrawArraysIndirect",
+    (mode: c_uint, indirect: *const c_void, draws: c_int, stride: c_int)
+);
+draw_function!(
+    glMultiDrawElementsIndirect,
+    c"glMultiDrawElementsIndirect",
+    (mode: c_uint, kind: c_uint, indirect: *const c_void, draws: c_int, stride: c_int)
+);
 
 const GL_TEXTURE_2D: c_uint = 0x0DE1;
 const GL_READ_FRAMEBUFFER: c_uint = 0x8CA8;
 const GL_DRAW_FRAMEBUFFER: c_uint = 0x8CA9;
 const GL_COLOR_ATTACHMENT0: c_uint = 0x8CE0;
 
-/// Notes that the program uploaded pixels to the texture bound to the active unit.
-unsafe fn uploaded() {
-    note("upload");
+/// Notes that the program changed the pixels of the texture bound to `target` on the active unit, or only made
+/// that texture when `changed` is false.
+unsafe fn touched_bound(target: c_uint, changed: bool) {
+    note("texture of the active unit");
     with_renderer(|renderer| {
-        let name = texture_name(renderer.gl.get_parameter_texture(glow::TEXTURE_BINDING_2D));
-        renderer.updated(name);
+        let binding = match target {
+            glow::TEXTURE_2D => glow::TEXTURE_BINDING_2D,
+            glow::TEXTURE_2D_ARRAY => glow::TEXTURE_BINDING_2D_ARRAY,
+            glow::TEXTURE_3D => glow::TEXTURE_BINDING_3D,
+            glow::TEXTURE_RECTANGLE => glow::TEXTURE_BINDING_RECTANGLE,
+            glow::TEXTURE_2D_MULTISAMPLE => glow::TEXTURE_BINDING_2D_MULTISAMPLE,
+            glow::TEXTURE_2D_MULTISAMPLE_ARRAY => glow::TEXTURE_BINDING_2D_MULTISAMPLE_ARRAY,
+            _ => return,
+        };
+        let name = texture_name(renderer.gl.get_parameter_texture(binding));
+        let shape = Shape::of_target(target);
+        renderer.shaped(name, shape);
+        if changed && shape != Shape::Other {
+            renderer.updated(name);
+        }
     });
 }
+
+/// Notes that the program changed the pixels of texture `name`, which it named in the call.
+unsafe fn touched_named(name: c_uint) {
+    note("texture by name");
+    with_renderer(|renderer| renderer.updated(name));
+}
+
+/// Defines the replacement for an OpenGL function that returns nothing: the real call, then `$after`, which
+/// may use the arguments.
+macro_rules! traced_function {
+    ($function:ident, $name:literal, ($($argument:ident: $kind:ty),*), $after:expr) => {
+        /// # Safety
+        /// Called by the program in place of the real function, with that function's arguments.
+        #[no_mangle]
+        #[allow(clippy::too_many_arguments)]
+        pub unsafe extern "C" fn $function($($argument: $kind),*) {
+            let Some(function) = real!($name, unsafe extern "C" fn($($kind),*)) else { return };
+            function($($argument),*);
+            $after
+        }
+    };
+}
+
+traced_function!(
+    glTexImage3D,
+    c"glTexImage3D",
+    (target: c_uint, level: c_int, internal_format: c_int, width: c_int, height: c_int, depth: c_int, border: c_int, format: c_uint, kind: c_uint, pixels: *const c_void),
+    if level == 0 {
+        touched_bound(target, !pixels.is_null())
+    }
+);
+traced_function!(
+    glTexSubImage3D,
+    c"glTexSubImage3D",
+    (target: c_uint, level: c_int, x: c_int, y: c_int, layer: c_int, width: c_int, height: c_int, depth: c_int, format: c_uint, kind: c_uint, pixels: *const c_void),
+    if level == 0 && layer == 0 {
+        touched_bound(target, true)
+    }
+);
+traced_function!(
+    glTexStorage3D,
+    c"glTexStorage3D",
+    (target: c_uint, levels: c_int, internal_format: c_uint, width: c_int, height: c_int, depth: c_int),
+    touched_bound(target, false)
+);
+traced_function!(
+    glCopyTexSubImage2D,
+    c"glCopyTexSubImage2D",
+    (target: c_uint, level: c_int, x: c_int, y: c_int, source_x: c_int, source_y: c_int, width: c_int, height: c_int),
+    if level == 0 {
+        touched_bound(target, true)
+    }
+);
+traced_function!(
+    glTextureSubImage2D,
+    c"glTextureSubImage2D",
+    (texture: c_uint, level: c_int, x: c_int, y: c_int, width: c_int, height: c_int, format: c_uint, kind: c_uint, pixels: *const c_void),
+    if level == 0 {
+        touched_named(texture)
+    }
+);
+traced_function!(
+    glTextureSubImage3D,
+    c"glTextureSubImage3D",
+    (texture: c_uint, level: c_int, x: c_int, y: c_int, layer: c_int, width: c_int, height: c_int, depth: c_int, format: c_uint, kind: c_uint, pixels: *const c_void),
+    if level == 0 && layer == 0 {
+        touched_named(texture)
+    }
+);
+traced_function!(
+    glCopyTextureSubImage2D,
+    c"glCopyTextureSubImage2D",
+    (texture: c_uint, level: c_int, x: c_int, y: c_int, source_x: c_int, source_y: c_int, width: c_int, height: c_int),
+    if level == 0 {
+        touched_named(texture)
+    }
+);
+traced_function!(
+    glCopyImageSubData,
+    c"glCopyImageSubData",
+    (source: c_uint, source_target: c_uint, source_level: c_int, source_x: c_int, source_y: c_int, source_z: c_int, texture: c_uint, target: c_uint, level: c_int, x: c_int, y: c_int, layer: c_int, width: c_int, height: c_int, depth: c_int),
+    if level == 0 && layer == 0 && Shape::of_target(target) != Shape::Other {
+        note("glCopyImageSubData");
+        with_renderer(|renderer| {
+            renderer.shaped(texture, Shape::of_target(target));
+            renderer.updated(texture);
+        });
+    }
+);
+traced_function!(
+    glCreateTextures,
+    c"glCreateTextures",
+    (target: c_uint, count: c_int, names: *mut c_uint),
+    if count > 0 && !names.is_null() {
+        let names = std::slice::from_raw_parts(names, count as usize).to_vec();
+        with_renderer(|renderer| {
+            for name in names {
+                renderer.shaped(name, Shape::of_target(target));
+            }
+        });
+    }
+);
+// A multisampled texture is made with these. The hook must know it as one before the program attaches it to a
+// framebuffer, because a copy from that framebuffer is not a copy from a texture that the presets can read.
+traced_function!(
+    glTexStorage2DMultisample,
+    c"glTexStorage2DMultisample",
+    (target: c_uint, samples: c_int, internal_format: c_uint, width: c_int, height: c_int, fixed: u8),
+    touched_bound(target, false)
+);
+traced_function!(
+    glTexImage2DMultisample,
+    c"glTexImage2DMultisample",
+    (target: c_uint, samples: c_int, internal_format: c_uint, width: c_int, height: c_int, fixed: u8),
+    touched_bound(target, false)
+);
+traced_function!(
+    glTexStorage3DMultisample,
+    c"glTexStorage3DMultisample",
+    (target: c_uint, samples: c_int, internal_format: c_uint, width: c_int, height: c_int, depth: c_int, fixed: u8),
+    touched_bound(target, false)
+);
 
 /// # Safety
 /// Called by the program in place of the real function, with that function's arguments.
@@ -1417,8 +1871,8 @@ pub unsafe extern "C" fn glTexImage2D(
         kind,
         pixels,
     );
-    if target == GL_TEXTURE_2D && level == 0 && !pixels.is_null() {
-        uploaded();
+    if target == GL_TEXTURE_2D && level == 0 {
+        touched_bound(target, !pixels.is_null());
     }
 }
 
@@ -1455,7 +1909,7 @@ pub unsafe extern "C" fn glTexSubImage2D(
     };
     function(target, level, x, y, width, height, format, kind, pixels);
     if target == GL_TEXTURE_2D && level == 0 {
-        uploaded();
+        touched_bound(target, true);
     }
 }
 
@@ -1467,7 +1921,6 @@ pub unsafe extern "C" fn glBindFramebuffer(target: c_uint, framebuffer: c_uint) 
         return;
     };
     function(target, framebuffer);
-    note("glBindFramebuffer");
     with_renderer(|renderer| {
         if target != GL_READ_FRAMEBUFFER {
             renderer.draw_framebuffer = framebuffer;
@@ -1494,6 +1947,33 @@ unsafe fn attached(target: c_uint, attachment: c_uint, texture: c_uint) {
         }
     });
 }
+
+/// Notes that `texture` became colour attachment 0 of `framebuffer`, which the program named in the call.
+unsafe fn attached_to(framebuffer: c_uint, attachment: c_uint, texture: c_uint) {
+    if attachment == GL_COLOR_ATTACHMENT0 && framebuffer != 0 {
+        with_renderer(|renderer| renderer.attachments.insert(framebuffer, texture));
+    }
+}
+
+// Layer 0 of a layered texture is where the hook reads its picture, so another layer is no attachment to it.
+traced_function!(
+    glFramebufferTextureLayer,
+    c"glFramebufferTextureLayer",
+    (target: c_uint, attachment: c_uint, texture: c_uint, level: c_int, layer: c_int),
+    attached(target, attachment, if layer == 0 { texture } else { 0 })
+);
+traced_function!(
+    glNamedFramebufferTexture,
+    c"glNamedFramebufferTexture",
+    (framebuffer: c_uint, attachment: c_uint, texture: c_uint, level: c_int),
+    attached_to(framebuffer, attachment, texture)
+);
+traced_function!(
+    glNamedFramebufferTextureLayer,
+    c"glNamedFramebufferTextureLayer",
+    (framebuffer: c_uint, attachment: c_uint, texture: c_uint, level: c_int, layer: c_int),
+    attached_to(framebuffer, attachment, if layer == 0 { texture } else { 0 })
+);
 
 /// # Safety
 /// Called by the program in place of the real function, with that function's arguments.
@@ -1563,6 +2043,67 @@ pub unsafe extern "C" fn glDeleteTextures(count: c_int, names: *const c_uint) {
     function(count, names);
 }
 
+/// The eight corner arguments of a copy between framebuffers: the source rectangle, then the destination.
+type BlitCorners = [c_int; 8];
+
+/// Prepares a copy from framebuffer `read_framebuffer` into framebuffer `draw_framebuffer`. For a copy of a game
+/// picture into the window, returns the hook's framebuffer that holds the presets' output and the corners to copy
+/// with; the hook's framebuffer is then bound for reading.
+unsafe fn shaded_blit(
+    read_framebuffer: c_uint,
+    draw_framebuffer: c_uint,
+    corners: BlitCorners,
+) -> Option<(c_uint, BlitCorners)> {
+    note("copy between framebuffers");
+    let [source_x0, source_y0, source_x1, source_y1, x0, y0, x1, y1] = corners;
+    let destination = (
+        (x1 - x0).unsigned_abs().max(1),
+        (y1 - y0).unsigned_abs().max(1),
+    );
+    with_renderer(|renderer| {
+        let bottom_first = (source_y1 > source_y0) == (y1 > y0);
+        let (output, shape, size, output_size) = renderer.before_blit(
+            read_framebuffer,
+            draw_framebuffer,
+            destination,
+            bottom_first,
+        )?;
+        let framebuffer = renderer.framebuffers?.0;
+        let gl = &renderer.gl;
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(framebuffer));
+        shape.attach(gl, glow::READ_FRAMEBUFFER, Some(output));
+        // The copy's source rectangle is in the picture's texels; the output is larger by this much.
+        let scale = |value: c_int, from: u32, to: u32| {
+            (value as i64 * to as i64 / from.max(1) as i64) as c_int
+        };
+        Some((
+            framebuffer.0.get(),
+            [
+                scale(source_x0, size.0, output_size.0),
+                scale(source_y0, size.1, output_size.1),
+                scale(source_x1, size.0, output_size.0),
+                scale(source_y1, size.1, output_size.1),
+                x0,
+                y0,
+                x1,
+                y1,
+            ],
+        ))
+    })
+    .flatten()
+}
+
+/// Binds for reading the framebuffer that the program had bound for reading, after `shaded_blit` bound the hook's.
+unsafe fn restore_read_framebuffer() {
+    let framebuffer = with_renderer(|renderer| renderer.read_framebuffer);
+    if let (Some(framebuffer), Some(bind)) = (
+        framebuffer,
+        real!(c"glBindFramebuffer", unsafe extern "C" fn(c_uint, c_uint)),
+    ) {
+        bind(GL_READ_FRAMEBUFFER, framebuffer);
+    }
+}
+
 /// Replaces the copy between framebuffers. A copy of a game picture into the window reads the presets' output.
 ///
 /// # Safety
@@ -1596,48 +2137,59 @@ pub unsafe extern "C" fn glBlitFramebuffer(
     let Some(function) = real!(c"glBlitFramebuffer", Blit) else {
         return;
     };
-    let destination = (
-        (x1 - x0).unsigned_abs().max(1),
-        (y1 - y0).unsigned_abs().max(1),
+    let corners = [source_x0, source_y0, source_x1, source_y1, x0, y0, x1, y1];
+    let bound = with_renderer(|renderer| (renderer.read_framebuffer, renderer.draw_framebuffer));
+    let shaded = bound.and_then(|(read, draw)| shaded_blit(read, draw, corners));
+    let [a, b, c, d, e, f, g, h] = shaded.map_or(corners, |(_, corners)| corners);
+    function(a, b, c, d, e, f, g, h, mask, filter);
+    if shaded.is_some() {
+        restore_read_framebuffer();
+    }
+}
+
+/// Replaces the copy between framebuffers that names both of them.
+///
+/// # Safety
+/// Called by the program in place of the real function, with that function's arguments.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn glBlitNamedFramebuffer(
+    read_framebuffer: c_uint,
+    draw_framebuffer: c_uint,
+    source_x0: c_int,
+    source_y0: c_int,
+    source_x1: c_int,
+    source_y1: c_int,
+    x0: c_int,
+    y0: c_int,
+    x1: c_int,
+    y1: c_int,
+    mask: c_uint,
+    filter: c_uint,
+) {
+    type Blit = unsafe extern "C" fn(
+        c_uint,
+        c_uint,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_int,
+        c_uint,
+        c_uint,
     );
-    let shaded = with_renderer(|renderer| {
-        let bottom_first = (source_y1 > source_y0) == (y1 > y0);
-        let (output, size, output_size) = renderer.before_blit(destination, bottom_first)?;
-        let framebuffer = renderer.framebuffers?.0;
-        let gl = &renderer.gl;
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(framebuffer));
-        gl.framebuffer_texture_2d(
-            glow::READ_FRAMEBUFFER,
-            glow::COLOR_ATTACHMENT0,
-            glow::TEXTURE_2D,
-            Some(output),
-            0,
-        );
-        Some((size, output_size, renderer.read_framebuffer))
-    })
-    .flatten();
-    let Some((size, output_size, read_framebuffer)) = shaded else {
-        return function(
-            source_x0, source_y0, source_x1, source_y1, x0, y0, x1, y1, mask, filter,
-        );
+    let Some(function) = real!(c"glBlitNamedFramebuffer", Blit) else {
+        return;
     };
-    // The copy's source rectangle is in the picture's texels; the output is larger by this much.
-    let scale =
-        |value: c_int, from: u32, to: u32| (value as i64 * to as i64 / from.max(1) as i64) as c_int;
-    function(
-        scale(source_x0, size.0, output_size.0),
-        scale(source_y0, size.1, output_size.1),
-        scale(source_x1, size.0, output_size.0),
-        scale(source_y1, size.1, output_size.1),
-        x0,
-        y0,
-        x1,
-        y1,
-        mask,
-        filter,
-    );
-    if let Some(bind) = real!(c"glBindFramebuffer", unsafe extern "C" fn(c_uint, c_uint)) {
-        bind(GL_READ_FRAMEBUFFER, read_framebuffer);
+    let corners = [source_x0, source_y0, source_x1, source_y1, x0, y0, x1, y1];
+    let shaded = shaded_blit(read_framebuffer, draw_framebuffer, corners);
+    let (read, [a, b, c, d, e, f, g, h]) = shaded.unwrap_or((read_framebuffer, corners));
+    function(read, draw_framebuffer, a, b, c, d, e, f, g, h, mask, filter);
+    if shaded.is_some() {
+        restore_read_framebuffer();
     }
 }
 
@@ -1653,7 +2205,6 @@ pub unsafe extern "C" fn glXSwapBuffers(display: *mut c_void, drawable: c_ulong)
     ) else {
         return;
     };
-    note("glXSwapBuffers");
     before_swap(Binding::Glx, display, drawable as usize);
     function(display, drawable)
 }
@@ -1679,6 +2230,66 @@ pub unsafe extern "C" fn eglSwapBuffers(display: *mut c_void, surface: *mut c_vo
     )
 }
 
+/// Finds the real function `name` that makes a context, which the window system library may only give out through
+/// its lookup function.
+unsafe fn real_context_function(binding: Binding, name: &CStr) -> *const c_void {
+    let symbol = real_function(binding, name);
+    if symbol.is_null() {
+        binding.function_address(&name.to_string_lossy())
+    } else {
+        symbol
+    }
+}
+
+/// Defines the replacement for a function that makes a context: the real call, then a note of which context the
+/// new one shares its textures with.
+macro_rules! context_function {
+    ($function:ident, $name:literal, $binding:expr, ($($argument:ident: $kind:ty),*), $share:ident) => {
+        /// # Safety
+        /// Called by the program in place of the real function, with that function's arguments.
+        #[no_mangle]
+        pub unsafe extern "C" fn $function($($argument: $kind),*) -> *mut c_void {
+            let symbol = real_context_function($binding, $name);
+            if symbol.is_null() {
+                return std::ptr::null_mut();
+            }
+            let function: unsafe extern "C" fn($($kind),*) -> *mut c_void = std::mem::transmute(symbol);
+            let context = function($($argument),*);
+            ContextGroups::created(context as usize, $share as usize);
+            context
+        }
+    };
+}
+
+context_function!(
+    eglCreateContext,
+    c"eglCreateContext",
+    Binding::Egl,
+    (display: *mut c_void, config: *mut c_void, share: *mut c_void, attributes: *const c_int),
+    share
+);
+context_function!(
+    glXCreateContext,
+    c"glXCreateContext",
+    Binding::Glx,
+    (display: *mut c_void, visual: *mut c_void, share: *mut c_void, direct: c_int),
+    share
+);
+context_function!(
+    glXCreateNewContext,
+    c"glXCreateNewContext",
+    Binding::Glx,
+    (display: *mut c_void, config: *mut c_void, render_type: c_int, share: *mut c_void, direct: c_int),
+    share
+);
+context_function!(
+    glXCreateContextAttribsARB,
+    c"glXCreateContextAttribsARB",
+    Binding::Glx,
+    (display: *mut c_void, config: *mut c_void, share: *mut c_void, direct: c_int, attributes: *const c_int),
+    share
+);
+
 /// Returns this library's function for the name of a function that it replaces, and `original` for any other name.
 /// The lookup functions are in the list because a program may ask one lookup function for another (melonDS does).
 fn replacement(name: &CStr, original: GenericFunction) -> GenericFunction {
@@ -1698,13 +2309,52 @@ fn replacement(name: &CStr, original: GenericFunction) -> GenericFunction {
         b"glDrawRangeElementsBaseVertex" => glDrawRangeElementsBaseVertex as GenericFunction,
         b"glDrawArraysInstanced" => glDrawArraysInstanced as GenericFunction,
         b"glDrawElementsInstanced" => glDrawElementsInstanced as GenericFunction,
+        b"glDrawArraysInstancedBaseInstance" => {
+            glDrawArraysInstancedBaseInstance as GenericFunction
+        }
+        b"glDrawElementsInstancedBaseVertex" => {
+            glDrawElementsInstancedBaseVertex as GenericFunction
+        }
+        b"glDrawElementsInstancedBaseInstance" => {
+            glDrawElementsInstancedBaseInstance as GenericFunction
+        }
+        b"glDrawElementsInstancedBaseVertexBaseInstance" => {
+            glDrawElementsInstancedBaseVertexBaseInstance as GenericFunction
+        }
+        b"glMultiDrawArrays" => glMultiDrawArrays as GenericFunction,
+        b"glMultiDrawElements" => glMultiDrawElements as GenericFunction,
+        b"glMultiDrawElementsBaseVertex" => glMultiDrawElementsBaseVertex as GenericFunction,
+        b"glDrawArraysIndirect" => glDrawArraysIndirect as GenericFunction,
+        b"glDrawElementsIndirect" => glDrawElementsIndirect as GenericFunction,
+        b"glMultiDrawArraysIndirect" => glMultiDrawArraysIndirect as GenericFunction,
+        b"glMultiDrawElementsIndirect" => glMultiDrawElementsIndirect as GenericFunction,
         b"glTexImage2D" => glTexImage2D as GenericFunction,
         b"glTexSubImage2D" => glTexSubImage2D as GenericFunction,
+        b"glTexImage3D" => glTexImage3D as GenericFunction,
+        b"glTexSubImage3D" => glTexSubImage3D as GenericFunction,
+        b"glTexStorage3D" => glTexStorage3D as GenericFunction,
+        b"glTexStorage2DMultisample" => glTexStorage2DMultisample as GenericFunction,
+        b"glTexImage2DMultisample" => glTexImage2DMultisample as GenericFunction,
+        b"glTexStorage3DMultisample" => glTexStorage3DMultisample as GenericFunction,
+        b"glCopyTexSubImage2D" => glCopyTexSubImage2D as GenericFunction,
+        b"glTextureSubImage2D" => glTextureSubImage2D as GenericFunction,
+        b"glTextureSubImage3D" => glTextureSubImage3D as GenericFunction,
+        b"glCopyTextureSubImage2D" => glCopyTextureSubImage2D as GenericFunction,
+        b"glCopyImageSubData" => glCopyImageSubData as GenericFunction,
+        b"glCreateTextures" => glCreateTextures as GenericFunction,
         b"glBindFramebuffer" => glBindFramebuffer as GenericFunction,
         b"glFramebufferTexture2D" => glFramebufferTexture2D as GenericFunction,
         b"glFramebufferTexture" => glFramebufferTexture as GenericFunction,
+        b"glFramebufferTextureLayer" => glFramebufferTextureLayer as GenericFunction,
+        b"glNamedFramebufferTexture" => glNamedFramebufferTexture as GenericFunction,
+        b"glNamedFramebufferTextureLayer" => glNamedFramebufferTextureLayer as GenericFunction,
         b"glDeleteTextures" => glDeleteTextures as GenericFunction,
         b"glBlitFramebuffer" => glBlitFramebuffer as GenericFunction,
+        b"glBlitNamedFramebuffer" => glBlitNamedFramebuffer as GenericFunction,
+        b"eglCreateContext" => eglCreateContext as GenericFunction,
+        b"glXCreateContext" => glXCreateContext as GenericFunction,
+        b"glXCreateNewContext" => glXCreateNewContext as GenericFunction,
+        b"glXCreateContextAttribsARB" => glXCreateContextAttribsARB as GenericFunction,
         _ => original,
     }
 }
