@@ -1,0 +1,182 @@
+#!/usr/bin/python3
+"""Gamer OpenGL driver: chooses, before the compositor starts, which Mesa driver serves OpenGL.
+
+Vulkan always goes to the host through Venus. OpenGL has two possible drivers in the guest. Zink
+runs OpenGL 4.6 on top of Venus, but only when the host's Vulkan driver offers everything Zink
+requires (Mesa 26.3 requires VK_KHR_maintenance5, for example). virgl always works and offers
+whatever OpenGL version the host renderer gives it.
+
+  gamer-opengl-driver
+      Tries Zink in a separate process, then writes the choice for this boot under /run/gamer:
+      "opengl-driver" holds the word zink or virgl, and "drirc" is the Mesa configuration that
+      /etc/drirc links to. The kernel argument gamer.opengl=virgl skips the test and chooses virgl.
+  gamer-opengl-driver --test
+      The test itself: draws into a buffer with OpenGL, reads the buffer through a second
+      graphics context, and prints the renderer as JSON.
+"""
+
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import syslog
+from pathlib import Path
+
+RUN_FOLDER = Path("/run/gamer")
+ZINK_CONFIGURATION = """<driconf>
+ <device driver="loader" kernel_driver="virtio_gpu">
+  <application name="Default">
+   <option name="dri_driver" value="zink"/>
+  </application>
+ </device>
+</driconf>
+"""
+VIRGL_CONFIGURATION = "<driconf/>\n"
+TEST_SECONDS = 20
+
+EGL_PLATFORM_GBM = 0x31D7
+EGL_OPENGL_API = 0x30A2
+EGL_CONTEXT_MAJOR_VERSION, EGL_CONTEXT_MINOR_VERSION = 0x3098, 0x30FB
+EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT = 0x30FD, 0x1
+EGL_NONE = 0x3038
+EGL_LINUX_DMA_BUF, EGL_WIDTH, EGL_HEIGHT, EGL_LINUX_DRM_FOURCC = 0x3270, 0x3057, 0x3056, 0x3271
+EGL_DMA_BUF_PLANE0_FD, EGL_DMA_BUF_PLANE0_OFFSET, EGL_DMA_BUF_PLANE0_PITCH = 0x3272, 0x3273, 0x3274
+EGL_DMA_BUF_PLANE0_MODIFIER_LO, EGL_DMA_BUF_PLANE0_MODIFIER_HI = 0x3443, 0x3444
+GBM_FORMAT_ARGB8888, GBM_BO_USE_RENDERING = 0x34325241, 0x4
+DRM_FORMAT_MOD_INVALID = 0x00FFFFFFFFFFFFFF
+GL_RENDERER, GL_VERSION = 0x1F01, 0x1F02
+GL_TEXTURE_2D, GL_RGBA, GL_UNSIGNED_BYTE = 0x0DE1, 0x1908, 0x1401
+GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_COMPLETE = 0x8D40, 0x8CE0, 0x8CD5
+GL_COLOR_BUFFER_BIT = 0x4000
+BUFFER_SIDE = 16
+
+
+def draw_and_share() -> dict:
+    """Draws into a buffer with OpenGL, then reads the buffer through a second graphics context.
+
+    That is what a session needs from the driver: a program draws its window into a buffer, and
+    the compositor, which is another graphics context on the host, reads that buffer. Returns the
+    renderer and version strings. Raises RuntimeError with the step that failed. It uses the
+    driver Mesa picks, so the caller sets MESA_LOADER_DRIVER_OVERRIDE.
+    """
+    render_nodes = sorted(Path("/dev/dri").glob("renderD*"))
+    if not render_nodes:
+        raise RuntimeError("no render node under /dev/dri")
+    gbm, egl, gl = ctypes.CDLL("libgbm.so.1"), ctypes.CDLL("libEGL.so.1"), ctypes.CDLL("libOpenGL.so.0")
+    gbm.gbm_create_device.restype = ctypes.c_void_p
+    gbm.gbm_bo_create.restype = ctypes.c_void_p
+    gbm.gbm_bo_create.argtypes = [ctypes.c_void_p] + [ctypes.c_uint32] * 4
+    gbm.gbm_bo_get_fd.argtypes = gbm.gbm_bo_get_stride.argtypes = gbm.gbm_bo_get_modifier.argtypes = [ctypes.c_void_p]
+    gbm.gbm_bo_get_modifier.restype = ctypes.c_uint64
+    egl.eglGetPlatformDisplay.restype = ctypes.c_void_p
+    egl.eglGetPlatformDisplay.argtypes = [ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+    egl.eglInitialize.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    egl.eglCreateContext.restype = ctypes.c_void_p
+    egl.eglCreateContext.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
+    egl.eglMakeCurrent.argtypes = [ctypes.c_void_p] * 4
+    egl.eglCreateImage.restype = ctypes.c_void_p
+    egl.eglCreateImage.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+    egl.eglGetProcAddress.restype = ctypes.c_void_p
+    gl.glGetString.restype = ctypes.c_char_p
+    gl.glClearColor.argtypes = [ctypes.c_float] * 4
+    # OpenGL takes a buffer as a texture through this extension function, which libOpenGL does not export.
+    texture_from_image = ctypes.CFUNCTYPE(None, ctypes.c_uint, ctypes.c_void_p)(egl.eglGetProcAddress(b"glEGLImageTargetTexture2DOES"))
+
+    def open_opengl() -> tuple[int, int]:
+        """Opens the render node once more, which is a new graphics context on the host, and makes OpenGL current on it."""
+        device = gbm.gbm_create_device(os.open(render_nodes[0], os.O_RDWR | os.O_CLOEXEC))
+        if not device:
+            raise RuntimeError(f"gbm_create_device failed on {render_nodes[0]}")
+        display = egl.eglGetPlatformDisplay(EGL_PLATFORM_GBM, device, None)
+        if not display or not egl.eglInitialize(display, None, None):
+            raise RuntimeError("eglInitialize failed")
+        egl.eglBindAPI(EGL_OPENGL_API)
+        attributes = (ctypes.c_int * 7)(EGL_CONTEXT_MAJOR_VERSION, 3, EGL_CONTEXT_MINOR_VERSION, 3,
+                                        EGL_CONTEXT_OPENGL_PROFILE_MASK, EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE)
+        # No config and no surface: the test draws into the buffer.
+        context = egl.eglCreateContext(display, None, None, attributes)
+        if not context or not egl.eglMakeCurrent(display, None, None, context):
+            raise RuntimeError("no OpenGL 3.3 core context without a surface")
+        return device, display
+
+    def bind_buffer(display: int, role: str) -> None:
+        """Makes the buffer the framebuffer of the current context. role names the context in an error."""
+        image = egl.eglCreateImage(display, None, EGL_LINUX_DMA_BUF, None, buffer_description)
+        if not image:
+            raise RuntimeError(f"the {role} context could not import the buffer")
+        texture, framebuffer = ctypes.c_uint(), ctypes.c_uint()
+        gl.glGenTextures(1, ctypes.byref(texture))
+        gl.glBindTexture(GL_TEXTURE_2D, texture)
+        texture_from_image(GL_TEXTURE_2D, image)
+        gl.glGenFramebuffers(1, ctypes.byref(framebuffer))
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, framebuffer)
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0)
+        if gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE:
+            raise RuntimeError(f"the buffer is not a complete framebuffer in the {role} context")
+
+    device, display = open_opengl()
+    buffer = gbm.gbm_bo_create(device, BUFFER_SIDE, BUFFER_SIDE, GBM_FORMAT_ARGB8888, GBM_BO_USE_RENDERING)
+    if not buffer:
+        raise RuntimeError("gbm_bo_create failed")
+    description = [EGL_WIDTH, BUFFER_SIDE, EGL_HEIGHT, BUFFER_SIDE, EGL_LINUX_DRM_FOURCC, GBM_FORMAT_ARGB8888,
+                   EGL_DMA_BUF_PLANE0_FD, gbm.gbm_bo_get_fd(buffer), EGL_DMA_BUF_PLANE0_OFFSET, 0, EGL_DMA_BUF_PLANE0_PITCH, gbm.gbm_bo_get_stride(buffer)]
+    modifier = gbm.gbm_bo_get_modifier(buffer)
+    if modifier != DRM_FORMAT_MOD_INVALID:
+        description += [EGL_DMA_BUF_PLANE0_MODIFIER_LO, modifier & 0xFFFFFFFF, EGL_DMA_BUF_PLANE0_MODIFIER_HI, modifier >> 32]
+    buffer_description = (ctypes.c_ssize_t * (len(description) + 1))(*description, EGL_NONE)
+
+    bind_buffer(display, "drawing")
+    gl.glClearColor(0.25, 0.5, 0.75, 1.0)
+    gl.glClear(GL_COLOR_BUFFER_BIT)
+    gl.glFinish()
+    seen = {"renderer": gl.glGetString(GL_RENDERER).decode(), "version": gl.glGetString(GL_VERSION).decode()}
+
+    _, reading_display = open_opengl()
+    bind_buffer(reading_display, "reading")
+    texel = (ctypes.c_ubyte * 4)()
+    gl.glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, texel)
+    if any(abs(got - expected) > 1 for got, expected in zip(texel, (64, 128, 191, 255))):
+        raise RuntimeError(f"the reading context saw {list(texel)} instead of the colour that was drawn")
+    return seen
+
+
+def zink_works() -> tuple[bool, str]:
+    """Runs the test with Zink forced. Returns whether Zink passed it on the host's GPU, and what was seen."""
+    environment = {**os.environ, "MESA_LOADER_DRIVER_OVERRIDE": "zink"}
+    try:
+        test = subprocess.run([sys.executable, __file__, "--test"], env=environment, capture_output=True, text=True, timeout=TEST_SECONDS)
+    except subprocess.TimeoutExpired:
+        return False, f"the test did not finish in {TEST_SECONDS} seconds"
+    if test.returncode != 0:
+        return False, (test.stderr.strip().splitlines() or [f"the test ended with status {test.returncode}"])[-1]
+    seen = json.loads(test.stdout)
+    description = f"{seen['renderer']}, OpenGL {seen['version']}"
+    # When Zink cannot start, Mesa quietly gives a software renderer instead of an error.
+    on_gpu = "zink" in seen["renderer"].lower() and "llvmpipe" not in seen["renderer"].lower()
+    return on_gpu, description
+
+
+def main() -> None:
+    if sys.argv[1:] == ["--test"]:
+        try:
+            print(json.dumps(draw_and_share()))
+        except (RuntimeError, OSError) as problem:
+            sys.exit(str(problem))
+        return
+    # A choice from an earlier start of the compositor in this boot must not outlive a failed test.
+    (RUN_FOLDER / "drirc").write_text(VIRGL_CONFIGURATION)
+    (RUN_FOLDER / "opengl-driver").write_text("virgl\n")
+    if "gamer.opengl=virgl" in Path("/proc/cmdline").read_text().split():
+        works, seen = False, "the kernel argument gamer.opengl=virgl"
+    else:
+        works, seen = zink_works()
+    if works:
+        (RUN_FOLDER / "drirc").write_text(ZINK_CONFIGURATION)
+        (RUN_FOLDER / "opengl-driver").write_text("zink\n")
+    syslog.openlog("gamer-opengl-driver")
+    syslog.syslog(f"OpenGL driver for this boot: {'zink' if works else 'virgl'} ({seen})")
+
+
+if __name__ == "__main__":
+    main()

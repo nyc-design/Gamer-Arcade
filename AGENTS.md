@@ -7,6 +7,7 @@ This repository is the arcade side of Gamer: the Gamer image (`image/`), the Arc
 - **Nothing is tuned to one machine.** A launcher derives memory, CPU count and addresses from the host, checks the host before starting, and refuses with a reason when the host cannot run the guest.
 - **The host and the agent stay light.** Emulators and tools are not installed on the host or baked into the image; they come from the session WebDAV.
 - **Hardware encode only**, and only vendor-neutral paths (no AMF). Punktfunk is used unmodified.
+- **OpenGL driver:** the guest picks Zink or virgl at each boot by testing Zink (`image/rootfs/usr/lib/gamer/gamer-opengl-driver`); never select a driver by host OS or GPU name. The kernel argument `gamer.opengl=virgl` skips the test, for fault finding only. Vulkan always uses Venus.
 - **Mesa patches:** adding or removing a patch under `docs/research/patches/mesa/` requires raising `MESA_BUILD` in `image/Dockerfile` in the same commit, then running the `Gamer guest Mesa packages` workflow before an image build.
 - **Kernel patches:** a patch under `docs/research/patches/linux/` is applied to the `virtio-gpu` module by the stage `build-virtio-gpu` in `image/Dockerfile`; nothing else of the kernel is rebuilt.
 - **No symbolic links under `image/rootfs/`.** Git for Windows checks one out as a text file, which broke Punktfunk in images built on Windows. Create the link in `image/Dockerfile` instead.

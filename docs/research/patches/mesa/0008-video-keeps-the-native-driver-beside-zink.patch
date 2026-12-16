@@ -1,0 +1,147 @@
+--- a/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
++++ b/src/gallium/auxiliary/pipe-loader/pipe_loader_drm.c
+@@ -116,7 +116,8 @@
+ }
+ 
+ static bool
+-pipe_loader_drm_probe_fd_nodup(struct pipe_loader_device **dev, int fd, bool zink)
++pipe_loader_drm_probe_fd_nodup(struct pipe_loader_device **dev, int fd, bool zink,
++                               bool no_zink)
+ {
+    struct pipe_loader_drm_device *ddev = CALLOC_STRUCT(pipe_loader_drm_device);
+    int vendor_id, chip_id;
+@@ -141,6 +142,16 @@
+    if (!ddev->base.driver_name)
+       goto fail;
+ 
++   /* Zink is OpenGL only. A caller that cannot use it (the video frontends)
++    * gets the device's own driver when a setting names Zink as the driver, so
++    * that video keeps working beside OpenGL on Zink. */
++   if (no_zink && strcmp(ddev->base.driver_name, "zink") == 0) {
++      FREE(ddev->base.driver_name);
++      ddev->base.driver_name = loader_get_native_driver_for_fd(fd);
++      if (!ddev->base.driver_name)
++         goto fail;
++   }
++
+    /* For the closed source AMD OpenGL driver, we want libgbm to load
+     * "amdgpu_dri.so", but we want Gallium multimedia drivers to load
+     * "radeonsi". So change amdgpu to radeonsi for Gallium.
+@@ -194,8 +205,9 @@
+    return false;
+ }
+ 
+-bool
+-pipe_loader_drm_probe_fd(struct pipe_loader_device **dev, int fd, bool zink)
++static bool
++pipe_loader_drm_probe_fd_dup(struct pipe_loader_device **dev, int fd, bool zink,
++                             bool no_zink)
+ {
+    bool ret;
+    int new_fd;
+@@ -203,13 +215,25 @@
+    if (fd < 0 || (new_fd = os_dupfd_cloexec(fd)) < 0)
+      return false;
+ 
+-   ret = pipe_loader_drm_probe_fd_nodup(dev, new_fd, zink);
++   ret = pipe_loader_drm_probe_fd_nodup(dev, new_fd, zink, no_zink);
+    if (!ret)
+       close(new_fd);
+ 
+    return ret;
+ }
+ 
++bool
++pipe_loader_drm_probe_fd(struct pipe_loader_device **dev, int fd, bool zink)
++{
++   return pipe_loader_drm_probe_fd_dup(dev, fd, zink, false);
++}
++
++bool
++pipe_loader_drm_probe_fd_no_zink(struct pipe_loader_device **dev, int fd)
++{
++   return pipe_loader_drm_probe_fd_dup(dev, fd, false, true);
++}
++
+ static int
+ open_drm_render_node_minor(int minor)
+ {
+@@ -232,7 +256,7 @@
+       if (fd < 0)
+          continue;
+ 
+-      if (!pipe_loader_drm_probe_fd_nodup(&dev, fd, zink)) {
++      if (!pipe_loader_drm_probe_fd_nodup(&dev, fd, zink, false)) {
+          close(fd);
+          continue;
+       }
+--- a/src/gallium/auxiliary/pipe-loader/pipe_loader.h
++++ b/src/gallium/auxiliary/pipe-loader/pipe_loader.h
+@@ -264,6 +264,14 @@
+ pipe_loader_drm_probe_fd(struct pipe_loader_device **dev, int fd, bool zink);
+ 
+ /**
++ * Like pipe_loader_drm_probe_fd for a caller that cannot use Zink, such as a
++ * video frontend. When a setting names Zink as the driver, the device's own
++ * driver is loaded instead.
++ */
++bool
++pipe_loader_drm_probe_fd_no_zink(struct pipe_loader_device **dev, int fd);
++
++/**
+  * Get the dri options used for the DRM driver of the given name, if any.
+  *
+  * The returned array is heap-allocated.
+--- a/src/gallium/auxiliary/vl/vl_winsys_dri3.c
++++ b/src/gallium/auxiliary/vl/vl_winsys_dri3.c
+@@ -832,7 +832,7 @@
+    scrn->base.color_depth = geom_reply->depth;
+    free(geom_reply);
+ 
+-   if (pipe_loader_drm_probe_fd(&scrn->base.dev, fd, false))
++   if (pipe_loader_drm_probe_fd_no_zink(&scrn->base.dev, fd))
+       scrn->base.pscreen = pipe_loader_create_screen(scrn->base.dev, false);
+ 
+    if (!scrn->base.pscreen)
+--- a/src/gallium/auxiliary/vl/vl_winsys_drm.c
++++ b/src/gallium/auxiliary/vl/vl_winsys_drm.c
+@@ -58,7 +58,7 @@
+    if (!vscreen)
+       return NULL;
+ 
+-   if (pipe_loader_drm_probe_fd(&vscreen->dev, fd, false))
++   if (pipe_loader_drm_probe_fd_no_zink(&vscreen->dev, fd))
+       vscreen->pscreen = pipe_loader_create_screen(vscreen->dev, false);
+ 
+    if (libva_owned_fd >= 0 && libva_owned_fd != fd)
+--- a/src/loader/loader.c
++++ b/src/loader/loader.c
+@@ -824,7 +824,15 @@
+       return driver;
+ #endif
+ 
+-   driver = loader_get_pci_driver(fd);
++   return loader_get_native_driver_for_fd(fd);
++}
++
++/* The driver that belongs to the device behind fd, ignoring
++ * MESA_LOADER_DRIVER_OVERRIDE and the dri_driver option. */
++char *
++loader_get_native_driver_for_fd(int fd)
++{
++   char *driver = loader_get_pci_driver(fd);
+    if (!driver)
+       driver = loader_get_kernel_driver_name(fd);
+ 
+--- a/src/loader/loader.h
++++ b/src/loader/loader.h
+@@ -66,6 +66,9 @@
+ char *
+ loader_get_driver_for_fd(int fd);
+ 
++char *
++loader_get_native_driver_for_fd(int fd);
++
+ void *
+ loader_open_driver_lib(const char *driver_name,
+                        const char *lib_suffix,

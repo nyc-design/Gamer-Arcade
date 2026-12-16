@@ -1,0 +1,119 @@
+--- a/src/venus/vkr_image.c
++++ b/src/venus/vkr_image.c
+@@ -85,6 +85,47 @@
+  * drivers end the process on, not every valid-usage rule. info is what the driver would
+  * get (after vkr_image_fix_create_info and vkr_image_fix_drm_format); the verdict depends
+  * only on the device and info. false: why says which value and which limit. */
++/* Gamer (virgl-gamer-modifier-image-query.patch): the driver's answer for q. A driver with
++ * VK_EXT_image_drm_format_modifier answers a query with that tiling only for a named
++ * modifier, so the query is asked for each modifier the create info allows, until one is
++ * supported. Without this every window buffer of a program that asks through Zink was refused. */
++static VkResult
++vkr_image_format_query(const struct vkr_physical_device *physical_dev,
++                       const VkImageCreateInfo *info,
++                       VkPhysicalDeviceImageFormatInfo2 *q,
++                       VkImageFormatProperties2 *answer)
++{
++   const VkImageDrmFormatModifierListCreateInfoEXT *list = vkr_find_struct(
++      info->pNext, VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
++   const VkImageDrmFormatModifierExplicitCreateInfoEXT *explicit_modifier = vkr_find_struct(
++      info->pNext, VK_STRUCTURE_TYPE_IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
++   const uint32_t count = q->tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT ? 0
++                          : explicit_modifier ? 1
++                          : list ? list->drmFormatModifierCount : 0;
++   if (!count)
++      return physical_dev->proc_table.GetPhysicalDeviceImageFormatProperties2(
++         physical_dev->base.handle.physical_device, q, answer);
++
++   VkPhysicalDeviceImageDrmFormatModifierInfoEXT modifier_q = {
++      .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_DRM_FORMAT_MODIFIER_INFO_EXT,
++      .pNext = q->pNext,
++      .sharingMode = info->sharingMode,
++      .queueFamilyIndexCount =
++         info->sharingMode == VK_SHARING_MODE_CONCURRENT ? info->queueFamilyIndexCount : 0,
++      .pQueueFamilyIndices = info->pQueueFamilyIndices,
++   };
++   VkPhysicalDeviceImageFormatInfo2 modifier_query = *q;
++   modifier_query.pNext = &modifier_q;
++   VkResult result = VK_ERROR_FORMAT_NOT_SUPPORTED;
++   for (uint32_t i = 0; i < count && result != VK_SUCCESS; i++) {
++      modifier_q.drmFormatModifier =
++         explicit_modifier ? explicit_modifier->drmFormatModifier : list->pDrmFormatModifiers[i];
++      result = physical_dev->proc_table.GetPhysicalDeviceImageFormatProperties2(
++         physical_dev->base.handle.physical_device, &modifier_query, answer);
++   }
++   return result;
++}
++
+ static bool
+ vkr_image_info_ok(struct vkr_physical_device *physical_dev,
+                   const VkImageCreateInfo *info,
+@@ -164,15 +205,13 @@
+    VkImageFormatProperties2 answer = {
+       .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
+    };
+-   VkResult r = physical_dev->proc_table.GetPhysicalDeviceImageFormatProperties2(
+-      physical_dev->base.handle.physical_device, &q, &answer);
++   VkResult r = vkr_image_format_query(physical_dev, info, &q, &answer);
+    /* OmacVM (virgl-venus-disjoint-alias-format.patch): a one-plane DISJOINT|ALIAS image is
+     * asked again without DISJOINT after a "no", as the guest's own query is; the create
+     * info goes to the driver as it is */
+    q.flags = vkr_physical_device_retry_flags(info->format, info->flags, r);
+    if (q.flags != info->flags)
+-      r = physical_dev->proc_table.GetPhysicalDeviceImageFormatProperties2(
+-         physical_dev->base.handle.physical_device, &q, &answer);
++      r = vkr_image_format_query(physical_dev, info, &q, &answer);
+    const VkImageFormatProperties *l = &answer.imageFormatProperties;
+    if (r != VK_SUCCESS) {
+       snprintf(why, why_size,
+@@ -231,6 +270,7 @@
+ static bool
+ vkr_image_subresource_ok(VkFormat format,
+                          bool drm_linear,
++                         bool drm_modifier,
+                          uint32_t levels,
+                          uint32_t layers,
+                          const VkImageSubresource *sub,
+@@ -241,8 +281,14 @@
+    VkImageAspectFlags allowed =
+       planes > 1 ? (VK_IMAGE_ASPECT_PLANE_0_BIT << planes) - VK_IMAGE_ASPECT_PLANE_0_BIT
+                  : vkr_format_aspects(format);
++   /* Gamer (virgl-gamer-modifier-image-query.patch): an image the driver itself made with a
++    * DRM format modifier names its memory planes too; the LINEAR modifier has one for each
++    * plane of the format */
+    if (drm_linear)
+       allowed |= VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT;
++   if (drm_modifier)
++      allowed |= (VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT << planes) -
++                 VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT;
+    if (!util_is_power_of_two_nonzero(sub->aspectMask) || !(sub->aspectMask & allowed) ||
+        sub->mipLevel >= levels || sub->arrayLayer >= layers) {
+       snprintf(why, why_size,
+@@ -622,7 +668,8 @@
+    /* OmacVM: only a subresource of the image */
+    const struct vkr_image *image = vkr_image_from_handle(args->image);
+    char why[192] = "no image";
+-   if (!image || !vkr_image_subresource_ok(image->format, image->drm_linear, image->mip_levels,
++   if (!image || !vkr_image_subresource_ok(image->format, image->drm_linear,
++                                 image->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT, image->mip_levels,
+                                            image->array_layers, args->pSubresource, why,
+                                            sizeof(why))) {
+       vkr_context_refuse(dispatch->data, false, "vkGetImageSubresourceLayout", "%s", why);
+@@ -651,7 +698,8 @@
+    if (VKR_MISSING(vk, GetImageSubresourceLayout2))
+       snprintf(why, sizeof(why), "the device has no vkGetImageSubresourceLayout2");
+    if (VKR_MISSING(vk, GetImageSubresourceLayout2) || !image ||
+-       !vkr_image_subresource_ok(image->format, image->drm_linear, image->mip_levels,
++       !vkr_image_subresource_ok(image->format, image->drm_linear,
++                                 image->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT, image->mip_levels,
+                                  image->array_layers, &args->pSubresource->imageSubresource,
+                                  why, sizeof(why))) {
+       vkr_context_refuse(dispatch->data, false, "vkGetImageSubresourceLayout2", "%s", why);
+@@ -680,6 +728,7 @@
+    if (VKR_MISSING(vk, GetDeviceImageSubresourceLayout) ||
+        !vkr_image_device_info_ok(dev, info, why, sizeof(why)) ||
+        !vkr_image_subresource_ok(info->format, drm && info->tiling == VK_IMAGE_TILING_LINEAR,
++                                 info->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT,
+                                  info->mipLevels, info->arrayLayers,
+                                  &args->pInfo->pSubresource->imageSubresource, why,
+                                  sizeof(why))) {
