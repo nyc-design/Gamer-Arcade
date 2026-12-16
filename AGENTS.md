@@ -1,26 +1,20 @@
-# Gamer-Arcade: notes for agents
+# Gamer-Arcade
 
-This repository is the arcade side of Gamer: the Gamer image (`image/`), the Arcade Agent, and the per-OS host pieces. The application and backend are in `nyc-design/Gamer`. Read [docs/runtime-architecture.md](docs/runtime-architecture.md) before answering a question about the arcade side.
+Read the short [platform goal](docs/runtime-architecture.md) and [current candidate](docs/arcade-status.md) first. The backend is in `nyc-design/Gamer`. Load history only for a specific question.
 
-- **This repository is public.** Commit only test keys and mock credentials. Never commit a real token, a session URL, or a user's files.
-- **One image on every host OS.** The same `image/` build runs on Linux, Mac and Windows arcades. Keep per-OS differences in the host launcher, and keep them small.
-- **Nothing is tuned to one machine.** A launcher derives memory, CPU count and addresses from the host, checks the host before starting, and refuses with a reason when the host cannot run the guest.
-- **The host and the agent stay light.** Emulators and tools are not installed on the host or baked into the image; they come from the session WebDAV.
-- **Hardware encode only**, and only vendor-neutral paths (no AMF). Punktfunk is used unmodified.
-- **OpenGL driver:** the guest picks Zink or virgl at each boot by testing Zink (`image/rootfs/usr/lib/gamer/gamer-opengl-driver`); never select a driver by host OS or GPU name. The kernel argument `gamer.opengl=virgl` skips the test, for fault finding only. Vulkan always uses Venus.
-- **Mesa patches:** adding or removing a patch under `docs/research/patches/mesa/` requires raising `MESA_BUILD` in `image/Dockerfile` in the same commit, then running the `Gamer guest Mesa packages` workflow before an image build.
-- **Kernel patches:** a patch under `docs/research/patches/linux/` is applied to the `virtio-gpu` module by the stage `build-virtio-gpu` in `image/Dockerfile`; nothing else of the kernel is rebuilt.
-- **No symbolic links under `image/rootfs/`.** Git for Windows checks one out as a text file, which broke Punktfunk in images built on Windows. Create the link in `image/Dockerfile` instead.
-- **Testing an emulator's AppImage:** do not set `APPIMAGE_EXTRACT_AND_RUN=1` for every emulator. DuckStation refuses to start with it.
-- **Builds during development** run on the user's machines (arm64 on the Mac, x86-64 on the Windows PC with Docker Desktop). CI builds are for published images.
-- **Say what is untested.** A host OS is not done until a second machine and a second GPU vendor have run the result.
-- **Where things stand:** [docs/arcade-status.md](docs/arcade-status.md) lists what exists, what was tested on which host, and the test commands. Update it after every test run.
-- **The contract** between the agent and the backend is [contract/README.md](contract/README.md). The agent stays generic: it must not learn what a mount, a session or an emulator is; that belongs in `procedures/`.
-- **Procedures** are single Python files run with `uv run --script`, standard library only. `procedures/build.py` inlines `gamer_lib.py` into `procedures/dist/`, which is what gets signed and tested.
-- **Rust checks:** `cd agent && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` (the tests need Docker for Redis).
-- **Session tooling** (pad mapping, hotkeys, screenshots, replay buffer): [docs/session-tooling.md](docs/session-tooling.md) records which tools were tried on Punktfunk's virtual pad and headless output and why each was kept or dropped. Read it before proposing a different tool.
-- **Networking:** [docs/networking.md](docs/networking.md). Tailscale in the image, on the user's own tailnet. No Gamer-run relay and no path logic of ours; the user ruled both out.
-- `docs/research/deferred-tasks.md` lists tidy-up work that is deliberately left for later.
-- **Arcade Agent** (`agent/`, Rust): `contract/README.md` is its specification; do not change one without the other. Checks are `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` in `agent/`; the tests need `python3` and Docker (or `GAMER_TEST_REDIS_URL`). See [agent/README.md](agent/README.md). The tray and the installers are behind the cargo feature `tray` (needs `libgtk-3-dev libayatana-appindicator3-dev` on Linux); lint and test it too: `cargo clippy --all-targets --features tray -- -D warnings && cargo test --features tray --lib`. Keep `run` free of anything that needs a desktop.
-- **Vulkan shader layer** (`vulkan-shader/`, Rust, built into the image): see [docs/vulkan-shader.md](docs/vulkan-shader.md). It and the OpenGL hook share `shader-common/`; keep both free of anything that names one emulator. Same three cargo checks as the OpenGL hook, in `vulkan-shader/` and `shader-common/`. It can be tested without a GPU under Xvfb with Mesa lavapipe.
-- **OpenGL shader hook** (`opengl-shader/`, Rust, built into the image): see [docs/opengl-shader.md](docs/opengl-shader.md). Checks are `cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release` in `opengl-shader/`; what it does to a picture can only be tested in a guest, with `testing/opengl-shader/guest-test.sh`. Judge a shader test by where pixels changed (row profile, `top-half.slangp`), never by average colour.
+**Code freeze:** Run the [paired matrix](docs/test-matrix.md) across Mac, Windows and Linux. Log every run in [results.csv](testing/results.csv), update [gaps](docs/gaps.md) and summarize round or candidate changes in the status page. Do not change code until the full round and cross-host review are complete. Do not claim OS coverage without a second machine and GPU vendor.
+
+## Platform rules
+
+- This repo is public. Commit only mock credentials and test keys. Never publish tokens, session URLs or user files.
+- Keep one image. Fix shared causes, not individual applications. Launchers derive resources and addresses from the host and explain preflight failures. Keep OS differences small. Deliver applications and tools over session WebDAV.
+- Require vendor-neutral hardware encode without CPU copies. No AMF or Punktfunk changes. VMs use Venus for Vulkan. Select Zink or virgl by the boot probe, never by GPU name. `gamer.opengl=virgl` is diagnostic only.
+- Read [session tooling](docs/session-tooling.md) before changing tools. Use the user's own [tailnet](docs/networking.md) without a custom relay or routing logic.
+- Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
+
+## When changing a component after review
+
+- Build arm64 on the Mac and amd64 on Windows with Docker Desktop. Reserve CI for published images. Create rootfs symlinks in `image/Dockerfile`, not Git. Kernel patches rebuild only `virtio-gpu`. For Mesa patch changes, bump `MESA_BUILD` in the same commit and run `Gamer guest Mesa packages` before the image build.
+- Keep the [agent](agent/README.md) generic and `run` desktop-free. Update the [contract](contract/README.md) with the agent. Session logic belongs in standard-library `uv run --script` procedures. Build with `python3 procedures/build.py`. Sign and test `procedures/dist/`.
+- In `agent/` run `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`. Tests need Python and Docker or `GAMER_TEST_REDIS_URL`. Also run `cargo clippy --all-targets --features tray -- -D warnings && cargo test --features tray --lib` (Linux needs `libgtk-3-dev libayatana-appindicator3-dev`).
+- In `shader-common/`, [vulkan-shader/](docs/vulkan-shader.md) and [opengl-shader/](docs/opengl-shader.md) run `cargo fmt --check && cargo clippy --release --all-targets -- -D warnings && cargo test --release`. Vulkan supports Xvfb with lavapipe. Use `testing/opengl-shader/guest-test.sh` in a guest. Judge tint position, not average colour.

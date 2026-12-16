@@ -1,0 +1,71 @@
+{
+  "targets": {
+    "darwin-arm64": {
+      "image": {
+        "version": "gamer-image-21",
+        "files": [
+          {
+            "name": "vmlinuz",
+            "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-arm64-vmlinuz",
+            "sha256": "0542740309d4df495340340f6afc12afd05f5763b13a33d9aa45925a45e94834"
+          },
+          {
+            "name": "initramfs.img",
+            "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-arm64-initramfs.img",
+            "sha256": "26b2a65f6491aef180cd16602a2287b0948cad8c8b53a8069ba8aae26c706328"
+          },
+          {
+            "name": "rootfs.qcow2",
+            "parts": [
+              {
+                "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-arm64-rootfs.qcow2.part00",
+                "sha256": "79615dd6e74bbfe8389314e92b9009b473d13c26bbfcfcac617862f680c8d2dc"
+              },
+              {
+                "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-arm64-rootfs.qcow2.part01",
+                "sha256": "6dcf7a0c1e507a89b890333942abfe5dd58ae309b8377d3a574dca4c444f348e"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "windows-x86_64": {
+      "image": {
+        "version": "gamer-image-21",
+        "files": [
+          {
+            "name": "vmlinuz",
+            "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-amd64-vmlinuz",
+            "sha256": "bd29bdc2a71924ae76a60fc7fc5eb1794fb224e6dd8c70bc0b0811c351a79f7c"
+          },
+          {
+            "name": "initramfs.img",
+            "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-amd64-initramfs.img",
+            "sha256": "c8540c9353078e2a26f8c26c8bf407404ba38cb8635482dbcc0cdc5cf7526cb3"
+          },
+          {
+            "name": "rootfs.qcow2",
+            "parts": [
+              {
+                "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-amd64-rootfs.qcow2.part00",
+                "sha256": "24a093d006d5eecf349b1548318ba05c984822e7414d0e7a2fe99487834364df"
+              }
+            ]
+          }
+        ]
+      },
+      "runtime": {
+        "version": "gamer-runtime-r31-g14",
+        "files": [
+          {
+            "name": "runtime.zip",
+            "url": "https://github.com/nyc-design/try-omarchy-windows/releases/download/gamer-runtime-r31-g14/winq-emu-alpha10-portable.zip",
+            "sha256": "cd1276b7ba99f58e65523178083e00aa5bfa5ae9d20c3d0e3f3f4e6e4a017b32",
+            "extract": true
+          }
+        ]
+      }
+    }
+  }
+}

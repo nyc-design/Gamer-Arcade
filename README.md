@@ -4,11 +4,13 @@ An arcade is a machine that plays games for Gamer and streams them to a player. 
 
 The Gamer application (web app and backend) lives in `nyc-design/Gamer`. The backend tells an arcade what to do through the Arcade API, and this repository is the other end of that API.
 
+Start with the [platform goal](docs/runtime-architecture.md) and [current builds](docs/arcade-status.md). Use the [native and guest test matrix](docs/test-matrix.md) and [gap tracker](docs/gaps.md) before changing the platform.
+
 ## What is here
 
 | Folder | Contents |
 |---|---|
-| `image/` | The Gamer image: one Linux userspace (Hyprland, Punktfunk, patched Mesa, the shader layer and hook, rclone) built for x86-64 and arm64. A Linux arcade runs it directly. A Mac or Windows arcade boots the same files as a virtual machine. See [image/README.md](image/README.md). |
+| `image/` | The Gamer image: one Linux userspace (Hyprland, Punktfunk, patched Mesa, the shader layer and hook, rclone) built for x86-64 and arm64. Mac and Windows boot a VM. Linux currently requires an existing environment. See [image/README.md](image/README.md). |
 | `docs/runtime-architecture.md` | The design of the arcade side. |
 | `docs/research/` | Test records and measurements behind the design, the patches Gamer carries, and the list of deferred tidy-up tasks. |
 | `scripts/research/` | Test launchers and measurement scripts used on the Windows and Mac test machines. They are not the production host side. |

@@ -1,0 +1,69 @@
+# Cross-host acceptance matrix
+
+Run the [frozen candidate](arcade-status.md) without fixes. The purpose of the first round is to find **all** gaps, not to produce a green table. Start on Mac, then Windows, then Linux. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during the round.
+
+## Coverage
+
+Each row below has **two separate API cases**, OpenGL and Vulkan, in **both** the native and Gamer lanes on **each** host. Run every offered backend and verify the actual presentation API in the log. Include the default path for games using Direct3D, Metal or another API. Record the game's original API separately from any translation layer. Never force a substitute to fill a missing cell.
+
+| Host | Native control | Gamer lane |
+|---|---|---|
+| Mac M4, arm64 | Native macOS build and native stream | Image 21 arm64 on the pinned Mac runtime |
+| Windows Ryzen 5800H, Radeon | Native Windows build and native stream | Image 21 amd64 on r31-g14 |
+| Linux amd64 and arm64 | Direct desktop Linux build and native stream | Same-architecture image userspace with direct GPU access. Record blocked provisioning rather than counting the desktop twice. |
+
+Repeat on the Legion Go, additional Macs and Linux PCs, including Intel and Nvidia GPUs. A single machine cannot certify an OS. Require a second machine and GPU vendor where available. Report single-vendor coverage explicitly; a second Apple chip is not another vendor.
+
+### Workloads
+
+Freeze the exact package, game revision, save, input sequence and settings in a private fixture inventory before timing. Use one repeatable gameplay scene per row, not a menu. A missing build or game stays visible. Different executables are separate results, not automatic substitutes for each other.
+
+| ID | Application | Required scene or check |
+|---|---|---|
+| E01 | SameBoy | Scroll a Game Boy scene. |
+| E02 | mGBA | Play a GBA scene. Keep the official arm64 AppImage. |
+| E03 | Mupen64Plus | Move through a 3D scene. Record the video plugin. |
+| E04 | Dolphin | Replay the same Pokémon Colosseum battle. |
+| E05 | Cemu | Reach Wii U gameplay with the architecture-correct recompiler. |
+| E06 | melonDS | Verify both DS screens together and in separate windows. |
+| E07 | DeSmuME | Use the same DS scene and check both screens. |
+| E08 | Azahar | Check both 3DS screens during movement. |
+| E09 | Citra | Use the same 3DS scene. Do not count Azahar as Citra. |
+| E10 | Eden | Start Pokémon Legends Z-A and reach sustained controllable play. |
+| E11 | Ryubing / Ryujinx | Use the same Switch scene. Track each available build separately. |
+| E12 | DuckStation | Play a PS1 scene with visible motion. |
+| E13 | PCSX2 / ARMSX2 | Use the same PS2 save. Separate the x86-64 and arm64 implementations. |
+| E14 | RPCS3 | Enter PS3 gameplay after firmware setup. |
+| E15 | PPSSPP | Replay a PSP scene with camera motion. |
+| E16 | Vita3K | Reach gameplay after font and firmware setup. |
+| E17 | Flycast | Check a Dreamcast scene beyond the title screen. |
+| E18 | ares | Pin the system and core. Check scaling and borders. |
+| E19 | RetroArch | Run Gambatte and a second core producing 32-bit pixels as separate cases. |
+| G01 | Steam game | User supplies title and build. Test launch through Steam, gameplay, save and resume. Record CPU and graphics translation. |
+| G02 | Repack game | User supplies the authorized package. Test extraction, first launch, replay from a save and a second launch. |
+| P01 | Linux graphics controls | Check `glxgears` and `vkcube` separately, windowed and fullscreen. Record feature lists, buffer sharing and hardware encode. These are diagnostic, not game scores. |
+
+## Protocol
+
+1. **Verify the run.** Record candidate hashes, OS, CPU, GPU, driver, RAM, guest allocation, power mode, other GPU users and actual renderer/encoder. Check firmware, fonts, keys, game and architecture before launch. Never inject `APPIMAGE_EXTRACT_AND_RUN` globally. Confirm no previous session, socket or window remains. A setup mistake invalidates the run, not the product.
+2. **Check the session.** Use the matching mock and installed agent path where applicable. Check boot, mount, cache, input, audio, save, flush, shutdown and reload. Connect one client before launching. Verify that its output contains the moving game. Separately test launch before connection, reconnect, second display, cancellation and immediate relaunch. A synthetic session save is not a real game save.
+3. **Compare like with like.** On the same hardware, run both lanes first locally without a stream, then while streaming. Match scene, settings, API, resolution, speed limit and shader workload. Alternate lane order. Keep client, network, codec, bitrate, HDR and quality identical. Use hardware encode without CPU frame copies. Record native streaming software and version. Match the measurement endpoints and calibrate clocks across devices. Reference playback with a fixed input sequence and count unique received pictures, not client refreshes. If no equivalent native build, API or stream exists, report the closest reference separately as unmatched.
+4. **Exercise the modes.** Run plain first, then the built-in shader path with no preset, `testing/opengl-shader/top-half.slangp` for placement and a pinned real scanline preset for performance on each supported emulator API. Check each screen, rotation, cropping, borders and motion. Measure plain and real preset separately. For games, benchmark the normal graphics path. Never count an unsupported shader control as a matched native comparison.
+5. **Measure.** Use normal speed and uncapped where supported. Start with 2400×1504 HEVC at 60 and 165 Hz. Add the highest mutually supported mode if different. Record unsupported modes. When a game cannot be uncapped, record its limit instead of inferring headroom. Use a fixed replay or timed input sequence, 30 seconds warm-up and three 60-second samples per measured configuration. Record cold start separately. Repeat contaminated samples without discarding the original reason.
+6. **Log and continue.** Keep individual samples and sanitized evidence. Count distinct pictures over the same interval at application present, capture, encode and client receipt where observable. Report missing counters as unknown. Record median and p95 frame time, dropped or repeated frames, CPU/GPU load and capture-to-receipt latency. Measure input-to-display separately if available. Never compare encoder-only time with stream latency or subtract unrelated percentiles.
+
+## Scoring and records
+
+Use the median of the three runs for each matched pair. Compute `100 × Gamer / native` separately for application fps (local and streamed) and unique frames received per second. Each needs at least **95%**. A capped pass cannot replace an uncapped comparison. Report p50 and p95 latency deltas in milliseconds, jitter, quality and visible or input differences separately. Do not certify parity without comparable latency data and a play check. Never average away a failed case.
+
+Append one row per sample or unavailable case to the [results ledger](../testing/results.csv). Use `native` or `gamer` for lane and `local` or `stream` for mode. Leave unobservable fields empty, never zero. For example, `21-win01-E04-vk-plain-stream-165-free` pairs uncapped Dolphin Vulkan samples on one PC. Retain raw timestamps so the two lanes can be compared using the same clock boundaries. Use the same pair ID for matched lanes. Use distinct IDs for different hardware, workloads, builds, APIs, modes and presets. Keep hashes and traces in a private run record referenced by an opaque evidence ID. Never commit user files or credentials.
+
+| Status | Meaning |
+|---|---|
+| `PASS` / `FAIL` | Evidence satisfies the applicable checks or demonstrates a failure. Attach a gap ID for failures. |
+| `BLOCKED` | A prerequisite, build, host or capability is missing. Record why and the gap ID. |
+| `INVALID` | The fixture, output or measurement was wrong. Preserve the record and rerun after correcting inputs. |
+| `N/A` | The application itself does not offer this API or mode. Cite build evidence. A missing host feature is not N/A. |
+| `UNMATCHED` | Useful evidence exists but no comparable control. No parity claim is possible. |
+
+Absent rows mean **not run**. At round end account for every host, workload, API, lane and applicable mode. Log blocked groups explicitly with their affected cases. Review [gaps](gaps.md) together before implementation. Missing hosts, invalid runs and unresolved exclusions do not silently clear the freeze.

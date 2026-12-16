@@ -90,6 +90,6 @@ Frame rate in the same guest, Dolphin with the speed limit and vertical sync off
 
 So the layer with a light preset keeps 98 to 99% of the frame rate on this light scene. A heavy game and a heavy preset are not measured.
 
-Results of 2026-12-16 on both hosts, for nine emulators, are in the table of [arcade-status.md](arcade-status.md#shader-presets-by-emulator).
+Results of 2026-12-16 on both hosts, for nine emulators, are in the table of [image 19 evidence](evidence-through-image-19.md#shader-presets-by-emulator).
 
 Not tested: frame rate with a preset on any other emulator than Dolphin, a heavy preset, and the validation layer on Dolphin. Azahar on OpenGL could not be tested with this AppImage in the Mac guest: its bundled Mesa cannot create an OpenGL context there, with or without the hook.

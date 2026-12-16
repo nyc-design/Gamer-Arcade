@@ -78,7 +78,7 @@ The library opens `$XDG_RUNTIME_DIR/gamer-shader/opengl-<pid>.sock` at the first
 
 `testing/opengl-shader/guest-test.sh` runs one emulator in the guest without the hook and with it, sends each request to the socket, and takes a screenshot of each state. It does not judge the pictures. `testing/opengl-shader/top-half.slangp` tints the top half of its input and exists to show which rectangle a preset was given and which way up.
 
-Results of 2026-12-16 are in the table of [arcade-status.md](arcade-status.md#shader-presets-by-emulator). They were judged by position with `top-half.slangp`, and by eye for the cases the table marks.
+Results of 2026-12-16 are in the table of [image 19 evidence](evidence-through-image-19.md#shader-presets-by-emulator). They were judged by position with `top-half.slangp`, and by eye for the cases the table marks.
 
 Tested on 2026-12-15 in the Mac guest (6 CPUs, library built in the guest from commit `4c96e9b`). Each result was read from the screenshot's pixels by position: a grid of mean brightness for the tint, and the brightness of every pixel row for the scanlines. Nobody has looked at the pictures by eye yet.
 

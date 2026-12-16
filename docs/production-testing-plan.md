@@ -1,4 +1,6 @@
-# Plan: Gamer-Arcade ready for production testing
+# Archived production testing proposal
+
+Use the [current test matrix](test-matrix.md) for acceptance. The milestones below predate the current platform and are not implementation instructions.
 
 Written 2026-12-14. This plan covers the arcade side only: the Arcade Agent, the Gamer image, the host launchers, and the command procedures that use the session WebDAV. The backend is built afterwards, around what this plan produces.
 
