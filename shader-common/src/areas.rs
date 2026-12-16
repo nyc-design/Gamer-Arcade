@@ -26,6 +26,24 @@ impl Area {
     }
 }
 
+/// Says whether a copy only moves a finished window from one image to another. It does when it reads the whole of
+/// an image of `source_size` texels and writes the whole of a window of `window_size` pixels, and the two sizes
+/// are the same. Azahar copies a renderbuffer as large as the window into the window in this way.
+///
+/// Any other copy into a window shows a picture: Flycast copies a 640x480 texture, enlarged, into a part of the
+/// window. `source` and `target` are the rectangles that the copy reads and writes.
+pub fn moves_whole_window(
+    source: Area,
+    source_size: (u32, u32),
+    target: Area,
+    window_size: (u32, u32),
+) -> bool {
+    let whole = |area: Area, size: (u32, u32)| {
+        area.x == 0 && area.y == 0 && (area.width, area.height) == size
+    };
+    source_size == window_size && whole(source, source_size) && whole(target, window_size)
+}
+
 /// Says how a game picture of `size` texels is made up, given the `native` size of one screen of the system.
 /// Returns the multiple by which the emulator enlarged the picture (1 when none), and the area of each screen.
 ///
@@ -142,5 +160,42 @@ mod tests {
         assert_eq!(first, area(0, 0, 369, 277));
         assert_eq!(second.y + second.height, 556);
         assert!(second.y >= first.height);
+    }
+
+    #[test]
+    fn a_copy_of_a_whole_image_onto_a_whole_window_of_its_size_moves_the_window() {
+        let whole = Area {
+            x: 0,
+            y: 0,
+            width: 2400,
+            height: 1504,
+        };
+        assert!(moves_whole_window(whole, (2400, 1504), whole, (2400, 1504)));
+    }
+
+    #[test]
+    fn a_copy_that_enlarges_a_picture_or_fills_part_of_the_window_shows_a_picture() {
+        let window = (2400, 1504);
+        let picture = Area {
+            x: 0,
+            y: 0,
+            width: 640,
+            height: 480,
+        };
+        let part = Area {
+            x: 197,
+            y: 0,
+            width: 2005,
+            height: 1504,
+        };
+        let whole = Area {
+            x: 0,
+            y: 0,
+            width: 2400,
+            height: 1504,
+        };
+        assert!(!moves_whole_window(picture, (640, 480), part, window));
+        assert!(!moves_whole_window(picture, (640, 480), whole, window));
+        assert!(!moves_whole_window(part, window, part, window));
     }
 }

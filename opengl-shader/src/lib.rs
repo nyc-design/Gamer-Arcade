@@ -17,7 +17,7 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once};
 
-use gamer_shader_common::areas::{screen_areas, Area};
+use gamer_shader_common::areas::{moves_whole_window, screen_areas, Area};
 use gamer_shader_common::control::{self, current_settings, wanted, Settings};
 use gamer_shader_common::measure::{
     measure, part_of, Placement, Reading, References, Turn, CHANNELS_AS_STORED, GREY,
@@ -1501,16 +1501,17 @@ impl Renderer {
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, read_framebuffer);
     }
 
-    /// Called before a copy from framebuffer `read_framebuffer` into framebuffer `draw_framebuffer`, `destination`
-    /// pixels large. `source` is the rectangle of texels that the copy reads, and `bottom_first` says that the
-    /// copy shows the first row of it at the bottom. When the copy is from a game picture into the window, returns
-    /// the presets' output and its size, for the copy to read in the picture's place.
+    /// Called before a copy from framebuffer `read_framebuffer` into framebuffer `draw_framebuffer`. `source` is
+    /// the rectangle of texels that the copy reads, `target` the rectangle of pixels that it writes, and
+    /// `bottom_first` says that the copy shows the first row of `source` at the bottom. When the copy is from a
+    /// game picture into the window, returns the presets' output and its size, for the copy to read in the
+    /// picture's place.
     unsafe fn before_blit(
         &mut self,
         read_framebuffer: u32,
         draw_framebuffer: u32,
         source: Area,
-        destination: (u32, u32),
+        target: Area,
         bottom_first: bool,
     ) -> Option<ShadedCopy> {
         if draw_framebuffer != 0 {
@@ -1520,12 +1521,18 @@ impl Renderer {
             return None;
         }
         let image = *self.attachments.get(&read_framebuffer)?;
-        // The image now stands in for the window. When a draw into it got a preset's output, the copy shows it.
-        let shaded_already = self.shared().copied(image);
+        // A copy that only moves a finished window makes its source stand in for the window. When a draw into
+        // that source got a preset's output, the copy shows it. Any other copy shows a picture.
+        let moves_window = match (self.size_of(image), self.window_size) {
+            (Some(size), Some(window)) => moves_whole_window(source, size, target, window),
+            _ => false,
+        };
+        let shaded_already = moves_window && self.shared().copied(image);
         self.new_frame();
         if shaded_already || !self.active() {
             return None;
         }
+        let destination = (target.width, target.height);
         let Attached::Texture(name) = image else {
             return None;
         };
@@ -2662,10 +2669,12 @@ unsafe fn shaded_blit(
 ) -> Option<(c_uint, BlitCorners)> {
     note("copy between framebuffers");
     let [source_x0, source_y0, source_x1, source_y1, x0, y0, x1, y1] = corners;
-    let destination = (
-        (x1 - x0).unsigned_abs().max(1),
-        (y1 - y0).unsigned_abs().max(1),
-    );
+    let target = Area {
+        x: x0.min(x1).max(0) as u32,
+        y: y0.min(y1).max(0) as u32,
+        width: (x1 - x0).unsigned_abs().max(1),
+        height: (y1 - y0).unsigned_abs().max(1),
+    };
     with_renderer(|renderer| {
         let bottom_first = (source_y1 > source_y0) == (y1 > y0);
         let source = Area {
@@ -2678,7 +2687,7 @@ unsafe fn shaded_blit(
             read_framebuffer,
             draw_framebuffer,
             source,
-            destination,
+            target,
             bottom_first,
         )?;
         let framebuffer = renderer.framebuffers?.0;

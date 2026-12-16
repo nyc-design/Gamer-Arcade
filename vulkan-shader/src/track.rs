@@ -10,7 +10,7 @@
 use crate::probe::{Kit, Pending};
 use crate::shade::{areas_of, upright, Clone, Gpu, Placement, Shaded, Turn};
 use ash::vk;
-use gamer_shader_common::areas::Area;
+use gamer_shader_common::areas::{moves_whole_window, Area};
 use gamer_shader_common::control::{native_size, Settings};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -1017,11 +1017,24 @@ impl State {
         kind: &'static str,
         source: Option<vk::Image>,
         target: vk::Image,
+        areas: Option<(Area, Area)>,
         detail: String,
     ) {
         self.touch(target);
-        // An image that is copied into the window holds the composed window.
-        if let Some(source) = source.filter(|_| self.composition.contains(&target)) {
+        // An image that is copied whole, at its own size, onto the whole window holds the composed window.
+        // `areas` are the rectangles that the copy reads and writes.
+        let size = |image: &vk::Image| {
+            let extent = self.images.get(image)?.extent;
+            Some((extent.width, extent.height))
+        };
+        let moves_window = match (areas, source.as_ref().and_then(size), size(&target)) {
+            (Some((read, written)), Some(source_size), Some(window_size)) => {
+                moves_whole_window(read, source_size, written, window_size)
+            }
+            _ => false,
+        };
+        let composed = moves_window && self.composition.contains(&target);
+        if let Some(source) = source.filter(|_| composed) {
             if self.composition.insert(source) && self.debug {
                 let name = self.name(source);
                 eprintln!("gamer-vulkan-shader: composition target {name}");

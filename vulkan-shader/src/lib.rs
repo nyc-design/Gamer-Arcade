@@ -6,6 +6,7 @@ mod shade;
 mod track;
 
 use ash::vk::{self, Handle};
+use gamer_shader_common::areas::Area;
 use gamer_shader_common::control;
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void, CStr, CString};
@@ -1429,6 +1430,35 @@ fn offsets(corners: &[vk::Offset3D; 2]) -> String {
     )
 }
 
+/// The rectangle between the two corners of one side of a scaled copy.
+fn area_between(corners: &[vk::Offset3D; 2]) -> Area {
+    Area {
+        x: corners[0].x.min(corners[1].x).max(0) as u32,
+        y: corners[0].y.min(corners[1].y).max(0) as u32,
+        width: (corners[1].x - corners[0].x).unsigned_abs(),
+        height: (corners[1].y - corners[0].y).unsigned_abs(),
+    }
+}
+
+/// The rectangle of `extent` texels at `offset`, which is one side of a copy that keeps the size.
+fn area_at(offset: vk::Offset3D, extent: vk::Extent3D) -> Area {
+    Area {
+        x: offset.x.max(0) as u32,
+        y: offset.y.max(0) as u32,
+        width: extent.width,
+        height: extent.height,
+    }
+}
+
+/// The rectangles that a copy reads and writes, when the copy has one region and both sides are the largest
+/// level of their image. `regions` gives for each region the level of each side and the two rectangles.
+fn copied_areas(mut regions: impl Iterator<Item = (u32, u32, Area, Area)>) -> Option<(Area, Area)> {
+    match (regions.next(), regions.next()) {
+        (Some((0, 0, read, written)), None) => Some((read, written)),
+        _ => None,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 unsafe extern "system" fn cmd_blit_image(
     command: vk::CommandBuffer,
@@ -1452,9 +1482,17 @@ unsafe extern "system" fn cmd_blit_image(
         })
         .collect::<Vec<_>>()
         .join("; ");
+    let areas = copied_areas(slice(regions, count).iter().map(|region| {
+        (
+            region.src_subresource.mip_level,
+            region.dst_subresource.mip_level,
+            area_between(&region.src_offsets),
+            area_between(&region.dst_offsets),
+        )
+    }));
     device
         .state()
-        .transferred(command, "blit", Some(source), target, detail);
+        .transferred(command, "blit", Some(source), target, areas, detail);
     (device.core.fp_v1_0().cmd_blit_image)(
         command,
         source,
@@ -1483,11 +1521,24 @@ unsafe extern "system" fn cmd_blit_image2(
         })
         .collect::<Vec<_>>()
         .join("; ");
+    let areas = copied_areas(
+        slice((*info).p_regions, (*info).region_count)
+            .iter()
+            .map(|region| {
+                (
+                    region.src_subresource.mip_level,
+                    region.dst_subresource.mip_level,
+                    area_between(&region.src_offsets),
+                    area_between(&region.dst_offsets),
+                )
+            }),
+    );
     device.state().transferred(
         command,
         "blit",
         Some((*info).src_image),
         (*info).dst_image,
+        areas,
         detail,
     );
     (device.core.fp_v1_3().cmd_blit_image2)(command, info);
@@ -1503,11 +1554,20 @@ unsafe extern "system" fn cmd_copy_image(
     regions: *const vk::ImageCopy,
 ) {
     let device = device_of(command);
+    let areas = copied_areas(slice(regions, count).iter().map(|region| {
+        (
+            region.src_subresource.mip_level,
+            region.dst_subresource.mip_level,
+            area_at(region.src_offset, region.extent),
+            area_at(region.dst_offset, region.extent),
+        )
+    }));
     device.state().transferred(
         command,
         "copy",
         Some(source),
         target,
+        areas,
         format!("{count} regions"),
     );
     (device.core.fp_v1_0().cmd_copy_image)(
@@ -1527,11 +1587,24 @@ unsafe extern "system" fn cmd_copy_image2(
 ) {
     let device = device_of(command);
     let detail = format!("{} regions", (*info).region_count);
+    let areas = copied_areas(
+        slice((*info).p_regions, (*info).region_count)
+            .iter()
+            .map(|region| {
+                (
+                    region.src_subresource.mip_level,
+                    region.dst_subresource.mip_level,
+                    area_at(region.src_offset, region.extent),
+                    area_at(region.dst_offset, region.extent),
+                )
+            }),
+    );
     device.state().transferred(
         command,
         "copy",
         Some((*info).src_image),
         (*info).dst_image,
+        areas,
         detail,
     );
     (device.core.fp_v1_3().cmd_copy_image2)(command, info);
@@ -1546,9 +1619,14 @@ unsafe extern "system" fn cmd_copy_buffer_to_image(
     regions: *const vk::BufferImageCopy,
 ) {
     let device = device_of(command);
-    device
-        .state()
-        .transferred(command, "upload", None, target, format!("{count} regions"));
+    device.state().transferred(
+        command,
+        "upload",
+        None,
+        target,
+        None,
+        format!("{count} regions"),
+    );
     (device.core.fp_v1_0().cmd_copy_buffer_to_image)(
         command, buffer, target, layout, count, regions,
     );
