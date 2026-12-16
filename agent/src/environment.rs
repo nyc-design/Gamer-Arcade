@@ -262,6 +262,9 @@ pub fn parse_journal(journal_output: &str) -> (Vec<String>, Option<String>) {
     (lines, cursor)
 }
 
+/// How long a stopped unit's processes get to end by themselves before systemd kills them.
+const STOP_TIMEOUT_SECONDS: u32 = 10;
+
 /// What `systemd-run` needs to start one command's unit.
 pub struct UnitSpec {
     pub unit: String,
@@ -303,6 +306,9 @@ impl Systemd<'_> {
         argv.push("--quiet".to_string());
         // Keeps the unit, with its result and exit status, after the script exits.
         argv.push("--property=RemainAfterExit=yes".to_string());
+        // A cancelled command ends within this time: systemd kills what ignores the request to end.
+        // Its own default of 90 s left Azahar on the screen long after its session was stopped.
+        argv.push(format!("--property=TimeoutStopSec={STOP_TIMEOUT_SECONDS}s"));
         if let Some(slice) = &spec.slice {
             argv.push(format!("--slice={slice}"));
         }
@@ -831,7 +837,7 @@ mod tests {
         };
         assert_eq!(
             system.start_argv(&spec).join(" "),
-            "systemd-run --unit=gamer-c1.service --quiet --property=RemainAfterExit=yes --slice=gamer-s1.slice \
+            "systemd-run --unit=gamer-c1.service --quiet --property=RemainAfterExit=yes --property=TimeoutStopSec=10s --slice=gamer-s1.slice \
              --setenv=GAMER_COMMAND_ID=c1 -- uv run --script /run/gamer/c1/script.py"
         );
         assert_eq!(

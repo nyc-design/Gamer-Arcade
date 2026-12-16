@@ -15,12 +15,13 @@
 //! A screen is measured when it is found, then every `PROBE_INTERVAL` frames or so, and at once
 //! when the draws that show it change (`Picture::shown_with`).
 
-use crate::shade::{areas_of, is_depth, Canvas, Gpu, Placement, Turn, MAXIMUM_SIDE, PRESET_FORMAT};
-use crate::track::{DrawCall, DrawKind, PassShape, State};
+use crate::shade::{areas_of, is_depth, Canvas, Gpu, MAXIMUM_SIDE, PRESET_FORMAT};
+use crate::track::{sampled_through, DrawCall, DrawKind, PassShape, State};
 use crate::Device;
 use ash::vk;
 use ash::vk::Handle;
 use gamer_shader_common::areas::Area;
+use gamer_shader_common::measure::{measure, part_of, Reading, Turn, CHANNELS_AS_STORED};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -28,16 +29,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 /// the program. The number of frames varies, so that a game which shows two parts of a picture
 /// in turn is not always measured on the same one.
 const PROBE_INTERVAL: u64 = 60;
-/// The pattern's colours may lie this far from a straight line, in steps of 255, and no further.
-const PROBE_BEND: f32 = 4.0;
 /// A measurement whose result has not arrived after this many frames is given up.
 const PROBE_FRAMES_WAITED: u64 = 120;
-/// A pixel at least this bright in any colour shows the pattern, whose darkest value is 64.
-const PROBE_LIT: u8 = 24;
-/// The first search for the pattern looks at every pixel of this many in each direction.
-const PROBE_STEP: usize = 8;
-/// A screen is shown at least this many pixels large in each direction.
-const PROBE_SMALLEST: usize = 16;
 /// The value of `gamma` that makes `shaders/copy.frag` draw the pattern.
 const PATTERN: f32 = 2.0;
 
@@ -76,181 +69,6 @@ pub struct Pending {
     /// The screen's area of the picture, which the pattern stood in for.
     area: Area,
     started: u64,
-}
-
-/// What a measurement found: where the pattern is shown, and the part of the pattern that is
-/// shown, as its left, top, right and bottom edges, each from 0 to 1 of the pattern.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Measured {
-    pub placement: Placement,
-    pub part: [f32; 4],
-}
-
-/// Fits a straight line through `values`, which are a colour of the pattern at the pixels from
-/// `first` on along a row or column, and returns the pattern's coordinate, from 0 to 1, at the
-/// two edges `from` and `to`. Returns nothing when the values do not lie on a line.
-fn edges(values: &[i32], first: usize, from: usize, to: usize) -> Option<(f32, f32)> {
-    let count = values.len() as f32;
-    let middle = |index: usize| (first + index) as f32 + 0.5;
-    let mean_position = (0..values.len()).map(middle).sum::<f32>() / count;
-    let mean_value = values.iter().sum::<i32>() as f32 / count;
-    let (mut above, mut below) = (0.0, 0.0);
-    for (index, value) in values.iter().enumerate() {
-        let offset = middle(index) - mean_position;
-        above += offset * (*value as f32 - mean_value);
-        below += offset * offset;
-    }
-    if below == 0.0 {
-        return None;
-    }
-    let slope = above / below;
-    let line = |position: f32| mean_value + slope * (position - mean_position);
-    let straight = values
-        .iter()
-        .enumerate()
-        .all(|(index, value)| (line(middle(index)) - *value as f32).abs() <= PROBE_BEND);
-    // The pattern runs from a quarter of full brightness to full brightness.
-    let coordinate = |position: usize| (line(position as f32) / 255.0 - 0.25) / 0.75;
-    straight.then(|| (coordinate(from), coordinate(to)))
-}
-
-/// Returns the texels of `area` that the part `part` of it covers. An edge that the measurement
-/// puts close to a texel's edge is taken to be there, and any other is moved outward, so that
-/// the result holds all that is shown.
-pub fn part_of(area: Area, part: [f32; 4]) -> Area {
-    let edge = |fraction: f32, side: u32, low: bool| {
-        let exact = fraction * side as f32;
-        let texel = match (exact - exact.round()).abs() < 0.3 {
-            true => exact.round(),
-            false if low => exact.floor(),
-            false => exact.ceil(),
-        };
-        (texel.max(0.0) as u32).min(side)
-    };
-    let (left, right) = (
-        edge(part[0], area.width, true),
-        edge(part[2], area.width, false),
-    );
-    let (top, bottom) = (
-        edge(part[1], area.height, true),
-        edge(part[3], area.height, false),
-    );
-    Area {
-        x: area.x + left.min(area.width - 1),
-        y: area.y + top.min(area.height - 1),
-        width: right.saturating_sub(left).max(1),
-        height: bottom.saturating_sub(top).max(1),
-    }
-}
-
-/// Finds the pattern in `pixels`, which are `width` by `height` RGBA pixels with the top row
-/// first, and returns where it is shown, the part of it that is shown, and its turn.
-pub fn measure(pixels: &[u8], width: usize, height: usize) -> Option<Measured> {
-    let at = |x: usize, y: usize| {
-        let index = (y * width + x) * 4;
-        (
-            pixels[index] as i32,
-            pixels[index + 1] as i32,
-            pixels[index + 2] as i32,
-        )
-    };
-    let lit = |x: usize, y: usize| {
-        let (red, green, blue) = at(x, y);
-        red.max(green).max(blue) >= PROBE_LIT as i32
-    };
-    // Find roughly where the pattern is, then follow its middle row and column to its edges.
-    let (mut left, mut right, mut top, mut bottom) = (usize::MAX, 0, usize::MAX, 0);
-    for y in (0..height).step_by(PROBE_STEP) {
-        for x in (0..width).step_by(PROBE_STEP) {
-            if lit(x, y) {
-                left = left.min(x);
-                right = right.max(x);
-                top = top.min(y);
-                bottom = bottom.max(y);
-            }
-        }
-    }
-    if left == usize::MAX {
-        return None;
-    }
-    let (middle_x, middle_y) = ((left + right) / 2, (top + bottom) / 2);
-    if !lit(middle_x, middle_y) {
-        return None;
-    }
-    let (mut left, mut right, mut top, mut bottom) = (middle_x, middle_x, middle_y, middle_y);
-    while left > 0 && lit(left - 1, middle_y) {
-        left -= 1;
-    }
-    while right + 1 < width && lit(right + 1, middle_y) {
-        right += 1;
-    }
-    while top > 0 && lit(middle_x, top - 1) {
-        top -= 1;
-    }
-    while bottom + 1 < height && lit(middle_x, bottom + 1) {
-        bottom += 1;
-    }
-    let size = (right - left + 1, bottom - top + 1);
-    if size.0 < PROBE_SMALLEST || size.1 < PROBE_SMALLEST {
-        return None;
-    }
-    // Compare the colours an eighth in from each edge, where filtering at the edge has no part.
-    let (inset_x, inset_y) = (size.0 / 8, size.1 / 8);
-    let (west, east) = (at(left + inset_x, middle_y), at(right - inset_x, middle_y));
-    let (north, south) = (at(middle_x, top + inset_y), at(middle_x, bottom - inset_y));
-    let red = (east.0 - west.0, south.0 - north.0);
-    let green = (east.1 - west.1, south.1 - north.1);
-    let clear = |along: i32, across: i32| along.abs() >= 32 && along.abs() >= 2 * across.abs();
-    let start = |rise: f32| if rise < 0.0 { 1.0 } else { 0.0 };
-    // The colours between the insets along the middle row and the middle column.
-    let row = |colour: fn((i32, i32, i32)) -> i32| -> Vec<i32> {
-        let pixels = left + inset_x..=right - inset_x;
-        pixels.map(|x| colour(at(x, middle_y))).collect()
-    };
-    let column = |colour: fn((i32, i32, i32)) -> i32| -> Vec<i32> {
-        let pixels = top + inset_y..=bottom - inset_y;
-        pixels.map(|y| colour(at(middle_x, y))).collect()
-    };
-    let along_row = |values: Vec<i32>| edges(&values, left + inset_x, left, right + 1);
-    let along_column = |values: Vec<i32>| edges(&values, top + inset_y, top, bottom + 1);
-    let (across, down);
-    let turn = if clear(red.0, red.1) && clear(green.1, green.0) {
-        (across, down) = (
-            along_row(row(|pixel| pixel.0))?,
-            along_column(column(|pixel| pixel.1))?,
-        );
-        let (x, y) = (red.0.signum() as f32, green.1.signum() as f32);
-        Turn {
-            linear: [x, 0.0, 0.0, y],
-            offset: [start(x), start(y)],
-        }
-    } else if clear(red.1, red.0) && clear(green.0, green.1) {
-        // The picture's x runs down the window and its y runs across.
-        (across, down) = (
-            along_column(column(|pixel| pixel.0))?,
-            along_row(row(|pixel| pixel.1))?,
-        );
-        let (x, y) = (red.1.signum() as f32, green.0.signum() as f32);
-        Turn {
-            linear: [0.0, y, x, 0.0],
-            offset: [start(x), start(y)],
-        }
-    } else {
-        return None;
-    };
-    let part = [
-        across.0.min(across.1),
-        down.0.min(down.1),
-        across.0.max(across.1),
-        down.0.max(down.1),
-    ];
-    Some(Measured {
-        placement: Placement {
-            size: (size.0 as u32, size.1 as u32),
-            turn,
-        },
-        part: part.map(|edge| edge.clamp(0.0, 1.0)),
-    })
 }
 
 fn rectangle(extent: vk::Extent2D) -> vk::Rect2D {
@@ -425,12 +243,11 @@ impl Device {
         let pass = std::mem::take(&mut recording.pass);
         let shaded: Vec<_> = recording.ready.keys().copied().collect();
         let samples = |draw: &DrawCall, view: vk::ImageView| {
-            let sets = draw
+            let mut entries = draw
                 .sets
                 .iter()
-                .filter_map(|bound| state.sets.get(&bound.set));
-            sets.flat_map(|set| &set.entries)
-                .any(|entry| entry.info.image_view == view)
+                .flat_map(|bound| sampled_through(&state.sets, frame, bound).0);
+            entries.any(|entry| entry.info.image_view == view)
         };
         // A hash of what decides where a draw puts the picture, as far as the layer sees it: the
         // pipeline, its push constants, the viewport, the scissor and the number of vertices.
@@ -664,18 +481,7 @@ impl Device {
                 .collect();
             slots.sort_by_key(|(_, bound)| bound.sequence);
             for (slot, bound) in slots {
-                let first = slot as u32;
-                let sets = self
-                    .substitute(state, command, bound.layout, first, &[bound.set], &replaced)
-                    .unwrap_or_else(|| vec![bound.set]);
-                core.cmd_bind_descriptor_sets(
-                    command,
-                    point,
-                    bound.layout,
-                    first,
-                    &sets,
-                    &bound.offsets,
-                );
+                self.bind_slot(state, command, point, slot as u32, bound, &replaced);
             }
             match draw.kind {
                 DrawKind::Plain {
@@ -810,7 +616,14 @@ impl Device {
         let _ = self.core.invalidate_mapped_memory_ranges(&[range]);
         let (width, height) = (kit.extent.width as usize, kit.extent.height as usize);
         let pixels = std::slice::from_raw_parts(kit.mapped as *const u8, width * height * 4);
-        let measured = measure(pixels, width, height);
+        // A program that shows a picture's colours exchanged is not followed yet, so it is left alone.
+        let reading = Reading {
+            pattern: pixels,
+            references: None,
+        };
+        let measured = measure(&reading, width, height, false)
+            .ok()
+            .filter(|found| found.channels == CHANNELS_AS_STORED);
         let Some(pending) = state.pending.take() else {
             return;
         };
@@ -834,155 +647,5 @@ impl Device {
             }
             None => picture.probe_next = 0,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A window of `window` pixels that shows the pattern in the rectangle at `corner` of `size`
-    /// pixels. `picture_of` gives the picture's point, each coordinate from 0 to 1, that is
-    /// shown at a point of the rectangle.
-    fn window(
-        window: (usize, usize),
-        corner: (usize, usize),
-        size: (usize, usize),
-        picture_of: impl Fn(f32, f32) -> (f32, f32),
-    ) -> Vec<u8> {
-        let mut pixels = vec![0; window.0 * window.1 * 4];
-        for y in 0..size.1 {
-            for x in 0..size.0 {
-                let point = (
-                    (x as f32 + 0.5) / size.0 as f32,
-                    (y as f32 + 0.5) / size.1 as f32,
-                );
-                let (u, v) = picture_of(point.0, point.1);
-                let index = ((corner.1 + y) * window.0 + corner.0 + x) * 4;
-                // Rounded to the nearest level, as a graphics card writes a colour.
-                pixels[index] = (255.0 * (0.25 + 0.75 * u)).round() as u8;
-                pixels[index + 1] = (255.0 * (0.25 + 0.75 * v)).round() as u8;
-                pixels[index + 2] = 255;
-            }
-        }
-        pixels
-    }
-
-    #[test]
-    fn an_upright_screen_is_measured() {
-        let pixels = window((640, 480), (37, 51), (400, 300), |x, y| (x, y));
-        let measured = measure(&pixels, 640, 480).unwrap();
-        assert_eq!(
-            measured.placement,
-            Placement {
-                size: (400, 300),
-                turn: Turn::UPRIGHT
-            }
-        );
-        let whole = Area {
-            x: 0,
-            y: 0,
-            width: 256,
-            height: 192,
-        };
-        assert_eq!(part_of(whole, measured.part), whole);
-    }
-
-    #[test]
-    fn a_flipped_screen_is_measured() {
-        let pixels = window((640, 480), (0, 0), (640, 480), |x, y| (x, 1.0 - y));
-        let placement = measure(&pixels, 640, 480).unwrap().placement;
-        assert_eq!(placement.size, (640, 480));
-        assert_eq!(
-            placement.turn,
-            Turn {
-                linear: [1.0, 0.0, 0.0, -1.0],
-                offset: [0.0, 1.0]
-            }
-        );
-    }
-
-    #[test]
-    fn a_screen_on_its_side_is_measured() {
-        // The picture's x runs up the window and its y runs across, as a quarter turn does.
-        let pixels = window((853, 480), (226, 0), (400, 240), |x, y| (1.0 - y, x));
-        let placement = measure(&pixels, 853, 480).unwrap().placement;
-        assert_eq!(placement.size, (400, 240));
-        let turn = placement.turn;
-        assert_eq!(
-            turn,
-            Turn {
-                linear: [0.0, 1.0, -1.0, 0.0],
-                offset: [1.0, 0.0]
-            }
-        );
-        assert!(turn.swaps());
-        // A point of the window's rectangle goes to the picture and back.
-        let forward = |x: f32, y: f32, turn: Turn| {
-            let [a, b, c, d] = turn.linear;
-            (
-                a * x + c * y + turn.offset[0],
-                b * x + d * y + turn.offset[1],
-            )
-        };
-        let (u, v) = forward(0.25, 0.75, turn);
-        assert_eq!((u, v), (0.25, 0.25));
-        assert_eq!(forward(u, v, turn.inverse()), (0.25, 0.75));
-    }
-
-    #[test]
-    fn the_shown_part_of_a_picture_is_measured() {
-        // DuckStation shows 320 by 240 texels of the 1024 by 512 video memory, from (0, 256).
-        let pixels = window((800, 610), (0, 5), (800, 600), |x, y| {
-            (x * 0.3125, 0.5 + y * 0.46875)
-        });
-        let measured = measure(&pixels, 800, 610).unwrap();
-        assert_eq!(measured.placement.size, (800, 600));
-        let memory = Area {
-            x: 0,
-            y: 0,
-            width: 1024,
-            height: 512,
-        };
-        assert_eq!(
-            part_of(memory, measured.part),
-            Area {
-                x: 0,
-                y: 256,
-                width: 320,
-                height: 240
-            }
-        );
-    }
-
-    #[test]
-    fn an_edge_between_texels_is_moved_outward() {
-        let area = Area {
-            x: 100,
-            y: 0,
-            width: 200,
-            height: 100,
-        };
-        // 10.5 to 150.1 texels across, and 0.2 to 99.5 texels down.
-        assert_eq!(
-            part_of(area, [0.0525, 0.002, 0.7505, 0.995]),
-            Area {
-                x: 110,
-                y: 0,
-                width: 140,
-                height: 100
-            }
-        );
-    }
-
-    #[test]
-    fn nothing_or_two_rectangles_give_no_measurement() {
-        assert_eq!(measure(&vec![0; 640 * 480 * 4], 640, 480), None);
-        let mut pixels = window((640, 480), (0, 0), (200, 200), |x, y| (x, y));
-        let second = window((640, 480), (400, 200), (200, 200), |x, y| (x, y));
-        for (pixel, other) in pixels.iter_mut().zip(second) {
-            *pixel = (*pixel).max(other);
-        }
-        assert_eq!(measure(&pixels, 640, 480), None);
     }
 }

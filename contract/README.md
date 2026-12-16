@@ -115,7 +115,7 @@ For a command with `runs_on` = `environment` the agent uses four operations, thr
 
 1. Start the transient unit `gamer-<command_id>.service`, in slice `gamer-<session_id>.slice` when the command has a session. Starting a name that exists is refused, and the agent treats that as "already started".
 2. Follow the unit's journal from a saved cursor.
-3. Stop the unit, which is how a command is cancelled.
+3. Stop the unit, which is how a command is cancelled. The unit is started with a stop timeout of 10 seconds: a process of the command that does not end when asked is killed after that time, so a cancelled command never outlives its cancellation by more.
 4. Read the unit's result and exit status. The unit is kept after its script exits (`RemainAfterExit`-style collection is off) until the agent has reported it, and the agent then removes it.
 
 When the connection drops, the script keeps running and the agent reconnects. When `boot_id` differs from the one the agent recorded at start, or the unit is gone without a result, the agent reports the command as `lost`.

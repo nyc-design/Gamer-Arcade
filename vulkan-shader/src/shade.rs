@@ -10,7 +10,9 @@
 //! upright screen is the whole picture, draw the results into `Shaded::composed`, which is
 //! arranged and turned as the picture is.
 
-use crate::track::{Picture, Recording, SetLayout, State, ViewShape};
+use crate::track::{
+    BoundSet, Content, Descriptor, Picture, Recording, SetLayout, State, ViewShape,
+};
 use crate::Device;
 use ash::vk;
 use gamer_shader_common::areas::{screen_areas, Area};
@@ -31,44 +33,7 @@ pub const MAXIMUM_SIDE: u64 = 8192;
 /// The format of the images that the presets read and write, as in RetroArch.
 pub const PRESET_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
 
-/// How a screen lies in its picture: a point (x, y) of the upright screen, each from 0 to 1, is
-/// at `linear * (x, y) + offset` of the screen's area in the picture. `linear` holds the two
-/// columns of a matrix whose entries are 0, 1 or -1, so a turn is a quarter turn or a flip.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Turn {
-    pub linear: [f32; 4],
-    pub offset: [f32; 2],
-}
-
-impl Turn {
-    pub const UPRIGHT: Turn = Turn {
-        linear: [1.0, 0.0, 0.0, 1.0],
-        offset: [0.0, 0.0],
-    };
-
-    /// True when the screen's width lies along the picture's height.
-    pub fn swaps(&self) -> bool {
-        self.linear[0] == 0.0
-    }
-
-    /// The turn that takes a point of the area in the picture back to the upright screen.
-    pub fn inverse(&self) -> Turn {
-        let [a, b, c, d] = self.linear;
-        let [x, y] = self.offset;
-        Turn {
-            linear: [a, c, b, d],
-            offset: [-(a * x + b * y), -(c * x + d * y)],
-        }
-    }
-}
-
-/// Where the program shows one screen of a picture.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Placement {
-    /// The size in window pixels at which the upright screen is shown.
-    pub size: (u32, u32),
-    pub turn: Turn,
-}
+pub use gamer_shader_common::measure::{Placement, Turn};
 
 /// The push constants of `shaders/copy.vert` and `shaders/copy.frag`.
 #[repr(C)]
@@ -1211,7 +1176,7 @@ impl Device {
         // Bind the sets in the order the program bound them, because a later bind with another
         // layout can disturb an earlier one.
         let mut slots: Vec<_> = (0..recording.sets.len())
-            .filter(|index| recording.sets[*index].set != vk::DescriptorSet::null())
+            .filter(|index| recording.sets[*index].filled())
             .collect();
         slots.sort_by_key(|index| recording.sets[*index].sequence);
         let ready = recording.ready.clone();
@@ -1223,19 +1188,94 @@ impl Device {
             else {
                 return;
             };
-            let first = index as u32;
-            let sets = self
-                .substitute(state, command, bound.layout, first, &[bound.set], &ready)
-                .unwrap_or_else(|| vec![bound.set]);
-            core.cmd_bind_descriptor_sets(
-                command,
-                point,
-                bound.layout,
-                first,
-                &sets,
-                &bound.offsets,
-            );
+            self.bind_slot(state, command, point, index as u32, &bound, &ready);
         }
+    }
+
+    /// Sets slot `slot` of `command` to what `bound` holds: its descriptor set, or the
+    /// descriptors that the program pushed. Each image view in `replaced` is exchanged for its
+    /// replacement on the way.
+    pub unsafe fn bind_slot(
+        &self,
+        state: &mut State,
+        command: vk::CommandBuffer,
+        point: vk::PipelineBindPoint,
+        slot: u32,
+        bound: &BoundSet,
+        replaced: &HashMap<vk::ImageView, vk::ImageView>,
+    ) {
+        if !bound.pushed.is_empty() {
+            self.push_descriptors(command, point, bound.layout, slot, &bound.pushed, replaced);
+            return;
+        }
+        let sets = self
+            .substitute(state, command, bound.layout, slot, &[bound.set], replaced)
+            .unwrap_or_else(|| vec![bound.set]);
+        self.core.cmd_bind_descriptor_sets(
+            command,
+            point,
+            bound.layout,
+            slot,
+            &sets,
+            &bound.offsets,
+        );
+    }
+
+    /// Pushes `descriptors` into slot `slot` of `command`, with each sampled image view in
+    /// `replaced` exchanged for its replacement. A pushed set needs no copy for that, because
+    /// the descriptors travel with the command.
+    pub unsafe fn push_descriptors(
+        &self,
+        command: vk::CommandBuffer,
+        point: vk::PipelineBindPoint,
+        layout: vk::PipelineLayout,
+        slot: u32,
+        descriptors: &[Descriptor],
+        replaced: &HashMap<vk::ImageView, vk::ImageView>,
+    ) {
+        // The three lists are filled first, because the writes point into them.
+        let mut images = vec![vk::DescriptorImageInfo::default(); descriptors.len()];
+        let mut buffers = vec![vk::DescriptorBufferInfo::default(); descriptors.len()];
+        let mut views = vec![vk::BufferView::null(); descriptors.len()];
+        for (index, descriptor) in descriptors.iter().enumerate() {
+            match descriptor.content {
+                Content::Image(info) => {
+                    let replacement = descriptor
+                        .sampled()
+                        .and_then(|entry| replaced.get(&entry.info.image_view));
+                    images[index] = match replacement {
+                        Some(replacement) => info
+                            .image_view(*replacement)
+                            .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL),
+                        None => info,
+                    };
+                }
+                Content::Buffer(info) => buffers[index] = info,
+                Content::TexelView(view) => views[index] = view,
+            }
+        }
+        let writes: Vec<_> = descriptors
+            .iter()
+            .enumerate()
+            .map(|(index, descriptor)| vk::WriteDescriptorSet {
+                dst_binding: descriptor.binding,
+                dst_array_element: descriptor.element,
+                descriptor_count: 1,
+                descriptor_type: descriptor.kind,
+                p_image_info: &images[index],
+                p_buffer_info: &buffers[index],
+                p_texel_buffer_view: &views[index],
+                ..Default::default()
+            })
+            .collect();
+        (self.push.cmd_push_descriptor_set_khr)(
+            command,
+            point,
+            layout,
+            slot,
+            writes.len() as u32,
+            writes.as_ptr(),
+        );
     }
 
     /// Returns `sets` with each set that names an image view in `replaced` exchanged for a copy

@@ -45,10 +45,8 @@ if "replay_seconds" in values:
             fail("the replay buffer did not start", detail=started.stderr[-500:])
 
 if "appearance" in values:
-    appearance, layers = values["appearance"], shader_layers()
-    if not layers:
-        fail("no running program has the shader pass; launch the emulator with an appearance first")
-    for layer in layers:
+    appearance, answered = values["appearance"], 0
+    for layer in shader_layers():
         try:
             if "presets" in appearance:
                 shader_request(layer, cmd="load_presets", paths=[fill(current, path) for path in appearance["presets"]])
@@ -56,8 +54,14 @@ if "appearance" in values:
                 shader_request(layer, cmd="set_param", name=name, value=value)
             if "enabled" in appearance:
                 shader_request(layer, cmd="set_enabled", enabled=appearance["enabled"])
+            answered += 1
+        except ConnectionRefusedError:
+            # A program that was killed leaves its socket file behind, and nothing listens on it.
+            layer.unlink(missing_ok=True)
         except OSError as error:
             fail("the shader pass did not take the change", detail=str(error))
+    if not answered:
+        fail("no running program has the shader pass; launch the emulator with an appearance first")
 
 if "audio" in values:
     audio, changes = values["audio"], []
