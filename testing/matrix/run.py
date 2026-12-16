@@ -28,13 +28,15 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-SOURCE = BASE / 'source'
+# Image 21 plus the storage procedures merged at 28e551f. Never mix these rows with stock image 21.
+CANDIDATE = '21-storage1'
+SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', '/Applications/Dolphin.app/Contents/MacOS/Dolphin' if MAC else
                                     str(BUILD / 'native/Dolphin/Dolphin.exe') if WINDOWS else '/usr/bin/dolphin-emu'))
 FRAME_READER = Path(__file__).with_name('dolphin.py')
 TOOLS = Path.home() / 'gamer-shader-test'
-APP = SOURCE / 'agent/target/package/dmg/Gamer Arcade.app/Contents/MacOS'
+APP = BASE / 'source/agent/target/package/dmg/Gamer Arcade.app/Contents/MacOS'
 AGENT = BASE / 'agent/gamer-arcade-agent-windows-x86_64.exe' if WINDOWS else APP / 'gamer-arcade-agent'
 UV = TOOLS / 'arcade-tools/uv.exe' if WINDOWS else APP / 'uv'
 PROBE = TOOLS / 'winq/pfprobe/punktfunk-probe.exe' if WINDOWS else BUILD / 'punktfunk/target/release/punktfunk-probe'
@@ -119,9 +121,10 @@ def preflight(host, cases):
         for path, expected in pins.items():
             if not present(path) or digest(path) != expected:
                 shared.append('missing or wrong baseline ' + path.name)
+        subprocess.run([sys.executable, '-X', 'utf8', SOURCE / 'procedures/build.py'], check=True, capture_output=True, timeout=15)
         scripts = sorted((SOURCE / 'procedures/dist').glob('*.py'))
         listing = ''.join(hashlib.sha256(path.read_text(encoding='utf8').encode()).hexdigest() + '  ' + path.name + '\n' for path in scripts)
-        if hashlib.sha256(listing.encode()).hexdigest() != '3666da4b132e73e5767e15337f4bc19d210e6e760979f1c8b14e58b8d80c69bd':
+        if hashlib.sha256(listing.encode()).hexdigest() != '3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490':
             shared.append('wrong procedure set; rebuild baseline with UTF-8')
         if not all(present(path) for path in [UV, SOURCE / 'testing/mock_backend/server.py', SOURCE / 'testing/mock_webdav/server.py']):
             shared.append('missing uv or mocks')
@@ -214,7 +217,7 @@ def select_cases(profile, inventory, previous, lane='gamer'):
                     for speed in (['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']):
                         # Group runs by environment and stream mode, estimate the sample time and skip only completed samples with identical inputs and settings.
                         for sample in range(1, 4 if timed and preset != 'top-half' else 2):
-                            pair = f'21-{profile}-{name}-{api}-{preset}-{refresh}-{speed}'
+                            pair = f'{CANDIDATE}-{profile}-{name}-{api}-{preset}-{refresh}-{speed}'
                             if (pair, sample) not in previous:
                                 yield dict(pair_id=pair, workload_id=CASES[name][0], fixture_id=name, requested_api=api,
                                            preset=preset, mode='stream' if refresh else 'local', speed_limit=speed,
@@ -260,7 +263,12 @@ def stop_child(process):
             subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], capture_output=True, timeout=10)
         else:
             os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=15)
+        try:
+            process.wait(timeout=4)
+        except subprocess.TimeoutExpired:
+            # Only the child we started, never the VM or an existing emulator.
+            process.kill()
+            process.wait(timeout=5)
 
 
 def start(stack, arguments, environment, output=subprocess.DEVNULL):
@@ -437,7 +445,7 @@ def run_case(case, session):
     with ExitStack() as stack:
         if refresh:
             log = stack.enter_context(tempfile.TemporaryFile())
-            client = probe(stack, session, refresh, case['seconds'] + warmup + 10, log)
+            client = probe(stack, session, refresh, case['seconds'] + warmup + (18 if WINDOWS else 10), log)
             case.update(resolution='2400x1504', codec='hevc')
             for _ in range(8):
                 screens = run('action', {'action': 'list_windows'})['screens']
@@ -454,8 +462,9 @@ def run_case(case, session):
         try:
             # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
             deadline = time.monotonic() + (15 if '-fast-' in identifier else 45)
-            visible = False
-            while time.monotonic() < deadline:
+            # Without a connected display, the compositor can hide a running game from list_windows.
+            visible = not refresh and name == 'dolphin'
+            while not visible and time.monotonic() < deadline:
                 if call('commands/' + launch)['finished'] is not None:
                     case.update(status='FAIL', notes='launch ended before sample')
                     return
@@ -473,7 +482,7 @@ def run_case(case, session):
             if case['preset'] == 'disabled':
                 run('apply', {'appearance': {'enabled': False}})
             # Collect only observed counters for the timed interval and keep the application's rendering rate separate from delivered stream frames.
-            deadline = time.monotonic() + warmup + case['seconds']
+            deadline = time.monotonic() + warmup + case['seconds'] + (5 if not refresh else 0)
             while time.monotonic() < deadline:
                 if refresh and client.poll() is not None:
                     raise InvalidRun('probe ended before sample completed')
@@ -501,11 +510,23 @@ def run_case(case, session):
             # Check shader placement when requested and flag unproven gameplay or visual quality for review instead of inferring success from a live process.
             if case['preset'] == 'top-half':
                 case['visual_input_check'] = 'review tint placement'
+                if refresh:
+                    image = ROOT / 'outputs/captures' / Path(capture).name
+                    try:
+                        from PIL import Image
+                        with Image.open(image) as shot:
+                            small = shot.convert('RGB').resize((160, 100))
+                            # A red top half is evidence for manual review, not proof of correct game bounds.
+                            pixels = [red >= 126 and green <= 129 and blue <= 129 and red - green >= 40
+                                      for red, green, blue in small.getdata()]
+                            case['visual_input_check'] = f'tint candidates top {sum(pixels[:8000])/80:.1f}% bottom {sum(pixels[8000:])/80:.1f}%; review'
+                    except (ImportError, OSError):
+                        case['visual_input_check'] = 'image analysis unavailable; review'
             if name == 'control' and refresh:
                 case.update(status='PASS', present_api=api, notes=case['notes'] + 'control window and stream only')
             else:
                 case['status'] = 'UNMATCHED'
-                case['notes'] = case.get('notes', '') + 'window seen; confirm gameplay and API'
+                case['notes'] = case.get('notes', '') + 'confirm gameplay and API'
         finally:
             # Always stop this test's application and verify cleanup before reusing the environment, including after a timeout or interruption.
             session['clean'] = False
@@ -567,7 +588,7 @@ def main():
     shared, inventory = preflight(host, names)
     directory = BUILD / 'matrix-results'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    prefix = directory / f'21-{host}-{profile}-{lane}-{options.only or "all"}'
+    prefix = directory / f'{CANDIDATE}-{host}-{profile}-{lane}-{options.only or "all"}'
     output = prefix.with_suffix('.csv')
     signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes())
     if lane != 'gamer' and present(NATIVE_DOLPHIN):
@@ -601,7 +622,7 @@ def main():
     for selected in (['native', 'gamer'] if lane == 'both' else [lane]):
         done = {(pair, number) for previous_lane, pair, number in previous if previous_lane == selected}
         for data in select_cases(profile, inventory, done, lane):
-            case = dict(data, candidate=21, date_utc=datetime.now(timezone.utc).date().isoformat(), host_id=host,
+            case = dict(data, candidate=CANDIDATE, date_utc=datetime.now(timezone.utc).date().isoformat(), host_id=host,
                         host_os=platform.system(), host_arch=platform.machine(), lane=selected)
             name = case['fixture_id']
             errors = []
