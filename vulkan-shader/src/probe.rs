@@ -21,7 +21,7 @@ use crate::Device;
 use ash::vk;
 use ash::vk::Handle;
 use gamer_shader_common::areas::Area;
-use gamer_shader_common::measure::{measure, part_of, Turn};
+use gamer_shader_common::measure::{measure, part_of, Turn, CHANNELS_AS_STORED};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -616,7 +616,9 @@ impl Device {
         let _ = self.core.invalidate_mapped_memory_ranges(&[range]);
         let (width, height) = (kit.extent.width as usize, kit.extent.height as usize);
         let pixels = std::slice::from_raw_parts(kit.mapped as *const u8, width * height * 4);
-        let measured = measure(pixels, width, height, false);
+        // A program that shows a picture's colours exchanged is not followed yet, so it is left alone.
+        let measured = measure(pixels, width, height, false)
+            .filter(|found| found.channels == CHANNELS_AS_STORED);
         let Some(pending) = state.pending.take() else {
             return;
         };

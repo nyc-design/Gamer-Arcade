@@ -62,7 +62,13 @@ pub struct Placement {
 pub struct Measured {
     pub placement: Placement,
     pub part: [f32; 4],
+    /// For the picture's red, green and blue, the colour in which the program shows each. A
+    /// program may keep a picture with red and blue exchanged and exchange them when it draws
+    /// (melonDS does); `CHANNELS_AS_STORED` is the order of a program that does not.
+    pub channels: [usize; 3],
 }
+
+pub const CHANNELS_AS_STORED: [usize; 3] = [0, 1, 2];
 
 /// Fits a straight line through `values`, which are a colour of the pattern at the pixels from
 /// `first` on along a row or column, and returns the pattern's coordinate, from 0 to 1, at the
@@ -136,14 +142,14 @@ pub fn measure(
     let at = |x: usize, y: usize| {
         let row = if bottom_row_first { height - 1 - y } else { y };
         let index = (row * width + x) * 4;
-        (
+        [
             pixels[index] as i32,
             pixels[index + 1] as i32,
             pixels[index + 2] as i32,
-        )
+        ]
     };
     let lit = |x: usize, y: usize| {
-        let (red, green, blue) = at(x, y);
+        let [red, green, blue] = at(x, y);
         red.max(green).max(blue) >= PROBE_LIT as i32
     };
     // Find roughly where the pattern is, then follow its middle row and column to its edges.
@@ -186,46 +192,68 @@ pub fn measure(
     let (inset_x, inset_y) = (size.0 / 8, size.1 / 8);
     let (west, east) = (at(left + inset_x, middle_y), at(right - inset_x, middle_y));
     let (north, south) = (at(middle_x, top + inset_y), at(middle_x, bottom - inset_y));
-    let red = (east.0 - west.0, south.0 - north.0);
-    let green = (east.1 - west.1, south.1 - north.1);
+    // For each colour, how much it changes across the pattern and down it.
+    let change = |colour: usize| (east[colour] - west[colour], south[colour] - north[colour]);
     let clear = |along: i32, across: i32| along.abs() >= 32 && along.abs() >= 2 * across.abs();
     let start = |rise: f32| if rise < 0.0 { 1.0 } else { 0.0 };
     // The colours between the insets along the middle row and the middle column.
-    let row = |colour: fn((i32, i32, i32)) -> i32| -> Vec<i32> {
+    let row = |colour: usize| -> Vec<i32> {
         let pixels = left + inset_x..=right - inset_x;
-        pixels.map(|x| colour(at(x, middle_y))).collect()
+        pixels.map(|x| at(x, middle_y)[colour]).collect()
     };
-    let column = |colour: fn((i32, i32, i32)) -> i32| -> Vec<i32> {
+    let column = |colour: usize| -> Vec<i32> {
         let pixels = top + inset_y..=bottom - inset_y;
-        pixels.map(|y| colour(at(middle_x, y))).collect()
+        pixels.map(|y| at(middle_x, y)[colour]).collect()
     };
     let along_row = |values: Vec<i32>| edges(&values, left + inset_x, left, right + 1);
     let along_column = |values: Vec<i32>| edges(&values, top + inset_y, top, bottom + 1);
-    let (across, down);
-    let turn = if clear(red.0, red.1) && clear(green.1, green.0) {
-        (across, down) = (
-            along_row(row(|pixel| pixel.0))?,
-            along_column(column(|pixel| pixel.1))?,
-        );
-        let (x, y) = (red.0.signum() as f32, green.1.signum() as f32);
-        Turn {
-            linear: [x, 0.0, 0.0, y],
-            offset: [start(x), start(y)],
+    // The pattern's red rises with x, its green with y, and its blue is full. The program may show
+    // them in other colours, so each order is tried, the stored order first.
+    const ORDERS: [[usize; 3]; 6] = [
+        [0, 1, 2],
+        [2, 1, 0],
+        [1, 0, 2],
+        [0, 2, 1],
+        [1, 2, 0],
+        [2, 0, 1],
+    ];
+    let (mut across, mut down) = ((0.0, 0.0), (0.0, 0.0));
+    let found = ORDERS.into_iter().find_map(|channels| {
+        let (red, green) = (change(channels[0]), change(channels[1]));
+        let full = [west, east, north, south]
+            .iter()
+            .all(|pixel| pixel[channels[2]] >= 224);
+        if !full {
+            return None;
         }
-    } else if clear(red.1, red.0) && clear(green.0, green.1) {
-        // The picture's x runs down the window and its y runs across.
-        (across, down) = (
-            along_column(column(|pixel| pixel.0))?,
-            along_row(row(|pixel| pixel.1))?,
-        );
-        let (x, y) = (red.1.signum() as f32, green.0.signum() as f32);
-        Turn {
-            linear: [0.0, y, x, 0.0],
-            offset: [start(x), start(y)],
+        if clear(red.0, red.1) && clear(green.1, green.0) {
+            (across, down) = (
+                along_row(row(channels[0]))?,
+                along_column(column(channels[1]))?,
+            );
+            let (x, y) = (red.0.signum() as f32, green.1.signum() as f32);
+            let turn = Turn {
+                linear: [x, 0.0, 0.0, y],
+                offset: [start(x), start(y)],
+            };
+            Some((turn, channels))
+        } else if clear(red.1, red.0) && clear(green.0, green.1) {
+            // The picture's x runs down the window and its y runs across.
+            (across, down) = (
+                along_column(column(channels[0]))?,
+                along_row(row(channels[1]))?,
+            );
+            let (x, y) = (red.1.signum() as f32, green.0.signum() as f32);
+            let turn = Turn {
+                linear: [0.0, y, x, 0.0],
+                offset: [start(x), start(y)],
+            };
+            Some((turn, channels))
+        } else {
+            None
         }
-    } else {
-        return None;
-    };
+    });
+    let (turn, channels) = found?;
     let part = [
         across.0.min(across.1),
         down.0.min(down.1),
@@ -238,6 +266,7 @@ pub fn measure(
             turn,
         },
         part: part.map(|edge| edge.clamp(0.0, 1.0)),
+        channels,
     })
 }
 
@@ -270,6 +299,18 @@ mod tests {
             }
         }
         pixels
+    }
+
+    #[test]
+    fn exchanged_colours_are_measured() {
+        let mut pixels = window((640, 480), (37, 51), (400, 300), |x, y| (x, y));
+        for pixel in pixels.chunks_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let measured = measure(&pixels, 640, 480, false).unwrap();
+        assert_eq!(measured.channels, [2, 1, 0]);
+        assert_eq!(measured.placement.turn, Turn::UPRIGHT);
+        assert_eq!(measured.placement.size, (400, 300));
     }
 
     #[test]

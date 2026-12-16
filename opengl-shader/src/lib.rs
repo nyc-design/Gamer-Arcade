@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, Once};
 
 use gamer_shader_common::areas::{screen_areas, Area};
 use gamer_shader_common::control::{self, current_settings, wanted, Settings};
-use gamer_shader_common::measure::{measure, part_of, Placement, Turn};
+use gamer_shader_common::measure::{measure, part_of, Placement, Turn, CHANNELS_AS_STORED};
 use glow::HasContext;
 use librashader::presets::{ShaderFeatures, ShaderPreset};
 use librashader::runtime::gl::{FilterChain, FilterChainOptions, GLImage};
@@ -320,6 +320,23 @@ struct Shown {
     /// The texels of the picture that the program shows. An emulator may show a part of a larger texture
     /// (DuckStation shows a part of the console's video memory).
     region: Area,
+    /// For the picture's red, green and blue, the colour in which the program shows each.
+    channels: [usize; 3],
+}
+
+/// The matrix that puts a picture's stored colours into the colours that the program shows them in, or with
+/// `back` the matrix that undoes that; nine numbers, a column at a time.
+fn colour_matrix(channels: [usize; 3], back: bool) -> [f32; 9] {
+    let mut matrix = [0.0; 9];
+    for (stored, &shown) in channels.iter().enumerate() {
+        let (column, row) = if back {
+            (shown, stored)
+        } else {
+            (stored, shown)
+        };
+        matrix[column * 3 + row] = 1.0;
+    }
+    matrix
 }
 
 /// A measurement is repeated after this many frames, to follow a change of layout inside the program.
@@ -425,6 +442,7 @@ struct CopyProgram {
     turn: Option<glow::UniformLocation>,
     offset: Option<glow::UniformLocation>,
     rectangle: Option<glow::UniformLocation>,
+    colours: Option<glow::UniformLocation>,
     pattern: Option<glow::UniformLocation>,
 }
 
@@ -501,6 +519,7 @@ void main() {{
 uniform vec4 turn;
 uniform vec2 offset;
 uniform vec4 rectangle;
+uniform mat3 colours;
 uniform float pattern;
 in vec2 position;
 out vec4 colour;
@@ -511,6 +530,7 @@ void main() {{
     }}
     vec2 point = rectangle.xy + (mat2(turn.xy, turn.zw) * position + offset) * rectangle.zw;
     colour = texture(source, {coordinate});
+    colour.rgb = colours * colour.rgb;
 }}
 "
         );
@@ -544,19 +564,22 @@ void main() {{
             turn: gl.get_uniform_location(program, "turn"),
             offset: gl.get_uniform_location(program, "offset"),
             rectangle: gl.get_uniform_location(program, "rectangle"),
+            colours: gl.get_uniform_location(program, "colours"),
             pattern: gl.get_uniform_location(program, "pattern"),
         })
     }
 
     /// Draws into the rectangle `target` (x, y, width, height) of the framebuffer that is bound for drawing. A
     /// point of `target`, each coordinate from 0 to 1, shows the point `turn` takes it to in `rectangle` (x, y,
-    /// width, height, each from 0 to 1) of `texture`; `smooth` blends neighbouring texels. Without a source it
-    /// draws the measuring pattern. It leaves its program, vertex array, texture and viewport set.
+    /// width, height, each from 0 to 1) of `texture`; `smooth` blends neighbouring texels, and `colours` is a
+    /// `colour_matrix` for the texel's colours. Without a source it draws the measuring pattern. It leaves its
+    /// program, vertex array, texture and viewport set.
     unsafe fn draw(
         &mut self,
         gl: &glow::Context,
         embedded: bool,
         source: Option<(glow::Texture, Shape, [f32; 4], bool)>,
+        colours: [f32; 9],
         turn: Turn,
         target: [i32; 4],
     ) -> Result<(), String> {
@@ -573,6 +596,7 @@ void main() {{
         gl.active_texture(glow::TEXTURE0);
         gl.uniform_4_f32_slice(program.turn.as_ref(), &turn.linear);
         gl.uniform_2_f32_slice(program.offset.as_ref(), &turn.offset);
+        gl.uniform_matrix_3_f32_slice(program.colours.as_ref(), false, &colours);
         match source {
             Some((texture, shape, rectangle, smooth)) => {
                 gl.bind_texture(shape.target(), Some(texture));
@@ -965,6 +989,7 @@ impl Renderer {
                             &gl,
                             embedded,
                             None,
+                            colour_matrix(CHANNELS_AS_STORED, false),
                             Turn::UPRIGHT,
                             [
                                 area.x as i32,
@@ -1076,6 +1101,7 @@ impl Renderer {
                         placements.extend(measured.map(|measured| Shown {
                             placement: measured.placement,
                             region: part_of(area, measured.part),
+                            channels: measured.channels,
                         }));
                         gl.unmap_buffer(glow::PIXEL_PACK_BUFFER);
                     }
@@ -1195,6 +1221,7 @@ impl Renderer {
                     turn,
                 },
                 region: source,
+                channels: CHANNELS_AS_STORED,
             }],
             areas => areas
                 .iter()
@@ -1206,6 +1233,7 @@ impl Renderer {
                             turn,
                         },
                         region: *area,
+                        channels: CHANNELS_AS_STORED,
                     }
                 })
                 .collect(),
@@ -1360,7 +1388,8 @@ impl Renderer {
         let compose = shape != Shape::Flat
             || placements.len() > 1
             || placements[0].region != whole
-            || placements[0].placement.turn != Turn::UPRIGHT;
+            || placements[0].placement.turn != Turn::UPRIGHT
+            || placements[0].channels != CHANNELS_AS_STORED;
         // The size at which a screen is shown, along the picture's own columns and rows.
         let shown_size = |shown: &Shown| {
             let (width, height) = shown.placement.size;
@@ -1446,6 +1475,7 @@ impl Renderer {
                 &gl,
                 embedded,
                 Some((picture, shape, rectangle, reduction > 1)),
+                colour_matrix(shown.channels, false),
                 turn,
                 [0, 0, input.0 as i32, input.1 as i32],
             )?;
@@ -1504,6 +1534,7 @@ impl Renderer {
                     [0.0, 0.0, 1.0, 1.0],
                     !exact,
                 )),
+                colour_matrix(shown.channels, true),
                 turn.inverse(),
                 [
                     place.x as i32,
