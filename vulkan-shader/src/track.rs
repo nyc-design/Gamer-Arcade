@@ -95,6 +95,8 @@ pub struct Set {
     /// The frame in which the program last wrote this descriptor set.
     written: u64,
     pub entries: Vec<Entry>,
+    /// The images that a shader can write through this set, as (binding, element, view).
+    storage: Vec<(u32, u32, vk::ImageView)>,
 }
 
 /// The bindings of a descriptor set layout, as (binding, type, count).
@@ -546,6 +548,8 @@ pub struct Recording {
     pub clones: Vec<(u64, Clone)>,
     pub pipeline: vk::Pipeline,
     pub sets: [BoundSet; 8],
+    /// The descriptor sets bound for compute shaders, by slot.
+    compute_sets: [vk::DescriptorSet; 8],
     pub binds: u64,
     pub constants: Vec<Constants>,
     pub viewport: Option<vk::Viewport>,
@@ -766,6 +770,58 @@ impl State {
                 kind,
                 info: *info,
             });
+        }
+    }
+
+    /// Records that the program wrote storage image descriptors into `set`, from element `first` of `binding`.
+    pub fn storage_written(
+        &mut self,
+        set: vk::DescriptorSet,
+        binding: u32,
+        first: u32,
+        infos: &[vk::DescriptorImageInfo],
+    ) {
+        let entry = self.sets.entry(set).or_default();
+        for (offset, info) in infos.iter().enumerate() {
+            let element = first + offset as u32;
+            entry
+                .storage
+                .retain(|other| (other.0, other.1) != (binding, element));
+            entry.storage.push((binding, element, info.image_view));
+        }
+    }
+
+    /// Records the descriptor sets that the program bound for compute shaders from slot `first` on.
+    pub fn compute_sets_bound(
+        &mut self,
+        command: vk::CommandBuffer,
+        first: u32,
+        sets: &[vk::DescriptorSet],
+    ) {
+        let Some(recording) = self.recordings.get_mut(&command) else {
+            return;
+        };
+        let slots = recording.compute_sets.iter_mut().skip(first as usize);
+        for (slot, set) in slots.zip(sets) {
+            *slot = *set;
+        }
+    }
+
+    /// Records a run of a compute shader, which may write every storage image bound for it. RetroArch
+    /// turns a game picture of 16 bits for each pixel into one of 32 in this way, with no other write.
+    pub fn dispatched(&mut self, command: vk::CommandBuffer) {
+        let Some(recording) = self.recordings.get(&command) else {
+            return;
+        };
+        let images: Vec<vk::Image> = recording
+            .compute_sets
+            .iter()
+            .filter_map(|set| self.sets.get(set))
+            .flat_map(|set| &set.storage)
+            .filter_map(|(_, _, view)| self.views.get(view).copied())
+            .collect();
+        for image in images {
+            self.touch(image);
         }
     }
 

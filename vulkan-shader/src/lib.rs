@@ -462,6 +462,14 @@ unsafe extern "system" fn update_descriptor_sets(
                     kind,
                     infos,
                 );
+            } else if kind == vk::DescriptorType::STORAGE_IMAGE {
+                let infos = slice(write.p_image_info, write.descriptor_count);
+                state.storage_written(
+                    write.dst_set,
+                    write.dst_binding,
+                    write.dst_array_element,
+                    infos,
+                );
             }
         }
         // The layer does not follow copies, so it no longer knows what the destination holds.
@@ -1106,6 +1114,11 @@ unsafe extern "system" fn cmd_bind_descriptor_sets(
 ) {
     let device = device_of(command);
     let mut replaced = None;
+    if point == vk::PipelineBindPoint::COMPUTE {
+        device
+            .state()
+            .compute_sets_bound(command, first, slice(sets, count));
+    }
     if point == vk::PipelineBindPoint::GRAPHICS {
         let mut state = device.state();
         let state = &mut *state;
@@ -1356,6 +1369,22 @@ unsafe extern "system" fn cmd_set_scissor_with_count(
         }
     }
     (device.core.fp_v1_3().cmd_set_scissor_with_count)(command, count, scissors);
+}
+
+unsafe extern "system" fn cmd_dispatch(command: vk::CommandBuffer, x: u32, y: u32, z: u32) {
+    let device = device_of(command);
+    device.state().dispatched(command);
+    (device.core.fp_v1_0().cmd_dispatch)(command, x, y, z);
+}
+
+unsafe extern "system" fn cmd_dispatch_indirect(
+    command: vk::CommandBuffer,
+    buffer: vk::Buffer,
+    offset: vk::DeviceSize,
+) {
+    let device = device_of(command);
+    device.state().dispatched(command);
+    (device.core.fp_v1_0().cmd_dispatch_indirect)(command, buffer, offset);
 }
 
 unsafe extern "system" fn cmd_draw(
@@ -1772,6 +1801,8 @@ fn device_hook(name: &[u8]) -> Option<*const ()> {
         b"vkCmdSetScissorWithCount" | b"vkCmdSetScissorWithCountEXT" => {
             cmd_set_scissor_with_count as *const ()
         }
+        b"vkCmdDispatch" => cmd_dispatch as *const (),
+        b"vkCmdDispatchIndirect" => cmd_dispatch_indirect as *const (),
         b"vkCmdDraw" => cmd_draw as *const (),
         b"vkCmdDrawIndexed" => cmd_draw_indexed as *const (),
         b"vkCmdDrawIndirect" => cmd_draw_indirect as *const (),
