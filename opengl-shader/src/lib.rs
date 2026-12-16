@@ -326,6 +326,25 @@ struct Shown {
     channels: [usize; 3],
 }
 
+/// A short line for the debugging report, because a test log may keep only the start of a line.
+impl std::fmt::Display for Shown {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (size, turn, region) = (self.placement.size, self.placement.turn, self.region);
+        write!(
+            formatter,
+            "{}x{} turn {:?} texels {}x{} at {},{} colours {:?}",
+            size.0,
+            size.1,
+            turn.linear.map(|entry| entry as i8),
+            region.width,
+            region.height,
+            region.x,
+            region.y,
+            self.channels
+        )
+    }
+}
+
 /// The matrix that puts a picture's stored colours into the colours that the program shows them in, or with
 /// `back` the matrix that undoes that; nine numbers, a column at a time.
 fn colour_matrix(channels: [usize; 3], back: bool) -> [f32; 9] {
@@ -1181,11 +1200,13 @@ impl Renderer {
                 if debug() {
                     if let Some(reason) = failure {
                         eprintln!(
-                            "gamer-opengl-shader: frame {frame}, picture texture {name} not measured: {reason}"
+                            "gamer-opengl-shader: frame {frame}, texture {name} not measured: {reason}"
                         );
                     } else if placements != source.placements {
+                        let shown: Vec<String> = placements.iter().map(Shown::to_string).collect();
                         eprintln!(
-                            "gamer-opengl-shader: frame {frame}, picture texture {name} is shown as {placements:?}"
+                            "gamer-opengl-shader: frame {frame}, texture {name} shown {}",
+                            shown.join("; ")
                         );
                     }
                 }
