@@ -272,9 +272,72 @@ struct SharedTextures {
     frame: u64,
     textures: HashMap<u32, TextureRecord>,
     generations: u64,
+    /// The images that the program copies into the window, which may be done in another context than the one
+    /// that draws into them (Azahar does).
+    stand_ins: HashMap<Attached, StandIn>,
+    /// What a context that never swaps has to report on the control socket.
+    status: Option<String>,
+}
+
+/// What is colour attachment 0 of a framebuffer of the program. Contexts share both kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Attached {
+    Texture(u32),
+    Renderbuffer(u32),
+}
+
+/// A draw into an image with at most this many draws in a frame puts the window's picture together; more are the
+/// game's own rendering. The Vulkan layer has the same rule and number.
+const COMPOSITION_DRAWS: u32 = 8;
+/// An image that was not copied into the window for this many frames no longer stands in for it.
+const STAND_IN_FRAMES: u64 = 120;
+/// A copy into the window follows the draws into its source by at most this many frames.
+const COPY_FRAMES: u64 = 3;
+
+/// An image that the program copies into the window. What the program draws into it is what the window shows, so
+/// a draw into it that reads a game picture is treated as a draw into the window.
+#[derive(Clone, Copy, Default)]
+struct StandIn {
+    copied_frame: u64,
+    /// The frame that `draws` counts the draws of, and the count of the frame before.
+    counted_frame: u64,
+    draws: u32,
+    draws_before: u32,
+    /// The last frame in which a draw into the image got a preset's output; None before the first.
+    shaded_frame: Option<u64>,
 }
 
 impl SharedTextures {
+    /// Notes a copy of `image` into the window. Returns whether a draw into `image` lately got a preset's output,
+    /// which the copy must then leave as it is.
+    fn copied(&mut self, image: Attached) -> bool {
+        let frame = self.frame;
+        let stand_in = self.stand_ins.entry(image).or_default();
+        stand_in.copied_frame = frame;
+        stand_in
+            .shaded_frame
+            .is_some_and(|shaded| frame - shaded <= COPY_FRAMES)
+    }
+
+    /// Notes a draw into `image`. Returns whether that draw puts the window's picture together.
+    fn drawn(&mut self, image: Attached) -> bool {
+        let frame = self.frame;
+        let Some(stand_in) = self.stand_ins.get_mut(&image) else {
+            return false;
+        };
+        if frame - stand_in.copied_frame > STAND_IN_FRAMES {
+            self.stand_ins.remove(&image);
+            return false;
+        }
+        if stand_in.counted_frame != frame {
+            stand_in.draws_before = stand_in.draws;
+            stand_in.draws = 0;
+            stand_in.counted_frame = frame;
+        }
+        stand_in.draws += 1;
+        stand_in.draws.max(stand_in.draws_before) <= COMPOSITION_DRAWS
+    }
+
     fn record(&mut self, name: u32) -> &mut TextureRecord {
         let generations = &mut self.generations;
         self.textures.entry(name).or_insert_with(|| {
@@ -722,8 +785,10 @@ struct Renderer {
     draw_framebuffer: u32,
     read_framebuffer: u32,
     /// The texture that is colour attachment 0 of each framebuffer of the program.
-    attachments: HashMap<u32, u32>,
+    attachments: HashMap<u32, Attached>,
     shared: Arc<Mutex<SharedTextures>>,
+    /// The frame in which `free_deleted_sources` last ran.
+    tidied_frame: u64,
     /// For each program object, the texture units that its samplers read and the frame in which that was asked.
     samplers: HashMap<u32, (u64, Vec<(u32, Shape)>)>,
     sources: HashMap<u32, Source>,
@@ -844,6 +909,7 @@ impl Renderer {
             read_framebuffer: 0,
             attachments: HashMap::new(),
             shared: ContextGroups::textures_of(context),
+            tidied_frame: 0,
             samplers: HashMap::new(),
             sources: HashMap::new(),
             framebuffers: None,
@@ -945,13 +1011,26 @@ impl Renderer {
     /// read two, as SameBoy does to mix a frame with the one before). `repeat_draw` makes the program's draw once
     /// more; a probe uses it to measure where a picture is shown. Returns what `after_draw` must put back.
     unsafe fn before_draw(&mut self, repeat_draw: &dyn Fn()) -> Vec<Substituted> {
-        if self.draw_framebuffer != 0 {
-            if let Some(&attachment) = self.attachments.get(&self.draw_framebuffer) {
-                self.updated(attachment);
+        // A draw into an image that the program copies into the window counts as a draw into the window.
+        let stand_in = match self.draw_framebuffer {
+            0 => None,
+            framebuffer => {
+                let Some(&image) = self.attachments.get(&framebuffer) else {
+                    return Vec::new();
+                };
+                self.changed(image);
+                if !self.shared().drawn(image) {
+                    return Vec::new();
+                }
+                Some(image)
             }
-            return Vec::new();
-        }
-        let Some(window) = self.window_size.filter(|_| self.active()) else {
+        };
+        self.new_frame();
+        let window = match stand_in {
+            None => self.window_size,
+            Some(image) => self.size_of(image),
+        };
+        let Some(window) = window.filter(|_| self.active()) else {
             return Vec::new();
         };
         let gl = self.gl.clone();
@@ -1014,7 +1093,92 @@ impl Renderer {
             }
         }
         gl.active_texture(active_unit);
+        if let (Some(image), false) = (stand_in, substituted.is_empty()) {
+            let mut shared = self.shared();
+            let frame = shared.frame;
+            if let Some(stand_in) = shared.stand_ins.get_mut(&image) {
+                stand_in.shaded_frame = Some(frame);
+            }
+        }
+        self.pass_status_on();
         substituted
+    }
+
+    /// Notes that `image` became colour attachment 0 of `framebuffer`; the name 0 takes the attachment away.
+    fn attach(&mut self, framebuffer: u32, image: Attached) {
+        if framebuffer == 0 {
+            return;
+        }
+        match image {
+            Attached::Texture(0) | Attached::Renderbuffer(0) => {
+                self.attachments.remove(&framebuffer)
+            }
+            image => self.attachments.insert(framebuffer, image),
+        };
+    }
+
+    /// Notes that the program changed the pixels of `image`.
+    fn changed(&mut self, image: Attached) {
+        if let Attached::Texture(name) = image {
+            self.updated(name);
+        }
+    }
+
+    /// Returns the size in pixels of `image`, or None for a texture of a shape that the hook does not read.
+    unsafe fn size_of(&self, image: Attached) -> Option<(u32, u32)> {
+        let gl = &self.gl;
+        match image {
+            Attached::Texture(name) => {
+                let shape = self.shared().textures.get(&name)?.shape;
+                if shape == Shape::Other {
+                    return None;
+                }
+                let previous = gl.get_parameter_texture(shape.binding());
+                gl.bind_texture(shape.target(), texture_handle(name));
+                let size = shape.bound_size(gl);
+                gl.bind_texture(shape.target(), previous);
+                Some(size)
+            }
+            Attached::Renderbuffer(name) => {
+                let previous = gl.get_parameter_renderbuffer(glow::RENDERBUFFER_BINDING);
+                let renderbuffer = std::num::NonZeroU32::new(name).map(glow::NativeRenderbuffer);
+                gl.bind_renderbuffer(glow::RENDERBUFFER, renderbuffer);
+                let side = |parameter: u32| {
+                    gl.get_renderbuffer_parameter_i32(glow::RENDERBUFFER, parameter)
+                        .max(0) as u32
+                };
+                let size = (
+                    side(glow::RENDERBUFFER_WIDTH),
+                    side(glow::RENDERBUFFER_HEIGHT),
+                );
+                gl.bind_renderbuffer(glow::RENDERBUFFER, previous);
+                Some(size)
+            }
+        }
+    }
+
+    /// Takes this context into the frame that the swaps of its group have reached. A context that never swaps,
+    /// because another one shows what it draws, gets its settings and its probes' results here.
+    unsafe fn new_frame(&mut self) {
+        let frame = self.shared().frame;
+        if frame == self.frame {
+            return;
+        }
+        self.read_probes();
+        self.frame = frame;
+        self.settings = current_settings().0;
+        if frame - self.tidied_frame >= PROBE_INTERVAL {
+            self.tidied_frame = frame;
+            self.free_deleted_sources();
+        }
+        self.pass_status_on();
+    }
+
+    /// Hands what this context has to report to the context of its group that swaps next.
+    fn pass_status_on(&mut self) {
+        if let Some(status) = self.status.take() {
+            self.shared().status = Some(status);
+        }
     }
 
     unsafe fn after_draw(&mut self, substituted: Vec<Substituted>) {
@@ -1349,15 +1513,22 @@ impl Renderer {
         destination: (u32, u32),
         bottom_first: bool,
     ) -> Option<ShadedCopy> {
-        if draw_framebuffer != 0 || read_framebuffer == 0 || !self.active() {
-            if draw_framebuffer != 0 {
-                if let Some(&attachment) = self.attachments.get(&draw_framebuffer) {
-                    self.updated(attachment);
-                }
+        if draw_framebuffer != 0 {
+            if let Some(&image) = self.attachments.get(&draw_framebuffer) {
+                self.changed(image);
             }
             return None;
         }
-        let name = *self.attachments.get(&read_framebuffer)?;
+        let image = *self.attachments.get(&read_framebuffer)?;
+        // The image now stands in for the window. When a draw into it got a preset's output, the copy shows it.
+        let shaded_already = self.shared().copied(image);
+        self.new_frame();
+        if shaded_already || !self.active() {
+            return None;
+        }
+        let Attached::Texture(name) = image else {
+            return None;
+        };
         let record = self.game_picture(name)?;
         let shape = record.shape;
         let gl = self.gl.clone();
@@ -1728,7 +1899,8 @@ impl Renderer {
     /// Forgets texture `name`, which the program deleted, and frees what was made for it.
     unsafe fn forget(&mut self, name: u32) {
         self.shared().textures.remove(&name);
-        self.attachments.retain(|_, attachment| *attachment != name);
+        self.attachments
+            .retain(|_, attachment| *attachment != Attached::Texture(name));
         if let Some(mut source) = self.sources.remove(&name) {
             source.free(&self.gl);
             source.probe.free(&self.gl);
@@ -1921,12 +2093,9 @@ impl SavedState {
 unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
     let (settings, version) = current_settings();
     let status = with_renderer(|renderer| {
-        renderer.read_probes();
-        renderer.frame += 1;
         renderer.shared().frame += 1;
-        if renderer.frame.is_multiple_of(PROBE_INTERVAL) {
-            renderer.free_deleted_sources();
-        }
+        renderer.new_frame();
+        renderer.settings = settings;
         if debug() && renderer.frame.is_multiple_of(120) {
             let calls = CALLS.lock().map(|mut calls| std::mem::take(&mut *calls));
             let shared = renderer.shared();
@@ -1951,19 +2120,30 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
                 "gamer-opengl-shader: frame {frame}, attachments {:?}",
                 renderer.attachments
             );
+            let stand_ins: Vec<String> = shared
+                .stand_ins
+                .iter()
+                .map(|(image, stand_in)| {
+                    let shaded = stand_in.shaded_frame.is_some();
+                    format!(
+                        "{image:?} with {} draws, shaded {shaded}",
+                        stand_in.draws_before
+                    )
+                })
+                .collect();
+            eprintln!("gamer-opengl-shader: frame {frame}, copied into the window: {stand_ins:?}");
             eprintln!(
                 "gamer-opengl-shader: frame {frame}, calls {:?}",
                 calls.unwrap_or_default()
             );
         }
-        renderer.settings = settings;
         renderer.window_size = binding.drawable_size(display, drawable);
-        if debug() {
-            if let Some(status) = &renderer.status {
-                eprintln!("gamer-opengl-shader: status: {status}");
-            }
+        renderer.pass_status_on();
+        let status = renderer.shared().status.take();
+        if let (true, Some(status)) = (debug(), &status) {
+            eprintln!("gamer-opengl-shader: status: {status}");
         }
-        renderer.status.take()
+        status
     });
     control::applied(version, status.flatten());
 }
@@ -2346,8 +2526,8 @@ pub unsafe extern "C" fn glBindFramebuffer(target: c_uint, framebuffer: c_uint) 
     });
 }
 
-/// Notes that `texture` became colour attachment 0 of the framebuffer bound to `target`.
-unsafe fn attached(target: c_uint, attachment: c_uint, texture: c_uint) {
+/// Notes that `image` became colour attachment 0 of the framebuffer bound to `target`.
+unsafe fn attached(target: c_uint, attachment: c_uint, image: Attached) {
     if attachment != GL_COLOR_ATTACHMENT0 {
         return;
     }
@@ -2357,37 +2537,48 @@ unsafe fn attached(target: c_uint, attachment: c_uint, texture: c_uint) {
         } else {
             renderer.draw_framebuffer
         };
-        if framebuffer != 0 {
-            renderer.attachments.insert(framebuffer, texture);
-        }
+        renderer.attach(framebuffer, image);
     });
 }
 
-/// Notes that `texture` became colour attachment 0 of `framebuffer`, which the program named in the call.
-unsafe fn attached_to(framebuffer: c_uint, attachment: c_uint, texture: c_uint) {
-    if attachment == GL_COLOR_ATTACHMENT0 && framebuffer != 0 {
-        with_renderer(|renderer| renderer.attachments.insert(framebuffer, texture));
+/// Notes that `image` became colour attachment 0 of `framebuffer`, which the program named in the call.
+unsafe fn attached_to(framebuffer: c_uint, attachment: c_uint, image: Attached) {
+    if attachment == GL_COLOR_ATTACHMENT0 {
+        with_renderer(|renderer| renderer.attach(framebuffer, image));
     }
 }
+
+traced_function!(
+    glFramebufferRenderbuffer,
+    c"glFramebufferRenderbuffer",
+    (target: c_uint, attachment: c_uint, kind: c_uint, renderbuffer: c_uint),
+    attached(target, attachment, Attached::Renderbuffer(renderbuffer))
+);
+traced_function!(
+    glNamedFramebufferRenderbuffer,
+    c"glNamedFramebufferRenderbuffer",
+    (framebuffer: c_uint, attachment: c_uint, kind: c_uint, renderbuffer: c_uint),
+    attached_to(framebuffer, attachment, Attached::Renderbuffer(renderbuffer))
+);
 
 // Layer 0 of a layered texture is where the hook reads its picture, so another layer is no attachment to it.
 traced_function!(
     glFramebufferTextureLayer,
     c"glFramebufferTextureLayer",
     (target: c_uint, attachment: c_uint, texture: c_uint, level: c_int, layer: c_int),
-    attached(target, attachment, if layer == 0 { texture } else { 0 })
+    attached(target, attachment, Attached::Texture(if layer == 0 { texture } else { 0 }))
 );
 traced_function!(
     glNamedFramebufferTexture,
     c"glNamedFramebufferTexture",
     (framebuffer: c_uint, attachment: c_uint, texture: c_uint, level: c_int),
-    attached_to(framebuffer, attachment, texture)
+    attached_to(framebuffer, attachment, Attached::Texture(texture))
 );
 traced_function!(
     glNamedFramebufferTextureLayer,
     c"glNamedFramebufferTextureLayer",
     (framebuffer: c_uint, attachment: c_uint, texture: c_uint, level: c_int, layer: c_int),
-    attached_to(framebuffer, attachment, if layer == 0 { texture } else { 0 })
+    attached_to(framebuffer, attachment, Attached::Texture(if layer == 0 { texture } else { 0 }))
 );
 
 /// # Safety
@@ -2410,11 +2601,11 @@ pub unsafe extern "C" fn glFramebufferTexture2D(
     attached(
         target,
         attachment,
-        if texture_target == GL_TEXTURE_2D {
+        Attached::Texture(if texture_target == GL_TEXTURE_2D {
             texture
         } else {
             0
-        },
+        }),
     );
 }
 
@@ -2434,7 +2625,7 @@ pub unsafe extern "C" fn glFramebufferTexture(
         return;
     };
     function(target, attachment, texture, level);
-    attached(target, attachment, texture);
+    attached(target, attachment, Attached::Texture(texture));
 }
 
 /// # Safety
@@ -2781,6 +2972,8 @@ fn replacement_for(name: &CStr, original: GenericFunction) -> GenericFunction {
         b"glCopyImageSubData" => glCopyImageSubData as GenericFunction,
         b"glCreateTextures" => glCreateTextures as GenericFunction,
         b"glBindFramebuffer" => glBindFramebuffer as GenericFunction,
+        b"glFramebufferRenderbuffer" => glFramebufferRenderbuffer as GenericFunction,
+        b"glNamedFramebufferRenderbuffer" => glNamedFramebufferRenderbuffer as GenericFunction,
         b"glFramebufferTexture2D" => glFramebufferTexture2D as GenericFunction,
         b"glFramebufferTexture" => glFramebufferTexture as GenericFunction,
         b"glFramebufferTextureLayer" => glFramebufferTextureLayer as GenericFunction,
