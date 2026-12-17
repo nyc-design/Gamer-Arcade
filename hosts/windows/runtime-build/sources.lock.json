@@ -1,0 +1,241 @@
+{
+  "schema": 1,
+  "name": "winq-emu-alpha10-source-r30",
+  "sourceDateEpoch": 1777269494,
+  "qemu": {
+    "repository": "https://github.com/cmspam/winq-emu-qemu.git",
+    "commit": "2ce303cfbbc8b0e4a7a3c66e27a094a980426d73",
+    "upstream": "https://github.com/qemu/qemu.git",
+    "baseTag": "v11.0.0",
+    "baseCommit": "98b060da3a4f92b2a994ead5b16a87e783baf77c",
+    "license": "GPL-2.0",
+    "patches": [
+      {
+        "file": "patches/qemu/0001-whpx-continue-when-nested-virtualization-is-refused.patch",
+        "sha256": "8dd4e1f9a3dcf6d09e01277262493ffa99ba66f11ba704742b1cd929b4088d57"
+      },
+      {
+        "file": "patches/qemu/0002-restore-bounded-sdl-refresh-intervals.patch",
+        "sha256": "61bc4a8e9a18487a4363241d4d949321758ed1b1fae7bb800cbb4f37f494403a"
+      },
+      {
+        "file": "patches/qemu/0003-usb-explicit-attachment-without-reconnect.patch",
+        "sha256": "2c838d4b4224dd344f9d036f7ea5b7d216a92cbf45ecefb07f66865698dc347f"
+      },
+      {
+        "file": "patches/qemu/0004-bound-usb-port-path-formatting.patch",
+        "sha256": "59655b858dafd7a6125d886a73174056934c5b492152431ed315052f6197dbea"
+      },
+      {
+        "file": "patches/qemu/0005-restore-windows-socket-handle-protection.patch",
+        "sha256": "3d25a06e9b0eeb11a6781e4655cbee7ce201f2f75f55457f96e9ae4bde0a7623"
+      },
+      {
+        "file": "patches/qemu/0006-preserve-complete-usb-port-identities.patch",
+        "sha256": "f9f89d8454d7bc9cba96f967f4905c9534d5a4210a74404ea933c5727f694f47"
+      },
+      {
+        "file": "patches/qemu/0007-report-native-file-drops.patch",
+        "sha256": "7711bd1ac183d09ed2c6f75c8b0e688a314881efa4a94ad379acd4b851e8c0ab"
+      },
+      {
+        "file": "patches/qemu/0008-preserve-windows-share-unicode-and-times.patch",
+        "sha256": "47b9e13191858cdeefaa7407d4049e273dd8888cfc472008b70d431cea9ef14f"
+      },
+      {
+        "file": "patches/qemu/0009-use-utf8-for-windows-runtime-paths.patch",
+        "sha256": "635c48e6d10ddc80ac3a068f275b877c51e062d188986fdd86ebb775a0a74670"
+      },
+      {
+        "file": "patches/qemu/0010-reset-sdl-scanout-before-destroying-secondary-window.patch",
+        "sha256": "2e74e6c99704e1c1894e3702f2756dfed0609fcb8a9c8b9628bfde0ca53a15a6"
+      },
+      {
+        "file": "patches/qemu/0011-ignore-stale-sdl-window-input.patch",
+        "sha256": "1e2054dbd2ac37f37fa7163af269c3629c386a6f5ead3a618ef544b6ef641bdf"
+      },
+      {
+        "file": "patches/qemu/0012-share-secondary-sdl-gl-contexts.patch",
+        "sha256": "ae3aea46f9ab12f06b9efde0f874f94c4515009c933ebc138abf4bb00f1057e8"
+      },
+      {
+        "file": "patches/qemu/0013-select-sdl-audio-devices.patch",
+        "sha256": "7892f3acacb15b7c929af94989fc3d249e329e147b1467d31f8907f57e088be7"
+      },
+      {
+        "file": "patches/qemu/0014-forward-windows-pinch.patch",
+        "sha256": "78ab8edc25822a0073b32ac2a99da92e7ff8b1b481c31651337ded4c169dbbd2"
+      },
+      {
+        "file": "patches/qemu/0015-reclaim-free-guest-pages-on-whpx.patch",
+        "sha256": "b262c8348f25fde5cc7526276e1f59ba559df2076e413a69949506e3f0790d74"
+      },
+      {
+        "file": "patches/qemu/0016-live-sdl-audio-routes.patch",
+        "sha256": "f7ea4393afdc6bd97604c4d2dbb015600c4ffd98cbcffc05d2bcdfd7493e6eb2"
+      },
+      {
+        "file": "patches/qemu/0017-defer-idle-sdl-playback-open.patch",
+        "sha256": "81a20e6bb025eccaf9edc5f4f13a0b3d3d3a4a799a377ac00eb64dabce2ed221"
+      },
+      {
+        "file": "patches/qemu/0018-preserve-precise-sdl-scroll.patch",
+        "sha256": "ef1400c2cd50f6898b33bae4676cf0aad20eca577f3b2146b956da4339f17496"
+      },
+      {
+        "file": "patches/qemu/0019-honor-whpx-cpu-model.patch",
+        "sha256": "264a2fea4309e2b8f445a4cf590d87333c5c232b3dcdc5d5506ace9e71a18cc2"
+      },
+      {
+        "file": "patches/qemu/0020-allow-external-sdl-keyboard-hook.patch",
+        "sha256": "6040a630c9961a1c70c7686aa8bb943e4f1c1c4ed04f64e41d73e92882050788"
+      },
+      {
+        "file": "patches/qemu/0021-detach-windows-ime-from-graphic-consoles.patch",
+        "sha256": "5c7a87f18a40a7c22b58ba7e70918ae2b9f7f571400aff6bf3ad05119488bb4e"
+      },
+      {
+        "file": "patches/qemu/0022-keep-sdl-capture-running-without-a-microphone.patch",
+        "sha256": "94835ab3e9fe7bf348401ff5d50424f8c116511ef60c138e4de7e73fb4461cec"
+      },
+      {
+        "file": "patches/qemu/0023-show-guest-cursors-in-sdl-windows.patch",
+        "sha256": "1305bb5e384cba185b4259a2935b0528404c18ee38d10e9084d25cac346e4bde"
+      },
+      {
+        "file": "patches/qemu/0024-raise-windows-fd-setsize-for-slirp.patch",
+        "sha256": "ba94ed3e314c9388aeba6e888747d92e797f1c98c9c546b4ed71a76f10163059"
+      },
+      {
+        "file": "patches/qemu/0025-fail-fast-on-missing-sdl-audio-endpoints.patch",
+        "sha256": "523fb8cc79554c6fa479ba4a52147834df458b1e5993bbd88bbc9f1d7ff399e8"
+      },
+      {
+        "file": "patches/qemu/0026-hold-sdl-windows-for-the-launcher.patch",
+        "sha256": "3b642a54044889744f1304e40831817e5caedba2b46f034a20e7460009bc8c6a"
+      },
+      {
+        "file": "patches/qemu/0027-make-full-screen-sdl-starts-resizable.patch",
+        "sha256": "2cd9dc9f3a8346a8882a0129261e200a08c178916308a4f1fc1c39e88553ab49"
+      },
+      {
+        "file": "patches/qemu/0028-judge-sdl-hotkeys-by-their-key-events.patch",
+        "sha256": "81231bd448cb757b5eef020e9c49ae3a32131547370c945c8f689c0d676b11b4"
+      },
+      {
+        "file": "patches/qemu/0029-keep-the-window-size-after-full-screen.patch",
+        "sha256": "60ca6c1fdcae52f2279ae4e1a98a437c9e52fb67cc510a3974e62fd409d3cbe2"
+      },
+      {
+        "file": "patches/qemu/0030-show-held-windows-with-their-first-frame.patch",
+        "sha256": "8d52ad788eaec6e389f0939ba1e8f8d2dc54a7560b9d294446c00f58a44cb10d"
+      },
+      {
+        "file": "patches/qemu/0031-keep-reconnecting-chardevs-from-aborting.patch",
+        "sha256": "522888a73f627234590150caf5aeb809a7586965d88d9045ffd87f5a088f0188"
+      },
+      {
+        "file": "patches/qemu/0032-power-down-guest-when-launcher-exits.patch",
+        "sha256": "d650e7253d3db69ac082d892624271e5c4cc5b19358962c991dfe41c8b2bba8a"
+      },
+      {
+        "file": "patches/qemu/0033-hold-the-guest-picture-through-full-screen-switches.patch",
+        "sha256": "884ed8dafecce6bbff71dae7e110745a99b76a76e4b142c773f5debe9d32a7fd"
+      },
+      {
+        "file": "patches/qemu/0034-show-the-guest-unscaled-in-a-grown-full-screen-window.patch",
+        "sha256": "9f445bae8dffe5045d4c9a558d9a561049e9270639cc834f542a2c371589a095"
+      },
+      {
+        "file": "patches/qemu/0035-keep-ring-fences-from-retiring-shared-timeline-fences.patch",
+        "sha256": "dc868c18a92edfaf9f6c98833f2a2b60465c1451b6fe75fe59241fb76ccae6fb"
+      },
+      {
+        "file": "patches/qemu/0036-reclaim-discarded-sparse-file-ranges.patch",
+        "sha256": "2d32845bd8725dfce2cfb83dd074850a809b2c7c04cf9f25476701afa68a1268"
+      }
+    ]
+  },
+  "virglrenderer": {
+    "repository": "https://github.com/cmspam/winq-emu-virglrenderer.git",
+    "commit": "e80354b8f5a0dedc62374b905a181874682659cc",
+    "upstream": "https://gitlab.freedesktop.org/virgl/virglrenderer.git",
+    "baseTag": "1.3.0",
+    "baseCommit": "ca50e008863837e094747a69974dde3ae148aeaa",
+    "license": "MIT",
+    "patches": [
+      {
+        "file": "patches/virglrenderer/0001-resolve-windows-handle-tokens-before-crt.patch",
+        "sha256": "0419c3e3e8ada85e7777a8beb0d8e9f9bb918c904bb33546039161ef74e05d73"
+      },
+      {
+        "file": "patches/virglrenderer/0002-import-windows-host-memory-for-internal-resources.patch",
+        "sha256": "403f60a2a00cf65b860e5bec8b98483e00056949d945bb4174a46b6416f5cc53"
+      },
+      {
+        "file": "patches/virglrenderer/0003-preserve-device-local-resources-until-memory-binding.patch",
+        "sha256": "7dbf0722d095de28c7ff2efdab57dbe2af63217b54f9b5c363ae1ffd49e4519d"
+      },
+      {
+        "file": "patches/virglrenderer/0004-avoid-intel-windows-mutable-buffer-mapping.patch",
+        "sha256": "87f52cd0cbe0f3cec3bb30e94f718c3df622b9a34cfccab8f21ca61f3c98cab1"
+      },
+      {
+        "file": "patches/virglrenderer/0005-batch-intel-windows-buffer-uploads.patch",
+        "sha256": "af35a04151d4e9d14ed0c86ba3741a45e0af6e47c8ced747e7523dc1eab8a34d"
+      },
+      {
+        "file": "patches/virglrenderer/0006-honor-venus-row-pitch-in-windows-gl-imports.patch",
+        "sha256": "775fd221c5a02eb641f6a6004da0e850e38914d51596e3131fb50ac23eadfd9d"
+      },
+      {
+        "file": "patches/virglrenderer/0007-swap-bgra-in-windows-memory-object-imports.patch",
+        "sha256": "916f9b653f9ed72730c9104f8e85df0ef61fd76679ce857d93b0e74da84f6bc1"
+      },
+      {
+        "file": "patches/virglrenderer/0008-compile-storage-buffer-shaders-as-glsl-430.patch",
+        "sha256": "717350fa4fa96bff69c90b8b694eab4096054a311db0ff233ed18ff5a0062bbf"
+      },
+      {
+        "file": "patches/virglrenderer/0009-join-venus-workers-without-the-workers-lock.patch",
+        "sha256": "106ff0a56f7f4e4dc498cf364f857f215fd06ac2171b96efbdd621c1db8c2b9b"
+      },
+      {
+        "file": "patches/virglrenderer/0010-send-fd-count-on-failed-resource-replies.patch",
+        "sha256": "d42f35dc1351b80da603c9021d8ac2ff634fa704a7f9fe63dbe6e5676a4d4164"
+      },
+      {
+        "file": "patches/virglrenderer/0011-probe-importable-host-visible-memory-types.patch",
+        "sha256": "cf99b2623885b76c64a8c78074c9116743ba9158b8b7f6c96214903276619f7f"
+      },
+      {
+        "file": "patches/virglrenderer/0012-log-venus-resource-and-host-memory-failures.patch",
+        "sha256": "9d7774c66ea4344d81746d0ba131ce768c15cf2ebf53a4a1e0436ed01ef8404f"
+      },
+      {
+        "file": "patches/virglrenderer/0013-encode-from-gpu-planes-through-dx-interop.patch",
+        "sha256": "1fc79b9c10555489392126183689d9fb2b591e68a983ebc6319813ff28d28009"
+      },
+      {
+        "file": "patches/virglrenderer/0014-honour-guest-crop-and-idr-period-in-encoder.patch",
+        "sha256": "8b4b44af38db3aabe439e2c41189097c704dac91bbb90c464a7c54bc03d32380"
+      },
+      {
+        "file": "patches/virglrenderer/0015-finish-encodes-beside-the-main-loop.patch",
+        "sha256": "ef3733e9ec99fd9dc7cbcb101b39176af1f32ea7205968bac6c200977f04f07d"
+      },
+      {
+        "file": "patches/virglrenderer/0016-retire-encode-fences-on-the-context-ring.patch",
+        "sha256": "b6de55b1dc44bf6460852a75fdad9a7f8bdc2f2ba07dd57421fb925e0a4ba8c8"
+      },
+      {
+        "file": "patches/virglrenderer/0017-low-latency-off-where-the-encoder-overlaps.patch",
+        "sha256": "9b32c6ed108040bca9ba01faa415be81b8b0c6ac29786686954f7e4f540a3fb8"
+      },
+      {
+        "file": "patches/virglrenderer/0018-give-set-vertex-input-a-real-address-for-an-empty-array.patch",
+        "sha256": "c39c821672580f55404dcc0435646a33ce5b73f5abfa16a996b42121de2e7121"
+      }
+    ]
+  }
+}

@@ -24,15 +24,11 @@ The guest's figures are compared with the display mode's limit of 165 frames a s
 
 ### 2. Reproducible Mac runtime build
 
-The two patches in `docs/research/patches/omacvm-runtime/` are applied by hand in a kept build tree on the Mac. Write a script under `scripts/research/mac-guest/` that runs OmacVM's pinned `build-qemu-gpu-runtime.sh`, applies both patches, rebuilds, fixes the library references and signs the result. The commands are in that folder's README and in the checkpoint document. Then rerun OmacVM's own virgl video regression tests (`app/runtime/Tests/virgl/`) on the patched build and record the result. Branch: `runtime/guest-image`.
-
-### 3. One source for the Windows renderer patches
-
-`docs/research/patches/winq-virglrenderer/` holds copies of patches 0010–0015, while the fork `nyc-design/try-omarchy-windows` (branch `gamer/venus-map-fix`) holds 0010–0017 and is what gets built. Remove the copies and leave a README that points to the fork, so the two cannot drift apart. Branch: `docs/mac-vm-runtime`.
+Verify `hosts/macos/build.sh` and the upstream video regression tests against the frozen Mac snapshot before promotion. Both host recipes and the only Windows renderer patch set now live under `hosts/`.
 
 ### 4. Old releases
 
-Only these prereleases are in use: `gamer-renderer-r31-g12` and `gamer-runtime-r31-g13` on the fork, and the newest `gamer-mesa-*` and `gamer-image-draft-*` on `nyc-design/Gamer`. List the older ones (`gamer-renderer-r31-g1` to `g6`, `gamer-probe-*`, `gamer-pf-probe-1`, earlier image drafts, `gamer-mesa-26.3.2-g1`), check that no script or document names them, and ask the user before deleting them.
+Preserve the rollback releases listed in the [current status](../arcade-status.md) and any whose consumers have not been checked. List the older ones (`gamer-renderer-r31-g1` to `g6`, `gamer-probe-*`, `gamer-pf-probe-1`, earlier image drafts, `gamer-mesa-26.3.2-g1`), check that no script or document names them, and ask the user before deleting them.
 
 ### 5. Stale documents
 
