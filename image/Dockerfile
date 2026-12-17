@@ -24,7 +24,9 @@ RUN sed -i 's/^CheckSpace/#CheckSpace/; /^\[options\]/a DisableSandbox' /etc/pac
  && (pacman -Rdd --noconfirm linux-firmware linux-firmware-whence || pacman -Rdd --noconfirm linux-firmware || true)
 
 FROM archlinux:base AS base-amd64
-RUN pacman-key --init && pacman-key --populate archlinux
+RUN pacman-key --init && pacman-key --populate archlinux \
+ && sed -i '/^#\[multilib\]$/,+1s/^#//' /etc/pacman.conf \
+ && pacman-conf --repo-list | grep -qx multilib
 
 FROM base-${TARGETARCH} AS base
 RUN pacman -Syu --noconfirm && pacman -Scc --noconfirm
@@ -47,19 +49,27 @@ ARG MESA_ARCH_TAG=1-26.3.2-1
 ARG MESA_VERSION=26.3.2
 COPY --chown=builder docs/research/patches/mesa/*.patch /home/builder/gamer-mesa-patches/
 RUN if [ "$TARGETARCH" = amd64 ]; then \
-      git clone --depth 1 --branch "$MESA_ARCH_TAG" https://gitlab.archlinux.org/archlinux/packaging/packages/mesa.git mesa-pkg; \
+      for package in mesa lib32-mesa; do \
+        git clone --depth 1 --branch "$MESA_ARCH_TAG" "https://gitlab.archlinux.org/archlinux/packaging/packages/$package.git" "$package-pkg" || exit 1; \
+      done; \
     else \
       git clone --depth 1 --filter=blob:none --sparse https://github.com/archlinuxarm/PKGBUILDs.git alarm \
       && git -C alarm sparse-checkout set extra/mesa && cp -r alarm/extra/mesa mesa-pkg \
       && sed -i "s/^pkgver=.*/pkgver=$MESA_VERSION/" mesa-pkg/PKGBUILD; \
     fi
-WORKDIR /home/builder/mesa-pkg
-RUN makepkg --syncdeps --noconfirm --nobuild --skipinteg --ignorearch \
- && cd src/mesa-*/ \
- && for patch in /home/builder/gamer-mesa-patches/*.patch; do echo "applying $patch"; patch -p1 < "$patch" || exit 1; done
-RUN makepkg --noextract --nocheck --skipinteg --ignorearch --noconfirm \
- && mkdir /home/builder/out && mv ./*.pkg.tar.* /home/builder/out/ \
- && rm -f /home/builder/out/*-debug-*
+# makepkg checks the source signature against the fingerprints in each PKGBUILD.
+RUN curl -fsSL https://docs.mesa3d.org/release-maintainers-keys.asc -o mesa-keys.asc \
+ && gpg --batch --import mesa-keys.asc
+# Clean each build before starting the next one so the runner only needs one Mesa build tree.
+RUN set -eu; mkdir out; \
+    for recipe in *-pkg; do ( \
+      cd "$recipe"; \
+      makepkg --syncdeps --noconfirm --nobuild --ignorearch; \
+      for patch in ../gamer-mesa-patches/*.patch; do patch -d src/mesa-*/ -p1 < "$patch"; done; \
+      makepkg --noextract --clean --ignorearch --noconfirm; \
+      mv ./*.pkg.tar.* ../out/; \
+    ); done; \
+    rm -f out/*-debug-*
 
 # The Mesa packages come from one of two places. MESA_SOURCE=download (the default) takes the
 # packages that .github/workflows/gamer-mesa.yml published for MESA_BUILD, so an image build does
@@ -70,7 +80,7 @@ COPY --from=build-mesa /home/builder/out/ /
 FROM alpine:3.22 AS mesa-packages-fetch
 ARG TARGETARCH
 # Raise MESA_BUILD, then run gamer-mesa.yml, whenever the Mesa version or the patch series changes.
-ARG MESA_BUILD=26.3.2-g7
+ARG MESA_BUILD=26.3.2-g9
 RUN apk add --no-cache curl && mkdir /out \
  && curl -fsSL "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-mesa-$MESA_BUILD/gamer-mesa-$TARGETARCH.tar" | tar -xf - -C /out
 
@@ -163,8 +173,8 @@ RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
     cd /mesa-out && installed="" \
  && for file in *.pkg.tar.*; do \
       name=$(pacman -Qp "$file" | cut -d' ' -f1); \
-      case "$name" in \
-        vulkan-virtio|vulkan-radeon|vulkan-intel|vulkan-nouveau|vulkan-mesa-implicit-layers) ;; \
+      case "${name#lib32-}" in \
+        mesa|vulkan-virtio|vulkan-radeon|vulkan-intel|vulkan-nouveau|vulkan-mesa-implicit-layers) ;; \
         *) pacman -Qq "$name" >/dev/null 2>&1 || continue ;; \
       esac; \
       installed="$installed $file"; \
@@ -174,7 +184,8 @@ RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
  && for driver in virtio radeon intel nouveau; do \
       test -s "/usr/share/vulkan/icd.d/${driver}_icd.json" && test -s "/usr/lib/libvulkan_${driver}.so" || exit 1; \
     done \
- && sed -i '/^#IgnorePkg/a IgnorePkg = mesa vulkan-virtio vulkan-radeon vulkan-intel vulkan-nouveau vulkan-swrast vulkan-mesa-layers vulkan-mesa-implicit-layers' /etc/pacman.conf
+ && printf 'IgnorePkg = %s\n' "$(pacman -Qqp $installed | tr '\n' ' ')" > /etc/gamer-mesa.conf \
+ && sed -i '/^\[options\]/a Include = /etc/gamer-mesa.conf' /etc/pacman.conf
 
 # Punktfunk: upstream's signed package on x86-64, the files compiled above on arm64. The version
 # check fails the build when upstream's repository has moved past PUNKTFUNK_VERSION, so both
@@ -226,4 +237,11 @@ USER gamer
 WORKDIR /home/gamer
 # Session applications load these versioned libraries by name, not by package name.
 RUN python -c 'import ctypes; ctypes.CDLL("libGLU.so.1"); ctypes.CDLL("libminizip.so.1")'
+# The 32-bit loader rejects missing dependencies and wrong ELF classes without needing a GPU.
+RUN if [ "$TARGETARCH" = amd64 ]; then \
+      for library in libGL.so.1 libEGL_mesa.so.0 libvulkan.so.1 \
+                     libvulkan_virtio.so libvulkan_radeon.so libvulkan_intel.so libvulkan_nouveau.so; do \
+        /usr/lib32/ld-linux.so.2 --list "/usr/lib32/$library" || exit 1; \
+      done; \
+    fi
 CMD ["/bin/bash"]
