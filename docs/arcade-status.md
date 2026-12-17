@@ -17,6 +17,8 @@ Two more local pairs used the same configured replay and verified game and movie
 
 **Exclude both pairs.** Desktop composition ran throughout the native samples. Each guest had five system-copy samples. The higher scale increased peak guest GPU use without a corresponding increase in elapsed time. Check CPU scheduling and graphics waits before changing render settings. The internal render target size and matching scene contents still need independent confirmation.
 
+In another 1× replay, the guest scheduler recorded 16.06 seconds of execution and 10 ms of runnable wait for Dolphin's CPU thread over 16.34 seconds. The video thread ran for 5.09 seconds and was waiting on a futex in 251 of 350 samples. The busiest native thread used approximately one core over 16.92 seconds. The native observer did not identify the thread by name or align its samples to the guest interval. The complete logs put emulated intervals 10,001–18,000 at 27.974 seconds native and 38.713 seconds in the guest. Both runs had competing GPU activity and are excluded. Check CPU feature exposure and JIT configuration next. Guest scheduling data cannot show how long Windows kept a virtual CPU off the processor.
+
 ## Windows in-game save and restore, 2026-12-17
 
 Pokémon Blue on RetroArch with Gambatte completed the [Mac save exercise](#streamed-save-and-restore-2026-12-17) on Windows with a separate new game. Both fresh boots used the `a7c477f` disk, `52fe127` renderer and the image's own broker rule. The unshaded launch requested Vulkan. Streamed input moved the player from the console to the plant and selected Save. The received video showed the game saving. The first session uploaded a 32,768-byte battery save through mock WebDAV.
