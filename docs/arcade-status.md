@@ -2,6 +2,10 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Shared application libraries, 2026-12-17
+
+Neither `a943c8f` image listed `glu` or `minizip` as installed. Loading `libGLU.so.1` as `gamer` failed on arm64. The [amd64 loader check](#application-library-checks-2026-12-17) had already found both missing libraries. The shared build now installs the distribution packages and loads both versioned libraries as `gamer` before it can succeed. The seven local image tests passed.
+
 ## Virtual gamepads, 2026-12-17
 
 With one Punktfunk client, RetroArch sometimes opened the source as pad 0 before the broker claimed it. The broker's output then became pad 1. A five-second observer recorded A and B on the output, but the game remained at the title. A separate boot showed that the game user could still read the source's legacy joystick node. Changing permissions in the broker alone was too late.
