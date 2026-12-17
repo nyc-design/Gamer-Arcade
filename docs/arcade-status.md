@@ -2,11 +2,17 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Windows native picture comparison, 2026-12-17
+
+Two fresh boots of the [shared library build](#shared-application-libraries-2026-12-17) used the Windows renderer from `52fe127`. Both selected virgl. The Rice plugin showed coloured blocks in the first stream, as it had in the [earlier Zink trial](#windows-battle-control-2026-12-17). The second boot supplied a snapshot just before the versus transition.
+
+The native Windows Mupen64Plus 2.6.0 bundle loaded copies of the same cup and pre-transition snapshots with its HLE RSP plugin. The built-in `--testshots` command captured the application at 640×480 without recording the desktop. Rice showed noise instead of four cup previews. Glide64mk2 drew the four previews correctly. Both plugins showed noise in two panels during the versus transition. These snapshots are diagnostic controls, not in-game saves. Check the transition against an independent reference before classifying the effect. No plugin override was added to the platform.
+
 ## Windows battle control, 2026-12-17
 
-The pinned amd64 Mupen64Plus 2.6.0 bundle previously stopped at the loader. In fresh Windows guests with the `a943c8f` disk, `52fe127` renderer and PR #46 rule, a diagnostic supplied the [two missing libraries](#application-library-checks-2026-12-17) from Arch archives in temporary storage. The first setup action failed and was discarded. A second boot reached team selection. A third confirmed that the emulator mapped GLU, minizip, the Rice plugin, GLX, Gallium 26.3.2 and the virtio Vulkan driver. The image has not acquired these dependencies.
+The pinned amd64 Mupen64Plus 2.6.0 bundle previously stopped at the loader. In fresh Windows guests with the `a943c8f` disk, `52fe127` renderer and PR #46 rule, a diagnostic supplied the [two missing libraries](#application-library-checks-2026-12-17) from Arch archives in temporary storage. The first setup action failed and was discarded. A second boot reached team selection. A third confirmed that the emulator mapped GLU, minizip, the Rice plugin, GLX, Gallium 26.3.2 and the virtio Vulkan driver. The [later image build](#shared-application-libraries-2026-12-17) includes both dependencies.
 
-The upstream probe sent gamepad input through Punktfunk. In the received Pokémon Stadium video, team selection led to a battle. Health dropped on both sides and one combatant fainted. This is gameplay, but patches of coloured noise appeared on menu and versus screens. Compare the same plugin and scenes with native before assigning a cause. These were compatibility tests, not performance samples. The GPU observer also saw desktop composition and system copies. Separate Windows Dolphin movies navigated the menus but did not reach a battle or a story save.
+The upstream probe sent gamepad input through Punktfunk. In the received Pokémon Stadium video, team selection led to a battle. Health dropped on both sides and one combatant fainted. This is gameplay, but patches of coloured noise appeared on menu and versus screens. See the [native comparison](#windows-native-picture-comparison-2026-12-17). These were compatibility tests, not performance samples. The GPU observer also saw desktop composition and system copies. Separate Windows Dolphin movies navigated the menus but did not reach a battle or a story save.
 
 ## Streamed save and restore, 2026-12-17
 
@@ -89,6 +95,14 @@ Both Windows Eden OpenGL runs logged a failed export for blob 19, a 2 MiB device
 **Mac Eden:** The Vulkan stream stayed at the Nintendo logo after the emulated program broke with `0xE401`. OpenGL initialized Zink 4.6 from bundled Mesa 26.1.1, logged an unaligned physical address and exited during sampling. A separate Null renderer control in the same 4 KiB-page guest reported `Unmapped InvalidateNCE` at zero and exited before the probe finished. That control is not a Vulkan sample. Graphics alone cannot explain all three failures.
 
 **Mac mGBA:** In one current EGL context, the bundled GLES frontend returned an empty version while the system frontend and EGL lookup reported ES 3.2. Using a coherent system GLVND set in the test profile still produced a software fallback dialog. A diagnostic ES 2.0 cap crashed in the bundled Qt code immediately after `XGetVisualInfo`. Neither change belongs in the image. The official AppImage remains the acceptance case.
+
+## Shared application libraries, 2026-12-17
+
+Neither `a943c8f` image listed `glu` or `minizip` as installed. Loading `libGLU.so.1` as `gamer` failed on arm64. The [amd64 loader check](#application-library-checks-2026-12-17) had already found both missing libraries. The shared build now installs the distribution packages and loads both versioned libraries as `gamer` before it can succeed. The seven local image tests passed.
+
+Both local builds of `a7c477f` passed the load check with `glu 9.0.3-3` and `minizip 1:1.4-1`. The M4 also loaded both in an arm64 container without network access. No arm64 game was tested in that container. On Windows the exported amd64 disk booted with the `52fe127` renderer. The running Mupen64Plus 2.6.0 process mapped both libraries from `/usr/lib` without a library path override. The disk used Mesa g7 and selected virgl, not Zink.
+
+The unshaded Rice OpenGL stream showed team selection, a battle and a critical hit. The cup menu and versus screen had coloured blocks. The native Windows 2.6.0 bundle loaded a copy of a guest emulator snapshot. Its Rice plugin reproduced the cup menu corruption in its own 640×480 screenshots. That symptom does not require guest streaming. A snapshot can carry emulated memory across runs, so this does not isolate the cause or prove an in-game save. Desktop GPU activity and diagnostic snapshots exclude performance scoring.
 
 ## Virtual gamepads, 2026-12-17
 
