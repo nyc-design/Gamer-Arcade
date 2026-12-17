@@ -66,6 +66,21 @@ second=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)
 $screens place --window "$first" --screen 0 >/dev/null; $screens place --window "$second" --screen 1 >/dev/null
 hyprctl output remove PF-1 >/dev/null; sleep 2
 check "after a device disconnects, its window is shown beside the other on screen 0" "len(state['screens'])==1 and [w['screen'] for w in state['windows']]==[0,0] and not any(w['fullscreen'] for w in state['windows'])"
+if hyprctl -j clients | python3 -c '
+import json, sys
+monitor, x, y, width, height = map(int, sys.argv[1:])
+tiles = sorted((*window["at"], *window["size"]) for window in json.load(sys.stdin)
+               if window["monitor"] == monitor and window["mapped"] and not window["hidden"])
+(left, top, first_width, first_height), second = tiles
+horizontal = first_height == height and second == (x + first_width, y, width - first_width, height)
+vertical = first_width == width and second == (x, y + first_height, width, height - first_height)
+if (left, top) != (x, y) or not (horizontal or vertical):
+    sys.exit(f"Unexpected tiles: {tiles}")
+' $(monitor 0); then
+    echo "PASS the two game windows fill the output without gaps or overlap"
+else
+    echo "FAIL the two game windows do not tile the output exactly"; failed=1
+fi
 hyprctl output create headless PF-1 >/dev/null; sleep 2
 check "when a device connects again, one window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
 
