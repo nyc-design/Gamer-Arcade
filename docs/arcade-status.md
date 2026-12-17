@@ -8,6 +8,15 @@ The [configured Dolphin movie](#local-movie-controls-2026-12-17) ran again with 
 
 Discard this pair for performance comparisons. Desktop composition used the GPU throughout the native sample. The guest observation included WebView2, system copies and a desktop composition peak of 29.4%. A second run reversed the order. The guest reported 199.96 fps (median 4.738 ms, p95 6.764 ms) and native reported 293.14 fps (3.373 and 3.729 ms). The guest had six system-copy samples. Desktop composition ran in 78 native samples and peaked at 8.8%. Discard this pair too. The reader worked, but there are no uncontaminated pairs from which to calculate a ratio or spread.
 
+Two more local pairs used the same configured replay and verified game and movie digests. Both mapped Vulkan windows stayed at 640×480. The 3× request ran native first. The 1× request ran the guest first. Each pair used a fresh guest without streaming.
+
+| Requested internal scale | Native time for emulated intervals 10,001–18,000 | Guest time for the same intervals | Peak QEMU 3D engine use |
+|---|---:|---:|---:|
+| 1× | 27.407 s | 39.386 s | 29.0% |
+| 3× | 29.519 s | 39.366 s | 66.2% |
+
+**Exclude both pairs.** Desktop composition ran throughout the native samples. Each guest had five system-copy samples. The higher scale increased peak guest GPU use without a corresponding increase in elapsed time. Check CPU scheduling and graphics waits before changing render settings. The internal render target size and matching scene contents still need independent confirmation.
+
 ## Windows in-game save and restore, 2026-12-17
 
 Pokémon Blue on RetroArch with Gambatte completed the [Mac save exercise](#streamed-save-and-restore-2026-12-17) on Windows with a separate new game. Both fresh boots used the `a7c477f` disk, `52fe127` renderer and the image's own broker rule. The unshaded launch requested Vulkan. Streamed input moved the player from the console to the plant and selected Save. The received video showed the game saving. The first session uploaded a 32,768-byte battery save through mock WebDAV.
