@@ -22,6 +22,11 @@ hyprctl output create headless PF-0 >/dev/null
 sleep 1
 $screens watch >/tmp/gamer-screens-watch.log 2>&1 &
 watcher=$!
+# Wait for the socket subscription so the first openwindow event cannot be lost.
+for attempt in $(seq 1 50); do
+    grep -q '^watching ' /tmp/gamer-screens-watch.log && break
+    sleep 0.1
+done
 vkcube --wsi wayland >/dev/null 2>&1 &
 sleep 3
 check "a window that opens alone on a screen is fullscreen" "[(w['screen'], w['fullscreen']) for w in state['windows']]==[(0, True)]"
@@ -35,7 +40,7 @@ check "a second screen takes one spare window, fullscreen" "len(state['screens']
 
 first=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][0]['window'])")
 geometry() { hyprctl -j clients | python3 -c "import json,sys; w=[w for w in json.load(sys.stdin) if w['address']=='$first'][0]; print(w['monitor'], *w['at'], *w['size'])"; }
-monitor() { hyprctl -j monitors | python3 -c "import json,sys; m=sorted([m for m in json.load(sys.stdin) if m['name'].startswith('PF-')], key=lambda m: m['name'])[$1]; print(m['id'], m['x'], m['y'], round(m['width']/m['scale']), round(m['height']/m['scale']))"; }
+monitor() { hyprctl -j monitors | python3 -c "import json,sys; m=sorted([m for m in json.load(sys.stdin) if m['name'].startswith('PF-')], key=lambda m: m['id'])[$1]; print(m['id'], m['x'], m['y'], round(m['width']/m['scale']), round(m['height']/m['scale']))"; }
 expect() { # expect <description> <screen number> <layout>
     $screens place --window "$first" --screen "$2" --layout "$3" >/dev/null; sleep 1
     set -- "$1" "$3" $(monitor "$2") $(geometry)
