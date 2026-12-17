@@ -1,5 +1,7 @@
 import csv
+import io
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,23 @@ import run
 
 @patch.multiple(run, WINDOWS=False, MAC=False)
 class MatrixTests(unittest.TestCase):
+    def test_manifest_pins_the_selected_runtime_from_gamer_arcade(self):
+        tag = 'gamer-runtime-windows-test'
+        arguments = ['make-manifest.py', 'gamer-image-test', '--windows-runtime', tag]
+        archive = 'winq-emu-alpha10-portable.zip'
+        assets = {'assets': [{'name': archive, 'state': 'uploaded', 'digest': 'sha256:' + 'a' * 64}]}
+        listing = 'abc gamer-amd64-vmlinuz\ndef gamer-amd64-initramfs.img\n123 gamer-amd64-rootfs.qcow2.part00'
+        with (patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO) as output,
+              patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], 0, listing), subprocess.CompletedProcess([], 1)]),
+              patch('subprocess.check_output', return_value=json.dumps(assets))):
+            runpy.run_path(str(run.SOURCE / 'scripts/make-manifest.py'))
+        targets = json.loads(output.getvalue())['targets']
+        runtime = targets['windows-x86_64']['runtime']
+        self.assertEqual(runtime['version'], tag)
+        self.assertEqual(runtime['files'][0]['url'], f'https://github.com/nyc-design/Gamer-Arcade/releases/download/{tag}/{archive}')
+        self.assertEqual(runtime['files'][0]['sha256'], 'a' * 64)
+        self.assertNotIn('runtime', targets['linux-x86_64'])
+
     def test_fast_scope_and_resume(self):
         cases = list(run.select_cases('fast', run.FAST, set()))
         self.assertEqual(len(cases), 8)

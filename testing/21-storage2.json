@@ -56,12 +56,12 @@
         ]
       },
       "runtime": {
-        "version": "gamer-runtime-r31-g14",
+        "version": "gamer-runtime-windows-fec7df5",
         "files": [
           {
             "name": "runtime.zip",
-            "url": "https://github.com/nyc-design/try-omarchy-windows/releases/download/gamer-runtime-r31-g14/winq-emu-alpha10-portable.zip",
-            "sha256": "cd1276b7ba99f58e65523178083e00aa5bfa5ae9d20c3d0e3f3f4e6e4a017b32",
+            "url": "https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-runtime-windows-fec7df5/winq-emu-alpha10-portable.zip",
+            "sha256": "20fccf5d722a5159f7096ddfd79a11a373dc8b3ec26c803f54541c610507a2b0",
             "extract": true
           }
         ]

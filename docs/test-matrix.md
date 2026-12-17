@@ -4,7 +4,7 @@ Run the [frozen candidate](arcade-status.md) without fixes. The purpose of the f
 
 ## Run the harness
 
-Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep the pinned artifacts under `~/gamer-build/baseline-21` and private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
+Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
 
 ```sh
 python -B testing/matrix/run.py check --lane gamer
@@ -30,7 +30,7 @@ Each row below has **two separate API cases**, OpenGL and Vulkan, in **both** th
 | Host | Native control | Gamer lane |
 |---|---|---|
 | Mac M4, arm64 | Native macOS build and native stream | Image 21 arm64 on the pinned Mac runtime |
-| Windows Ryzen 5800H, Radeon | Native Windows build and native stream | Image 21 amd64 on r31-g14 |
+| Windows Ryzen 5800H, Radeon | Native Windows build and native stream | Image 21 amd64 on `gamer-runtime-windows-fec7df5` |
 | Linux amd64 and arm64 | Direct desktop Linux build and native stream | Same-architecture image userspace with direct GPU access. Record blocked provisioning rather than counting the desktop twice. |
 
 Repeat on the Legion Go, additional Macs and Linux PCs, including Intel and Nvidia GPUs. A single machine cannot certify an OS. Require a second machine and GPU vendor where available. Report single-vendor coverage explicitly; a second Apple chip is not another vendor.

@@ -23,11 +23,16 @@ subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/build.py'
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
     check.bind(('0.0.0.0', 9777))
 
+default_runtime = base / 'runtime'
+if windows:
+    manifest = json.loads((repository / 'testing/21-storage2.json').read_text())
+    default_runtime = base.parent / 'runtimes' / manifest['targets']['windows-x86_64']['runtime']['version']
+runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', default_runtime)).resolve(strict=True)
+
 # Keep the test state for inspection if boot or shutdown fails. Never point this script at a live state folder.
 state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
 print('Private test state:', state.name, flush=True)
 parameters = state / 'parameters.json'
-runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', base / 'runtime')).resolve(strict=True)
 parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime), 'data_disk_gb': 8}))
 environment = dict(os.environ, GAMER_STATE_DIR=str(state), GAMER_PARAMETERS=str(parameters), PYTHONUTF8='1')
 descriptor = state / 'environment.json'

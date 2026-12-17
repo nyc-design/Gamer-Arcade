@@ -5,7 +5,7 @@
 | ID | Scope and state | Evidence | Suspected cause or next discriminating check |
 |---|---|---|---|
 | B1 | All · verify | Image 19 tests mixed installed files and injected shaders. Current agents are staged separately from existing installations. | Verify the running agent hash, served procedure set, active runtime and image before each round. Confirm stop within the configured timeout and relaunch after a stale socket. |
-| B2 | Mac · open | Runtime is a fingerprinted snapshot, not a reproducible release. | Manual patching and library copies remain. Compare a future clean build with the snapshot and rerun the host video tests. |
+| B2 | Mac · open | Runtime is a fingerprinted snapshot, not a reproducible release. | Compare a clean [Mac build](../hosts/README.md) with the snapshot and rerun the host video tests. |
 | B3 | Linux · blocked | Local boot checks an existing Punktfunk service. It does not start an isolated image. | Inventory real amd64 and arm64 hosts, GPU access, input, FUSE and user services. Record which provisioning checks fail. |
 | B4 | Integration · verify | Frozen agent and mock use `enrol`. [PR 21](https://github.com/nyc-design/Gamer-Arcade/pull/21) proposed `enroll` and a new state filename. | Check the backend contract and migration of existing credentials together before changing either side. |
 | B5 | Coverage · blocked | No second vendor or complete Linux run. Older runs had wrong packages, keys, overrides and displays. | Verify the fixture inventory, comparable native builds and client output. Include the Legion Go and record exact unavailable combinations. |
@@ -27,7 +27,7 @@
 ## Host storage
 
 - **S2 · Windows snapshots:** The cleanup found 31 temporary files totaling 12.2 GB after crashes. A private per-state QEMU temp folder contained the interrupted snapshot. Subsequent boot reclaimed it. Verify cancellation before the environment descriptor is published separately. Never sweep system temp or unlink an active disk.
-- **S3 · Persistent allocation:** The Mac reclaimed space with discard forwarding and shutdown trim. Windows r31-g14 reported a successful 16 MiB discard on a disposable sparse raw disk, but `fsutil sparse queryrange` still reported 16 MiB allocated. The first sector remained nonzero. Resolve in the Windows storage backend and verify physical bytes before enabling discard there. Preserve cached packages, identity and pending saves.
+- **S3 · Persistent allocation:** Windows r31-g14 acknowledged discard without releasing bytes. The [storage2 candidate](arcade-status.md) reclaimed the 16 MiB range on Windows and about 128 MiB per clean VM shutdown on both hosts. Confirm on additional filesystems and machines. Preserve cached packages, identity and pending saves.
 
 ## Round review
 

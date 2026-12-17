@@ -31,7 +31,9 @@ ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
 # Keep runtime and procedure changes separate from the original image 21 smoke rows.
 CANDIDATE = '21-storage2'
-RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', BASE / 'runtime')).resolve()
+TARGETS = json.loads((TESTING / f'{CANDIDATE}.json').read_text())['targets']
+DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
+RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
 SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', '/Applications/Dolphin.app/Contents/MacOS/Dolphin' if MAC else
@@ -119,7 +121,7 @@ def preflight(host, cases):
     if not (MAC or WINDOWS):
         shared.append('Linux isolated environment not provisioned')
     else:
-        manifest = json.loads((TESTING / 'baseline-21.json').read_text())['targets'][host]
+        manifest = TARGETS[host]
         pins = {BASE / 'image' / entry['name']: entry.get('sha256') or (
             'f346122e892cb338d46db011c91c95433685b07461736625335c255d1a8f7180' if MAC else entry['parts'][0]['sha256'])
             for entry in manifest['image']['files']}

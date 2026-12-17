@@ -1,8 +1,14 @@
-# Arcade status · 2026-12-16
+# Arcade status · 2026-12-17
 
-**The active test candidate is `21-storage1`, not a performance acceptance build.** Keep the original image, runtimes and agents from baseline 21. Use the 13 procedures merged in PR 31 at `28e551f` and the [matrix runner](test-matrix.md#run-the-harness). Only the harness and storage lifecycle are exempt from the [freeze](gaps.md).
+**The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
-## Harness validation, 2026-12-16
+## Storage and build consolidation, 2026-12-17
+
+The [host recipes](../hosts/README.md) now live here. The first Windows release is a verified copy of run `49933978971`, with corresponding source and all 54 patch hashes checked. Both Windows I/O modes reclaimed 16 MiB from an 18 MiB sparse test file. Adjacent data and file length were unchanged. Nonsparse files and disabled discard retained their allocation.
+
+At `a3aaf93`, [three disposable boots](../testing/storage/verify_vm.py) per host verified persistent data, a fresh root and reclamation of about 128 MiB per clean shutdown. Windows took 82.4 s including a forced crash and recovery of a 22,216,704-byte snapshot. Mac took 42.1 s. The initial Mac measurement failed while allocation was still changing, so the test now waits for initial writes to settle without lowering the reclamation threshold. No private VM state remained. These checks do not certify other machines or GPU vendors.
+
+## Earlier `21-storage1` harness validation, 2026-12-16
 
 Both hosts used an isolated agent process and separate state, not the live tray installation. At `db34d9b`, both pinned shader presets and the versioned Switch inputs passed preflight. Times are totals for each host. The fast suite used eight streamed cases at 60 Hz.
 
@@ -27,13 +33,13 @@ The unmodified image and agents come from `c64b8bff4ae483a03eee1d29a6485768eca63
 |---|---|
 | Guest | [gamer-image-21](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-image-21), Mesa `26.3.2-g7`, Punktfunk `0.49.0`, both built-in shader libraries. Image parts, kernel and initramfs verified on both machines. No injected libraries. |
 | Mac VM | Frozen snapshot of `rt-fix` (OmacVM 3.7.0 with [local patches](research/patches/omacvm-runtime/README.md)). The 28 regular files matched the original. This is not a reproducible distribution yet. |
-| Windows VM | [gamer-runtime-r31-g14](https://github.com/nyc-design/try-omarchy-windows/releases/tag/gamer-runtime-r31-g14) at `b31a716`, including patch 0018. The verified archive extracts directly to `bin/` and siblings. |
+| Windows VM | `gamer-runtime-windows-fec7df5` includes QEMU discard patch `0036` and renderer patch `0018`. Use `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5/` with `bin/` at its root. The original `baseline-21/runtime` is for rollback only. |
 | Mac agent | Local locked release build with `tray`. The ad hoc signed app in `source/agent/target/package/dmg/` and disk image in `source/agent/dist/` passed signature and disk verification respectively. Use this build for installed-agent testing, not the older app. |
 | Windows and Linux agents | [Agent run 49836985639](https://github.com/nyc-design/Gamer-Arcade/actions/runs/49836985639) produced the three plain binaries below. Windows is staged under `agent/`. Mac uses the local build, independent of CI runner availability. |
 | Mock and procedures | The runner builds and verifies the current checkout's procedures with UTF-8 before starting its mocks. The older `baseline-21/source` bundle is for historical comparison only. The default Windows `cp1252` decoder changed the `cache.py` digest. |
 | Linux host | Use the matching architecture of image 21. No isolated Linux environment has been staged. The local boot check does not provision one. |
 
-[Boot manifest](../testing/baseline-21.json) pins the VM downloads. Use `--manifest` with `testing/session/run.py` and add `--runtime-dir` on Mac. For already verified local VM files, use `--image-dir` and `--runtime-dir` instead. Do not mix overrides with a manifest unintentionally. See [release mechanics](release-manifest.md). A manifest does not verify an already running environment or a cached `.complete` directory.
+[Boot manifest](../testing/21-storage2.json) pins the VM downloads. Use `--manifest` with `testing/session/run.py` and add `--runtime-dir` on Mac. For already verified local VM files, use `--image-dir` and `--runtime-dir` instead. Do not mix overrides with a manifest unintentionally. See [release mechanics](release-manifest.md). A manifest does not verify an already running environment or a cached `.complete` directory.
 
 <details><summary>SHA-256 fingerprints for preflight</summary>
 
@@ -42,7 +48,9 @@ The Mac runtime digest hashes the sorted `shasum -a 256` lines for relative regu
 ```text
 5c473a964949873138f4cf521a6bea7749b4c2a2a13a3beda368f73d09c48b10  Mac runtime
 f346122e892cb338d46db011c91c95433685b07461736625335c255d1a8f7180  arm64 joined rootfs.qcow2
-3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490  active 21-storage1 procedures
+6e456a28b6f41e19c70b7c27ee9e20c16ca2280811e1c4793daa056bcaefa6da  active 21-storage2 procedures
+d94fcc25751236791212ffaec8fc38bfd1b68403e8728fb611dd1d73f93822d3  Windows storage2 QEMU executable
+3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490  historical 21-storage1 procedures
 3666da4b132e73e5767e15337f4bc19d210e6e760979f1c8b14e58b8d80c69bd  historical baseline 21 procedures
 c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 signed app executable
 366e734e29cd220f8277b77db405b89cda14bf75b11b82b118d42b4992574ee4  Windows x86-64
@@ -53,7 +61,7 @@ c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 si
 
 ## Storage tests, 2026-12-16
 
-[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `f61e3de` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The last Windows run also verified automatic mock shutdown. The persistent Windows disk still retains freed blocks. See [storage gaps](gaps.md#host-storage).
+[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `f61e3de` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The last Windows run also verified automatic mock shutdown. Windows r31-g14 still retained freed blocks in this earlier test. See [storage gaps](gaps.md#host-storage).
 
 ## What earlier builds established
 

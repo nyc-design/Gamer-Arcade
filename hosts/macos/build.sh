@@ -33,7 +33,7 @@ if [[ ${2:-} == --check ]]; then
 fi
 archive=gamer-runtime-darwin-arm64.tar.gz
 [[ ! -e $output/$archive ]] || { echo "Choose a new output directory for $archive." >&2; exit 1; }
-./build-qemu-gpu-runtime.sh
+./build-qemu-gpu-runtime.sh ${OMACVM_ARCHIVES:+--archive-dir "$OMACVM_ARCHIVES"}
 cd .build/qemu-gpu-runtime
 # The Arcade launcher uses the app's executable name, not the upstream build's filename.
 mv bin/qemu-system-aarch64 bin/OmacVM
