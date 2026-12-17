@@ -5,7 +5,7 @@
 | ID | Scope and state | Evidence | Suspected cause or next discriminating check |
 |---|---|---|---|
 | B1 | All · verify | Image 19 tests mixed installed files and injected shaders. Current agents are staged separately from existing installations. | Verify the running agent hash, served procedure set, active runtime and image before each round. Confirm stop within the configured timeout and relaunch after a stale socket. |
-| B2 | Mac · open | Runtime is a fingerprinted snapshot, not a reproducible release. | Compare a clean [Mac build](../hosts/README.md) with the snapshot and rerun the host video tests. |
+| B2 | Mac · open | Both the clean build and frozen snapshot signal a decode fence before the picture copy completes. The [stock renderer passed](arcade-status.md). | The [encode patch](../hosts/macos/patches/virgl-gamer-encode-fence-ring.patch) treats non-root context fences as encode-only. Isolate that change after review. Keep the upstream test mandatory and block promotion. |
 | B3 | Linux · blocked | Local boot checks an existing Punktfunk service. It does not start an isolated image. | Inventory real amd64 and arm64 hosts, GPU access, input, FUSE and user services. Record which provisioning checks fail. |
 | B4 | Integration · verify | Frozen agent and mock use `enrol`. [PR 21](https://github.com/nyc-design/Gamer-Arcade/pull/21) proposed `enroll` and a new state filename. | Check the backend contract and migration of existing credentials together before changing either side. |
 | B5 | Coverage · blocked | No second vendor or complete Linux run. Older runs had wrong packages, keys, overrides and displays. | Verify the fixture inventory, comparable native builds and client output. Include the Legion Go and record exact unavailable combinations. |
@@ -28,6 +28,8 @@
 
 - **S2 · Windows snapshots:** The cleanup found 31 temporary files totaling 12.2 GB after crashes. A private per-state QEMU temp folder contained the interrupted snapshot. Subsequent boot reclaimed it. Verify cancellation before the environment descriptor is published separately. Never sweep system temp or unlink an active disk.
 - **S3 · Persistent allocation:** Windows r31-g14 acknowledged discard without releasing bytes. The [storage2 candidate](arcade-status.md) reclaimed the 16 MiB range on Windows and about 128 MiB per clean VM shutdown on both hosts. Confirm on additional filesystems and machines. Preserve cached packages, identity and pending saves.
+
+- **S4 · Repeat play:** The package store accepts plain files, but Gamer's `queue_start_commands` outline only caches archived games. Both that helper and `queue_shutdown_if_idle` are stubs in Gamer PR 23 at `63f5585`. Verify per-arcade `store_budget_gb`, eviction and changed hashes. Save in Azahar, flush, unmount and confirm VM exit. A new authorized session must reopen the save without transferring the same emulator or ROM again. Check that failed uploads remain recoverable and another account cannot bypass authorization.
 
 ## Round review
 

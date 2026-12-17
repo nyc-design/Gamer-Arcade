@@ -8,6 +8,10 @@ The [host recipes](../hosts/README.md) now live here. The first Windows release 
 
 At `a3aaf93`, [three disposable boots](../testing/storage/verify_vm.py) per host verified persistent data, a fresh root and reclamation of about 128 MiB per clean shutdown. Windows took 82.4 s including a forced crash and recovery of a 22,216,704-byte snapshot. Mac took 42.1 s. The initial Mac measurement failed while allocation was still changing, so the test now waits for initial writes to settle without lowering the reclamation threshold. No private VM state remained. These checks do not certify other machines or GPU vendors.
 
+The clean Mac build at `ba22fb1` stopped before packaging. OmacVM 3.7.0's `test-video-decode-async` reported completion at 2 ms for a picture copied from 9 to 326 ms. The same threaded check failed on the hash-verified frozen snapshot (1 ms, copy 9–330 ms) and passed on the original OmacVM renderer (331 ms, copy 9–331 ms). To compare built libraries, run `OMACVM_TEST_THREAD_SYNC=1 DYLD_PRINT_LIBRARIES=1 DYLD_LIBRARY_PATH="$runtime/lib" ./virgl-regressions/test-video-decode-async` from the retained upstream build directory. Check the loaded library path. No new Mac archive or VM validation followed. See [B2](gaps.md).
+
+A workspace check of `cache.py` and the launch path resolver used synthetic emulator and plain ROM files with a mocked transfer. The first session copied both, a new session copied neither, and a changed ROM digest copied only the ROM. This did not exercise backend scheduling, a VM restart or saves. See [S4](gaps.md#host-storage).
+
 ## Earlier `21-storage1` harness validation, 2026-12-16
 
 Both hosts used an isolated agent process and separate state, not the live tray installation. At `db34d9b`, both pinned shader presets and the versioned Switch inputs passed preflight. Times are totals for each host. The fast suite used eight streamed cases at 60 Hz.
