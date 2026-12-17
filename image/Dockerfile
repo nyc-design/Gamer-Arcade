@@ -25,7 +25,9 @@ RUN sed -i 's/^CheckSpace/#CheckSpace/; /^\[options\]/a DisableSandbox' /etc/pac
 
 FROM archlinux:base AS base-amd64
 RUN pacman-key --init && pacman-key --populate archlinux \
- && sed -i '/^#\[multilib\]$/,+1s/^#//' /etc/pacman.conf \
+ && if ! pacman-conf --repo-list | grep -qx multilib; then \
+      printf '\n[multilib]\nInclude = /etc/pacman.d/mirrorlist\n' >> /etc/pacman.conf; \
+    fi \
  && pacman-conf --repo-list | grep -qx multilib
 
 FROM base-${TARGETARCH} AS base
