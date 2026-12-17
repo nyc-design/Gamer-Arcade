@@ -176,6 +176,25 @@ RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
     done \
  && sed -i '/^#IgnorePkg/a IgnorePkg = mesa vulkan-virtio vulkan-radeon vulkan-intel vulkan-nouveau vulkan-swrast vulkan-mesa-layers vulkan-mesa-implicit-layers' /etc/pacman.conf
 
+# A sharun AppImage can load its own Mesa instead of the drivers tested at boot.
+# Point sharun at a private prefix because /usr would also replace unrelated application libraries.
+RUN python3 - <<'PY'
+from pathlib import Path
+import subprocess
+
+prefix = Path('/usr/lib/gamer/mesa')
+files = subprocess.check_output(['pacman', '-Qlq', 'mesa', 'vulkan-virtio'], text=True)
+for name in files.splitlines():
+    source = Path(name)
+    if name.startswith(('/usr/lib/', '/usr/share/')) and source.is_file():
+        link = prefix / source.relative_to('/usr')
+        link.parent.mkdir(parents=True, exist_ok=True)
+        link.symlink_to(source)
+for required in ('lib/libEGL_mesa.so.0', 'lib/libGLX_mesa.so.0', 'lib/libvulkan_virtio.so', 'share/vulkan/icd.d/virtio_icd.json'):
+    if not (prefix / required).is_file():
+        raise SystemExit(f'Missing Mesa provider file: {required}')
+PY
+
 # Punktfunk: upstream's signed package on x86-64, the files compiled above on arm64. The version
 # check fails the build when upstream's repository has moved past PUNKTFUNK_VERSION, so both
 # architectures always carry the same release.

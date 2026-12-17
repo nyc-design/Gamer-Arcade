@@ -2,6 +2,10 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Shared Mesa provider, 2026-12-17
+
+The image builds a private library and data directory from the files owned by `mesa` and `vulkan-virtio`. The launch procedure offers that directory to sharun only when the VM selected Zink. The six local storage tests and seven image tests passed. The generated launch test covers native and virgl selections, missing or unreadable selections, a missing provider and an explicit application setting. These tests do not load graphics libraries.
+
 ## Eden on Vulkan, 2026-12-17
 
 The matrix now checks the SHA-256 of the standard GCC AppImages from Eden nightly `3726c5790d`. The original v0.2.1 exports remain separate. Both hosts used the `a943c8f` disks with the `3a1e430` pad rule in fresh guests. No CPU setting or controller mapping was added to the image.
