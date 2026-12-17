@@ -10,7 +10,33 @@ The original worker failed a full import followed by resource destruction in an 
 
 On the Windows 5800H, QEMU loaded the `7fcc8b1` DLL from a private copy of `fec7df5` with the same g8 disk. Xwayland now answered `glxinfo` with Zink GL 4.6 and the texel-view pixel check passed. Eden OpenGL took 35.2 seconds to start, beyond the 35-second probe allowance. Its process loaded bundled Mesa 26.1.1, not the image's 26.3.2. Three early frames were mostly black. Neither changing hashes nor an active video engine proves gameplay.
 
-During the Cemu OpenGL launch, QEMU exited in `vulkan-1.dll` after the loader reported that the driver lacked `GetPhysicalDeviceCalibrateableTimeDomainsKHR`. Native `vulkaninfo` listed `VK_EXT_calibrated_timestamps` but not the KHR extension. The worker had used a non-null instance lookup to choose KHR. Patch 0020 selects the command from each physical device's advertised extensions. The mock lookup test passed locally. The hardware retry and the four remaining API cases are outstanding.
+During the Cemu OpenGL launch, QEMU exited in `vulkan-1.dll` after the loader reported that the driver lacked `GetPhysicalDeviceCalibrateableTimeDomainsKHR`. Native `vulkaninfo` listed `VK_EXT_calibrated_timestamps` but not the KHR extension. The worker had used a non-null instance lookup to choose KHR. Patch 0020 selects the command from each physical device's advertised extensions. The mock lookup test passed locally. [CI run 50084505156](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50084505156) passed the renderer build, alias lookup, handle, Winsock and sanitizer checks at `52fe127`.
+
+## Plain g8 streams, 2026-12-17
+
+The Windows 5800H loaded the verified `52fe127` DLL in a separate copy of `fec7df5`. The same GLX and pixel checks passed. The KHR loader failure did not recur. The renderer reported hardware Media Foundation with GPU input through WGL/D3D11. QEMU used the video engine during streaming. The M4 used the separate `5ee65b7` renderer with VideoToolbox. Both used the `a943c8f` g8 disk for their architecture. These are private diagnostics, not replacements for the frozen results.
+
+The client saved HEVC Main at 2400×1504, requested at 60 Hz. We decoded every 73rd picture to 160×100 and compared the central 128×72 region. A pixel changed if any channel differed by more than 15. The motion column counts adjacent pairs where more than 1% of pixels changed after rounding to whole percentages. At least six of 48 tiles also had to contain eight or more changed pixels. This filters small overlays. It does not identify gameplay or measure unique frames per second.
+
+| Host and plain workload | Received frames including startup | Motion pairs | What the run established |
+|---|---:|---:|---|
+| Windows Cemu OpenGL | 2,819 in 76 s | 29/38 | The earlier blank capture was not reproduced. The window identified Pokkén Tournament and OpenGL. Cemu loaded bundled Mesa 25.3.4. |
+| Windows Cemu Vulkan | 3,763 in 76 s | 47/51 | The window identified Pokkén Tournament and Vulkan. The decoded stream showed the title prompt. |
+| Windows DuckStation OpenGL request | 4,355 in 76 s | 33/59 | The Digimon World window opened. The stream showed PlayStation startup and subsequent motion. The process loaded system Gallium and Venus. |
+| Windows DuckStation Vulkan request | 4,338 in 76 s | 33/59 | The stream showed the same startup and subsequent motion, not a persistently black picture. The process loaded Venus without Gallium. |
+| Mac Cemu OpenGL | 3,814 in 69 s | 46/52 | The window identified Pokkén Tournament and OpenGL. The decoded title prompt appeared repeatedly over a moving picture. |
+
+No run established interactive play, real saves, steady-state latency or a native performance ratio. The two DuckStation library lists support the requested APIs but do not trace presentation. Windows recorded other system copy activity during setup. Do not use these runs for performance scoring.
+
+**Windows Eden:** The earlier OpenGL setup dialog did not recur. The first stream was mostly black and stop timed out. The runner correctly skipped the next case in that session. An isolated Vulkan retry reported the Radeon Venus device at 44.9 seconds but missed the window deadline. Separate diagnostic boots then allowed up to 90 seconds for each window. Both showed the expected game title but ended with only about 1% of the sampled center above 30/255 on any channel. Only 2/33 OpenGL pairs and 2/21 Vulkan pairs met the motion threshold. Neither showed sustained play. Vulkan stop failed. OpenGL timed out again. Both VMs shut down and neither left a running QEMU process.
+
+Both Windows Eden OpenGL runs logged a failed export for blob 19, a 2 MiB device-local allocation with no valid descriptor type. The isolated Vulkan run had no such error. The OpenGL observer saw the error before teardown, but not precisely enough to order it against the first black picture. A GPU counter read also timed out. Trace allocation and binding before changing export policy. Zero blob flags alone do not establish that a handle is unnecessary.
+
+**Mac Cemu:** The isolated `2a7f632d2` nightly contained the AArch64 recompiler. The original 2.6 package and matrix were not changed. Vulkan still failed: the renderer refused ten mip levels for 480 texels and the application logged a texture creation failure and signal 6 despite launcher exit zero. Keep validation enabled.
+
+**Mac Eden:** The Vulkan stream stayed at the Nintendo logo after the emulated program broke with `0xE401`. OpenGL initialized Zink 4.6 from bundled Mesa 26.1.1, logged an unaligned physical address and exited during sampling. A separate Null renderer control in the same 4 KiB-page guest reported `Unmapped InvalidateNCE` at zero and exited before the probe finished. That control is not a Vulkan sample. Graphics alone cannot explain all three failures.
+
+**Mac mGBA:** In one current EGL context, the bundled GLES frontend returned an empty version while the system frontend and EGL lookup reported ES 3.2. Using a coherent system GLVND set in the test profile still produced a software fallback dialog. A diagnostic ES 2.0 cap crashed in the bundled Qt code immediately after `XGetVisualInfo`. Neither change belongs in the image. The official AppImage remains the acceptance case.
 
 ## Native Linux image preflight, 2026-12-17
 
@@ -18,7 +44,7 @@ At `35ca60b` both local Docker Desktop builds passed with the same image definit
 
 Both images had nonempty Vulkan manifests and libraries for virtio, Radeon, Intel and Nouveau. `ldd` found no unresolved dependencies on those libraries. The VA drivers present were `virtio_gpu`, `radeonsi`, `r600`, `nouveau` and `d3d12`. This does not add Intel VA-API or the proprietary NVIDIA stack. The first Mac container check could not create `/run/gamer` as the image user. With a writable temporary `/run/gamer` and no GPU, both images rejected `--native` with `no render node under /dev/dri`, removed a stale selection and cleared the Zink override. The VM probe still selected virgl in this negative control.
 
-All 6 image, 31 matrix and 5 storage unit tests passed in the arm64 workspace. This is an [image prerequisite](../image/README.md#native-linux-graphics-preflight), not a Linux launcher or proof of hardware access. No paid GPU run was repeated.
+All 6 image, 31 matrix and 5 storage unit tests passed in the arm64 workspace. This is an [image prerequisite](../image/README.md#native-linux-graphics-preflight), not a Linux launcher or proof of hardware access. The workspace also refused a private user namespace mapping and lacked `/dev/dri`, `/dev/fuse`, `/dev/uinput` and `/dev/net/tun`. Those are workspace limitations, not results on a Linux arcade. No paid GPU run was repeated.
 
 Both VM disks passed `testing/session/run.py --probe` at 2400×1504 with HEVC requested at 165 Hz for 20 seconds. The M4 used VideoToolbox with the `5ee65b7` test renderer. The Windows 5800H used Media Foundation with `gamer-runtime-windows-fec7df5` after Docker Desktop stopped. The client received 2,404 frames on Mac and 2,185 on Windows with zero mismatches on each. The Windows sample showed QEMU alone using the GPU during streaming. Seven 300-frame encoder batches averaged 9.00–9.64 ms each. Those times cover the encoder, not the whole stream.
 
