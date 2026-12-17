@@ -1,6 +1,51 @@
 # Platform gaps
 
-**Round 21: validating the harness.** Keep the platform frozen except for test tooling and storage lifecycle work. Distinguish [historical results](evidence-through-image-19.md) from [current smoke runs](arcade-status.md). `Open` means a symptom was observed, `blocked` means evidence needs a prerequisite and `verify` means an earlier change needs confirmation. A hypothesis is not a diagnosis.
+**Round 21: ready for the freeze decision, not performance acceptance.** The platform stays frozen pending the user's decision. Distinguish [historical results](evidence-through-image-19.md) from [current smoke runs](arcade-status.md). `Open` means a symptom was observed, `blocked` means evidence needs a prerequisite and `verify` means an earlier change needs confirmation. A hypothesis is not a diagnosis.
+
+## Cross-host decision, December 17, 2026
+
+**Recommendation:** Authorize shared platform fixes now. Keep runtime promotion blocked on the upstream tests. Do not wait for a working Linux GPU stack before starting the work to make that stack possible. Do not treat the open exclusions as passes.
+
+| Priority | Evidence and scope | First check after approval |
+|---|---|---|
+| 1. GPU completion (B2) | The patched Mac renderer reported decode completion before the picture copy finished. The upstream renderer passed. This is a correctness failure, not just a slow frame. | Compare the same build with and without the encode fence change. Require the threaded decode check, encode checks and a hardware stream to pass together before promotion. |
+| 2. Linux isolation and GPU access (B3) | Native Ubuntu identified the T4. The read-only image root with the same device nodes did not. Linux boot currently checks an existing session rather than provisioning one. | Separate device access from driver library and loader discovery. Require an isolated session with hardware Vulkan, OpenGL and a real hardware-encoded stream. Do not repeat the device-only test. |
+| 3. Graphics and package compatibility (C1–C7, G1–G4) | Missing features, unconfirmed shaders and incomplete library sets are distinct symptoms. A dialog or a black frame does not identify a driver bug. | Compare native and guest capabilities and loaded libraries. Reproduce each divergence with the smallest shared workload before changing a common layer. Retest both APIs without package substitutions. |
+| 4. Rendering and delivery (P1–P5) | The [uncapped Dolphin samples](arcade-status.md#full-diagnostic-round-2026-12-17) put Windows at 77.9% of its native Vulkan reference and 71.9% on OpenGL. Mac gave 95.9% and 113.8%. These single, unsynchronized ratios are diagnostic only. | Prioritize Windows. Match the replay and active renderer, then compare application presentation, capture, encode and distinct received pictures separately. Keep normal speed and uncapped runs separate. |
+| 5. Session integrity (B1, B4–B8, S1–S4) | Storage reuse and synthetic marker uploads worked. Neither proves that a game restores progress. | Save in game, flush, shut down, and reload in a new authorized session. Check isolation and recovery after a failed upload. |
+
+### What the original campaigns covered
+
+The two original `full --lane both` exports contained 520 distinct host, lane, case and sample combinations. The [final Mac check and earlier follow-ups](arcade-status.md#diagnostic-closeout-2026-12-17) are separate evidence. None of the original rows recorded unique received fps or steady-state median capture-to-receipt latency.
+
+| Host and lane | Controls passed | Unmatched | Invalid | Blocked |
+|---|---:|---:|---:|---:|
+| Mac native | 0 | 4 | 0 | 126 |
+| Mac Gamer | 2 | 62 | 13 | 53 |
+| Windows native | 0 | 4 | 0 | 126 |
+| Windows Gamer | 2 | 64 | 17 | 47 |
+
+The four control passes cover windows and streams only. Native observations were limited to local Dolphin on both API requests at normal and uncapped speed. The other native combinations, including every native stream, lacked a configured comparison. Neither Linux architecture ran the application matrix. The amd64 prerequisite check yielded two unmatched native enumerations and two blocked image rows. The arm64 workspace blocked all 92 preflight rows. No host family has second-machine and second-vendor coverage.
+
+| Exclusion | Affected cases |
+|---|---|
+| Fixture or launch recipe | Both hosts lacked Citra, validated RPCS3 firmware setup and Vita3K fonts. Mac also lacked the correct Cemu recompiler and both new amd64-only fixtures. The Windows Mupen64Plus loader and DeSmuME follow-ups are C4 and C7. |
+| Backend not validated | Only OpenGL had a recipe for SameBoy standalone, mGBA, melonDS, ares and the new Windows fixtures. Only Vulkan had one for Ryujinx. These blocked rows do not prove that an API is unsupported. |
+| External inputs and access | No staged Digimon installation, authorized quarantined repack, synchronized replay or known gameplay save was available. The Legion Go was unreachable. No credential or desktop capture permissions were requested by the runner. |
+| Platform prerequisites | SteamCMD and bootstrap linkage on Windows do not supply the missing 32-bit graphics paths, a working Proton environment or verified x86 execution on arm64. Linux still needs a real session and endpoint. |
+| Evidence not measured | All emulator scenes still need actual gameplay verification. A window, shader state or negotiated core format cannot verify motion, input, audio, all displays or save restoration. Disabled shader transitions, paired high-refresh streams, picture quality, latency and sustained throughput remain acceptance work. |
+
+The original invalid Mac rows were Eden (6), DuckStation (4), mGBA (2) and Dolphin (1). Windows had Eden (6), DuckStation (4), Cemu (3), Ryujinx (2), Dolphin (1) and Flycast (1). See B7–B8 and C1–C7 for separate retries. The remaining runnable API cases for SameBoy, melonDS, Azahar, PCSX2 or ARMSX2, PPSSPP, ares and both RetroArch cores produced unmatched observations, not gameplay passes.
+
+### Native streaming feasibility
+
+The locally inspected Punktfunk `v0.49.0` checkout (`1e6fdab`, matching the image version) includes both native host implementations. The two machines have probes, but neither had a native host staged for the matrix. No desktop was captured and no drivers or permissions were changed.
+
+- **Mac:** The Apple silicon host has ScreenCaptureKit capture and VideoToolbox encoding. A native run requires host setup and the user's screen recording permission. See `crates/host/pf-capture/src/macos/mod.rs` and `packaging/macos/HostUI/Sources/PunktfunkHostUI/Onboarding.swift` in Punktfunk.
+- **Windows:** The signed host installer includes virtual display and gamepad drivers. The pinned resolver in `crates/host/pf-encode/src/resolve/windows.rs` favors AMF on AMD by default. Select `mf` and verify hardware Media Foundation instead. Do not use AMF or software encoding. A running Sunshine process is not an equivalent measurement.
+- **Both:** The probe summary in `clients/probe/src/main.rs` counts received frames and reports whole-connection latency. It does not establish distinct game pictures in the timed interval. Match the client, scene, hardware encoding, stream settings and clock endpoints before applying the [95% rule](test-matrix.md#scoring-and-records). Keep encoder-only timings separate.
+
+## Evidence by gap
 
 | ID | Scope and state | Evidence | Suspected cause or next discriminating check |
 |---|---|---|---|

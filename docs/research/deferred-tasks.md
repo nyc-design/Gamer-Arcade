@@ -20,7 +20,7 @@ Follow these rules for every task.
 
 ### 1. Native streaming baselines
 
-The guest's figures are compared with the display mode's limit of 165 frames a second, not with a native stream. Measure a native Punktfunk host with the same probe on the Mac (VideoToolbox) and on the Windows PC, so latency can be stated as a share of native. First check whether Punktfunk's host builds for macOS and for Windows at all; the source is at `~/gamer-build/punktfunk` on the Mac. If Punktfunk has no native host on one system, say so in the checkpoint document and use the encoder-only figure. A native capture shows a window on the user's desktop and needs the screen-recording permission on the Mac, so ask first.
+[The pinned source has both native hosts](../gaps.md#native-streaming-feasibility). Obtain permission before desktop capture or driver installation. Measure both lanes with the same client and comparable clock endpoints. Never substitute an encoder-only timing or the display limit for a native stream.
 
 ### 2. Reproducible Mac runtime build
 

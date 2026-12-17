@@ -2,6 +2,19 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
+## Diagnostic closeout, 2026-12-17
+
+The [cross-host review](gaps.md#cross-host-decision-december-17-2026) reconciles the original 520 Mac and Windows observations, the Linux prerequisite checks and the separate retries. Shared fixes are recommended, not yet authorized. No further general harness work is required for that decision.
+
+The final Mac M4 `fast --only dolphin --lane both` check ran at `a55d6ad` with the same tests and procedures as `ad38016` on main. The Mac was on AC power with six consecutive GPU readings of 0% before launch. The run took 292.1 s including teardown. All eight runnable cases recorded 59.86 application fps at normal speed. This is a capped smoke check, not a 95% result.
+
+| Requested API | Native local p95 | Gamer local p95 | Gamer plain stream p95 | Gamer tint stream p95 |
+|---|---:|---:|---:|---:|
+| Vulkan | 17.638 ms | 17.377 ms | 16.822 ms | 17.077 ms |
+| OpenGL | 18.816 ms | 17.423 ms | 16.749 ms | 16.789 ms |
+
+These are Dolphin frame intervals, not network latency. Both tint runs confirmed shader state and measured 76.0% tint candidates above the midpoint and 0% below. The eight observations remained unmatched. All four native streaming cases were blocked. The runner exited 1 and released the VM, probe, session state and listeners. The short run did not retest the earlier 165 Hz failure.
+
 ## Focused matrix checks, 2026-12-17
 
 The test harness changed, not the frozen candidate. At `31ef60e` guest preflight found 25 ready and 19 blocked on Mac (1.1 s) and 27 ready and 17 blocked on Windows (4.4 s). Windows lacked permission for the unit test to create symlinks. At `92100f4` the test used hard links for temporary firmware on that host only. The guest still uses symlinks.
