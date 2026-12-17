@@ -2,6 +2,28 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
+## Focused matrix checks, 2026-12-17
+
+The test harness changed, not the frozen candidate. At `31ef60e` guest preflight found 25 ready and 19 blocked on Mac (1.1 s) and 27 ready and 17 blocked on Windows (4.4 s). Windows lacked permission for the unit test to create symlinks. At `92100f4` the test used hard links for temporary firmware on that host only. The guest still uses symlinks.
+
+Windows at `92100f4` ran these separate `fast` diagnostics. Other GPU processes included Explorer and System, so none of the timings establish performance. The runner returned 1 because the comparisons were incomplete.
+
+| Scope | Host total | Observation |
+|---|---:|---|
+| RetroArch SameBoy | 139.8 s | The core negotiated XRGB8888 for both requested APIs. |
+| RetroArch Gambatte | 136.3 s | The core negotiated RGB565 for both requested APIs with the same game. |
+| Dolphin, both lanes | 379.4 s | Both local API requests yielded complete render logs on both lanes. All four guest streams completed and both tint runs confirmed shader state and returned capture paths. Four native stream cases remained blocked. |
+
+At `3940ea6` Windows preflight found 29 ready and 15 blocked (8.7 s). Mac stayed at 25 ready and 19 blocked (1.1 s). The first Windows OpenGL launches ended before a window appeared. Mupen64Plus exited 2 (55.5 s) and DeSmuME exited 1 (62.6 s). A separate 75.0 s diagnostic repeated both exits. DeSmuME rejected the `3d-render` option. Mupen64Plus returned no log tail.
+
+At `a55d6ad` the Windows guest loader reported missing `libminizip.so.1` for the Mupen64Plus core. The audio, input and Rice plugin checks exited 0. This diagnostic shared the boot for `full --only desmume --lane gamer` (142.3 s). With the renderer selected in the GTK profile, the plain DeSmuME stream completed but did not verify gameplay. Both shader launches exited 0 before a window appeared. A separate fresh-boot `--resume` repeated both exits (93.7 s). The Vulkan cases had no validated recipe. The Windows VM, probe and mock listeners stopped.
+
+The Windows Dolphin captures had upper-half tint candidates of 77.7% on Vulkan and 75.2% on OpenGL, with 0% below the midpoint. Neither this placement check nor a complete frame log proves the scene was playable.
+
+The paired Mac core checks at `a55d6ad` started after six GPU readings of 0–1% each. Both requested APIs returned XRGB8888 for SameBoy (89.0 s) and RGB565 for Gambatte (92.0 s). The stream probes completed. The VM, probe and mock listeners stopped. All eight Mac and Windows core observations remained unmatched. Neither game input nor the actual presentation API was verified by these plain runs.
+
+All 31 matrix unit tests passed on Linux. Mac and Windows passed 29 each with two Linux-only tests skipped. The arm64 workspace preflight blocked all 92 rows in under 0.1 s. No further cloud test ran. Neither host had a `.dtm`, `.gci`, `.sav`, `.srm` or `.bsv` fixture in the staged Games tree.
+
 ## Linux graphics prerequisites, 2026-12-17
 
 The [Spot check](test-matrix.md#linux-spot-prerequisites) ran on one amd64 T4 with Ubuntu 24.04, kernel `7.0.0-1021-gcp` and driver `580.196.07`. A Spot `n1-standard-2` started without a quota change. The coordinator took 286.3 s including setup and cleanup. The VM had a two-hour deletion limit. The project had zero VMs and disks after deletion. The original serial log supplied the four private P01 rows through an offline replay of the exporter, not another launch.
