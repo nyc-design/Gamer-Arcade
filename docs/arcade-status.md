@@ -2,6 +2,20 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
+## Full diagnostic round, 2026-12-17
+
+Both hosts used `03dd2f7` and `full --lane both` with private agent state. Each first-run export should contain 130 cases per lane. The four runnable native cases are local Dolphin only. A control pass checks a window and stream, not gameplay. An unmatched row may still show a dialog. Keep retries separate from these counts.
+
+| Host | Total time | Controls passed | Unmatched | Invalid | Blocked (native / guest) |
+|---|---:|---:|---:|---:|---:|
+| Mac M4 | 3,138.7 s | 2 | 66 | 13 | 126 / 53 |
+
+Mac covered all 260 expected rows once. Both tint and scanline state were confirmed for 18 emulator/API combinations. Eden exited in six cases. Four DuckStation and two mGBA shader cases lacked a confirmed shader. One Dolphin Vulkan 165 Hz sample had insufficient render data. The VM and mock listeners stopped before system sleep.
+
+A separate 310.0 s Mac diagnostic repeated six cases with identical package hashes. Dolphin returned a complete render log with the longer retry allowance. Eden Vulkan plain survived this sample, so its earlier exit is not consistent. The mGBA OpenGL and DuckStation Vulkan tint failures repeated. The exit codes recorded during cleanup do not establish when an application failed.
+
+The Mac DuckStation captures showed a data directory error, not gameplay. Moving `settings.ini` to the test's `XDG_CONFIG_HOME/duckstation` exposed a desktop-shortcut prompt (263.6 s across six cases). Declining that prompt in the fixture with `NoDesktopFile = true` confirmed both shaders on both APIs (246.4 s across six cases). Tint candidates covered 80.8% of the upper half and 0% of the lower half for each API. No package, runtime or extraction setting changed. All three diagnostic VMs shut down and released their mock listeners.
+
 ## Matrix preparation, 2026-12-17
 
 At `ba22fb1`, guest preflight took 1.0 s on Mac (23 ready, 21 blocked) and 4.8 s on Windows (25 ready, 19 blocked). The installed Mac agent differs from the pinned test binary. The installed native Dolphin was 2506a and Windows lacked the expected executable. Both hosts now stage separate native 2609b controls with the same game digest. The Mac disk image and app signature verified. The official Windows archive contained an unsigned executable.

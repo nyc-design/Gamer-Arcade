@@ -66,6 +66,24 @@ class MatrixTests(unittest.TestCase):
                 _, inventory = run.preflight('windows-x86_64', [name])
                 self.assertIn('wrong RetroArch core build', inventory[name][1])
 
+    def test_duckstation_stages_the_selected_renderer_in_the_isolated_config_home(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in run.REQUIRED['duckstation']:
+                source = root / relative
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(b'fixture')
+            for api, renderer in [('vulkan', 'Vulkan'), ('opengl', 'OpenGL')]:
+                profile = root / api
+                _, config = run.recipe('duckstation', api, 'normal')
+                settings = [str(profile), directory, 'duckstation', run.REQUIRED['duckstation'], config]
+                script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+                subprocess.run([sys.executable, '-c', script], check=True, capture_output=True)
+                contents = (profile / '.config/duckstation/settings.ini').read_text()
+                self.assertIn('NoDesktopFile = true', contents)
+                self.assertIn('Renderer = ' + renderer, contents)
+                self.assertIn('SearchDirectory = ' + run.MOUNT + 'Firmware/Playstation BIOS', contents)
+
     def test_profile_settings_reference_the_staged_firmware(self):
         _, (path, config) = run.recipe('melonds', 'opengl', 'normal')
         self.assertEqual(path, '.config/melonDS/melonDS.toml')

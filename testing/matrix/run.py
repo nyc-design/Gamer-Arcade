@@ -424,7 +424,8 @@ def recipe(name, api, speed):
         'ppsspp': ('.config/ppsspp/PSP/SYSTEM/ppsspp.ini', '[General]\nFirstRun = False\n[Graphics]\nGraphicsBackend = ' + ('3 (VULKAN)' if vulkan else '0 (OPENGL)') + '\n'),
         'retroarch': ('.config/retroarch/retroarch.cfg', 'video_driver = "' + ('vulkan' if vulkan else 'gl') + '"\n'),
         'flycast': ('.config/flycast/emu.cfg', f'[config]\npvr.rend = {4 if vulkan else 0}\n'),
-        'duckstation': ('.local/share/duckstation/settings.ini', f'[Main]\nSetupWizardIncomplete = false\nConfirmPowerOff = false\n[BIOS]\nSearchDirectory = {MOUNT}Firmware/Playstation BIOS\n[GPU]\nRenderer = {graphics}\n'),
+        # The test profile sets XDG_CONFIG_HOME. A fresh profile must decline desktop integration before unattended launch.
+        'duckstation': ('.config/duckstation/settings.ini', f'[Main]\nSetupWizardIncomplete = false\nConfirmPowerOff = false\nNoDesktopFile = true\n[BIOS]\nSearchDirectory = {MOUNT}Firmware/Playstation BIOS\n[GPU]\nRenderer = {graphics}\n'),
         'cemu': ('.config/Cemu/settings.xml', f'<content><Graphic><api>{int(vulkan)}</api></Graphic></content>'),
         'pcsx2': (f'.config/{ps2}/inis/PCSX2.ini', f'[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = false\n[Folders]\nBios = {MOUNT}Firmware/PS2 BIOS\n[Filenames]\nBIOS = ps2-0230a-20080220.bin\n[EmuCore/GS]\nRenderer = {14 if vulkan else 12}\n'),
     }
