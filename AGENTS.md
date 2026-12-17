@@ -14,6 +14,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Gamer-Arcade owns [both VM builds](hosts/README.md). Maintain the Windows source lock and patches here, not in the old fork. Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
+- Before any paid test, read the shared project budget and reservation memories. Use the [Linux Spot check](docs/test-matrix.md#linux-spot-prerequisites) only from the designated workspace. Never reset its ledger or assume each agent has a separate budget.
 
 ## When changing a component after review
 

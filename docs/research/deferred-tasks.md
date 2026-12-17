@@ -60,7 +60,7 @@ The cache procedure stores any archive by SHA-256 and the launch procedure runs 
 
 ### A3. The Linux arcade path
 
-`boot.py` on Linux only checks that Punktfunk runs and writes a descriptor with `transport = local`. The agent's local transport has run only against a fake. First run `testing/session/run.py` inside the image started as a privileged systemd container (no GPU is needed for everything except `stream`). Then, when the GCP GPU quota exists, write one script that creates a GPU VM, runs the image, runs the session test with `--probe`, and deletes the VM. Show the user the script and its cost before running it.
+The [Linux Spot prerequisite check](../test-matrix.md#linux-spot-prerequisites) provisions and deletes a GPU VM. It does not boot a desktop. After reviewing B3, test `testing/session/run.py` inside an isolated systemd environment. Linux `boot.py` checks an existing Punktfunk service and returns no `stream_address`, so the VM probe path needs a verified local endpoint. Show the user the script and its cost before any paid run.
 
 ### A4. Second Windows machine and another GPU vendor
 

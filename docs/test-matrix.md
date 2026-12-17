@@ -25,6 +25,18 @@ The opt-in `fast --only steamcmd` control lets the Linux console client update i
 
 Keep Steam credentials, account files, private download links and download tools containing secrets **outside** `matrix-tree`, Git and exports. `MATRIX_STEAM` selects the local library containing `steamapps`, not the account directory. Put the authorized offline package directly in `~/gamer-build/matrix-quarantine/Repack` for inventory only. The runner refuses guest tests with `matrix-tree/Repack` present because the mock serves the entire tree. Inspect installers in isolation, never on the host desktop. An archive or app manifest alone does not enable a game test.
 
+## Linux Spot prerequisites
+
+The [Linux coordinator](../testing/matrix/linux_spot.py) is separate from `check`, `fast`, `full` and the timed profiles. Those profiles never provision a VM. Preview the command with `python3 -B testing/matrix/linux_spot.py --project PROJECT_ID`. The preview does not call Google Cloud.
+
+Before spending money, check the user's current authorization, dates and remaining **shared** budget in project memory. Check [Spot rates](https://cloud.google.com/spot-vms/pricing), disk, IPv4 and transfer costs for the full two-hour limit. Show the scripts and estimate before running. Use only the designated Linux coordinator workspace. Account for other agents and any non-VM costs before recording a reservation in shared memory. If the cost or available balance is uncertain, stop at the preview.
+
+For the sub-$2 campaign, add `--execute --remaining-cents N` with the unreserved balance before this launch, at most 199. The runner reserves 75 cents per attempt and refuses a third attempt. It locks `~/gamer-build/matrix-results/linux-spot/reservations` through cleanup. This local ledger is not a billing cap across workspaces. Do not refund an interrupted run or reset the ledger. Reconcile expenses before requesting a new budget.
+
+One Spot T4 uses `n1-standard-2`, a 20 GB automatically deleted standard disk and no service account. There is no retry or on-demand fallback. The coordinator polls for up to 20 minutes, deletes the instance and checks for remaining instances and disks by name. The cloud deletion limit is two hours if the coordinator dies. Verify both inventories manually after an interruption. Check the named instance's operations if creation timed out.
+
+The [startup script](../testing/matrix/linux-spot.sh) compares Ubuntu with the SHA-256-verified amd64 image 21 root mounted read-only. It exposes GPU devices but no host driver libraries to the image. Both checks share the Ubuntu kernel. The private log stores only `GAMER_P01` markers. The paired CSV records device enumeration as `UNMATCHED` and missing T4 evidence as `BLOCKED`. A blocked check returns 1. Verify the physical device and actual Vulkan and EGL renderers. A software renderer, a driver package or an exit code alone does not establish GPU access. `vainfo` reports advertised capabilities, not a hardware encode. Treat missing prerequisites as B3 and keep actual boot, Punktfunk, streaming and gameplay separate. Do not upload private fixtures to this VM.
+
 ## Coverage
 
 Each row below has **two separate API cases**, OpenGL and Vulkan, in **both** the native and Gamer lanes on **each** host. Run every offered backend and verify the actual presentation API in the log. Include the default path for games using Direct3D, Metal or another API. Record the game's original API separately from any translation layer. Never force a substitute to fill a missing cell.

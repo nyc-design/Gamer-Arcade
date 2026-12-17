@@ -31,6 +31,56 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(runtime['files'][0]['sha256'], 'a' * 64)
         self.assertNotIn('runtime', targets['linux-x86_64'])
 
+    def test_linux_spot_is_opt_in_and_requires_budget(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        for arguments, status in [([], 0), (['--execute'], 2), (['--execute', '--remaining-cents', '74'], 2)]:
+            with (patch.object(sys, 'argv', [str(script), '--project', 'test-project', *arguments]),
+                  patch('sys.stdout', new_callable=io.StringIO), patch('sys.stderr', new_callable=io.StringIO),
+                  patch.object(subprocess, 'run') as command, self.assertRaises(SystemExit) as exit_status):
+                runpy.run_path(str(script))
+            self.assertEqual(exit_status.exception.code, status)
+            command.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_linux_spot_reserves_before_launch_and_cleans_up_on_failure(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199']
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.stderr', new_callable=io.StringIO), patch('signal.signal'), patch('time.sleep'),
+              patch.object(subprocess, 'check_output', return_value=b'[]') as inventory,
+              patch.object(subprocess, 'run') as command):
+            for failed in (False, True):
+                markers = [f'GAMER_P01 {lane} {tool} exit=0' for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo')]
+                markers.extend(['private boot text GAMER_P01 native deviceName = Tesla T4',
+                                'GAMER_P01 gamer OpenGL core profile renderer: llvmpipe (LLVM)', 'GAMER_P01 finished=0 stage=complete'])
+                serial = subprocess.CompletedProcess([], 0, '\n'.join(markers).encode())
+                command.side_effect = [None, None, subprocess.TimeoutExpired('serial', 45) if failed else serial, None]
+                if failed:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        runpy.run_path(str(script))
+                else:
+                    with self.assertRaises(SystemExit) as result:
+                        runpy.run_path(str(script))
+                    self.assertEqual(result.exception.code, 1)
+                    self.assertNotIn('private', next(Path(directory).rglob('*.log')).read_text())
+                    with next(Path(directory).rglob('*.csv')).open() as ledger:
+                        rows = list(csv.DictReader(ledger))
+                    self.assertEqual([row['status'] for row in rows], ['UNMATCHED', 'BLOCKED', 'BLOCKED', 'BLOCKED'])
+                    self.assertTrue(all(not row['app_fps'] and not row['present_api'] for row in rows))
+                create, _, delete = [call.args[0] for call in command.call_args_list[-3:]]
+                for flag in ('--provisioning-model=SPOT', '--max-run-duration=2h', '--instance-termination-action=DELETE',
+                             '--boot-disk-auto-delete', '--no-service-account', '--accelerator=type=nvidia-tesla-t4,count=1'):
+                    self.assertIn(flag, create)
+                self.assertEqual(delete[5:7], ['delete', create[6]])
+                self.assertIn('--delete-disks=all', delete)
+                self.assertEqual([call.args[0][4] for call in inventory.call_args_list[-2:]], ['instances', 'disks'])
+            self.assertEqual(len(next(Path(directory).rglob('reservations')).read_text().splitlines()), 2)
+            command.reset_mock()
+            with self.assertRaises(SystemExit):
+                runpy.run_path(str(script))
+            command.assert_not_called()
+
     def test_fast_scope_and_resume(self):
         cases = list(run.select_cases('fast', run.FAST, set()))
         self.assertEqual(len(cases), 8)

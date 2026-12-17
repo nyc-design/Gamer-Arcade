@@ -2,6 +2,20 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
+## Linux graphics prerequisites, 2026-12-17
+
+The [Spot check](test-matrix.md#linux-spot-prerequisites) ran on one amd64 T4 with Ubuntu 24.04, kernel `7.0.0-1021-gcp` and driver `580.196.07`. A Spot `n1-standard-2` started without a quota change. The coordinator took 286.3 s including setup and cleanup. The VM had a two-hour deletion limit. The project had zero VMs and disks after deletion. The original serial log supplied the four private P01 rows through an offline replay of the exporter, not another launch.
+
+| Check | Native Ubuntu | Image 21 amd64 userspace |
+|---|---|---|
+| Vulkan | `vulkaninfo` exited 0 and identified the Tesla T4. | `vulkaninfo` exited 1 without identifying a device. |
+| OpenGL | `eglinfo` listed both the T4 and llvmpipe. | `eglinfo` listed only llvmpipe, a software renderer. |
+| VA-API | `vainfo` exited 3. | `vainfo` exited 3. |
+
+Both `eglinfo` calls exited 3. The private matrix marks the two native enumerations `UNMATCHED` and the image checks `BLOCKED` ([B3](gaps.md)). The test mounted the verified root read-only and exposed the GPU devices without adding Ubuntu driver libraries. It did not boot an isolated desktop, start Punktfunk, encode video or run a game. This does not establish a cause or prove that the T4 cannot encode.
+
+The arm64 workspace's `check --lane both` at `4a8000e` blocked all 92 rows in under 0.1 s. The workspace lacks a GPU device, FUSE, user input and a user systemd bus. Separate `cedc4ab` guest preflights on Mac (1.0 s) and Windows (27.2 s) still reported 25/19 and 27/17 ready/blocked respectively. Neither host had the selected Steam title, Proton or a quarantined installer. The Legion Go SSH connection timed out.
+
 ## Full diagnostic round, 2026-12-17
 
 Both hosts used `03dd2f7` and `full --lane both` with private agent state. Each first-run export contained all 130 expected cases per lane exactly once. The four runnable native cases are local Dolphin only. A control pass checks a window and stream, not gameplay. An unmatched row may still show a dialog. Keep retries separate from these counts.
@@ -85,7 +99,7 @@ The unmodified image and agents come from `c64b8bff4ae483a03eee1d29a6485768eca63
 | Mac agent | Local locked release build with `tray`. The ad hoc signed app in `source/agent/target/package/dmg/` and disk image in `source/agent/dist/` passed signature and disk verification respectively. Use this build for installed-agent testing, not the older app. |
 | Windows and Linux agents | [Agent run 49836985639](https://github.com/nyc-design/Gamer-Arcade/actions/runs/49836985639) produced the three plain binaries below. Windows is staged under `agent/`. Mac uses the local build, independent of CI runner availability. |
 | Mock and procedures | The runner builds and verifies the current checkout's procedures with UTF-8 before starting its mocks. The older `baseline-21/source` bundle is for historical comparison only. The default Windows `cp1252` decoder changed the `cache.py` digest. |
-| Linux host | Use the matching architecture of image 21. No isolated Linux environment has been staged. The local boot check does not provision one. |
+| Linux host | The amd64 root was tested read-only on a T4. No isolated Linux desktop has been provisioned. The local boot check does not provision one. |
 
 [Boot manifest](../testing/21-storage2.json) pins the VM downloads. Use `--manifest` with `testing/session/run.py` and add `--runtime-dir` on Mac. For already verified local VM files, use `--image-dir` and `--runtime-dir` instead. Do not mix overrides with a manifest unintentionally. See [release mechanics](release-manifest.md). A manifest does not verify an already running environment or a cached `.complete` directory.
 
