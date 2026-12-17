@@ -4,7 +4,7 @@ Run the [frozen candidate](arcade-status.md) without fixes. The purpose of the f
 
 ## Run the harness
 
-Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep the pinned artifacts under `~/gamer-build/baseline-21` and private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
+Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
 
 ```sh
 python -B testing/matrix/run.py check --lane gamer
@@ -15,13 +15,33 @@ python -B testing/matrix/run.py fast --only dolphin --lane both
 
 Use Python 3.11 or newer (`python3` on Mac). `check` verifies prerequisites without launching applications or a VM. A ready row is `UNMATCHED`, not a gameplay pass. `fast` defaults to eight streamed guest smoke tests. Other profiles default to both lanes. `--only` takes a fixture ID such as `eden`, `steam` or `repack`. `--resume` needs the same arguments, runner and inventory. Completed controls and unmatched observations are skipped. The retry has a longer startup allowance, not a longer sample.
 
-Each invocation exports private rows under `~/gamer-build/matrix-results/` using the [CSV schema](../testing/results.csv). Starting over archives the previous CSV. A nonzero exit indicates a blocked, invalid, failed or unmatched requirement. Inspect the row rather than assuming an application failed. A control pass covers a window and stream only. Probe frame counts and capture-to-receipt latency include startup. Unknown counters remain blank.
+Each invocation exports private rows under `~/gamer-build/matrix-results/` using the [CSV schema](../testing/results.csv). Starting over archives the previous CSV. A nonzero exit indicates a blocked, invalid, failed or unmatched requirement. Inspect the row rather than assuming an application failed. A control pass covers a window and stream only. Probe frame counts include startup. Keep whole-probe latency in notes only when the probe reports clock correction. Never use those numbers in the steady-state latency columns. Unknown counters remain blank.
 
-`full` expands the smoke cases. `benchmark` and `exhaustive` generate timed combinations but are not ready for acceptance. Only local Dolphin has a native measurement path. Set `MATRIX_DOLPHIN` to the native executable if needed. Confirm the actual API, scene, input, native stream and distinct frame counts before scoring.
+Use `full` for the diagnostic round. Each host runs plain guest cases before tint and scanline checks. Dolphin adds uncapped local and 165 Hz streamed diagnostics. For shaded cases, `present_api` requires the expected renderer and preset from a shader socket in the launch's systemd unit. A missing acknowledgement invalidates the observation. A running shader does not prove correct placement or gameplay. `benchmark` and `exhaustive` generate timed combinations but are not ready for acceptance. Only local Dolphin has a native measurement path. Stage native Dolphin 2609b under `~/gamer-build/native/Dolphin-2609b` as `Dolphin.app` or `Dolphin-x64/Dolphin.exe`. `MATRIX_DOLPHIN` overrides the executable path, not the SHA-256 pin. The Linux AppImage has a separate pin. Confirm the actual API, scene, input, native stream and distinct frame counts before scoring.
+
+Local Dolphin waits up to 35 seconds for data in the new profile's render log on both lanes. The frame reader still excludes warm-up and rejects short logs. A tint run reserves eight seconds after the sample for the shader query and screenshot. Action failures name the operation and elapsed time. The probe process state at failure does not establish when the display disconnected.
+
+Use `fast --only retroarch` for Gambatte and `fast --only retroarch32` for SameBoy. The signed reader reports only one unambiguous `SET_PIXEL_FORMAT` value from the launch's private RetroArch log. SameBoy requires XRGB8888. The core's pixel format does not identify the presentation API or prove gameplay.
+
+For the Windows guest, stage the unmodified [Mupen64Plus 2.6.0 Linux64 bundle](https://github.com/mupen64plus/mupen64plus-core/releases/tag/2.6.0) and [DeSmuME 0.9.13-2 AppImage](https://github.com/pkgforge-dev/DeSmuME-AppImage/releases/tag/0.9.13-2%402026-12-02_1796197379) under `Emulators` with the names and hashes in `AMD64_FIXTURES`. The cache extracts Mupen64Plus without running its installer. The runner requests the Rice plugin. DeSmuME reads `Core3D=2` from the private GTK profile. Only OpenGL has a test recipe. Neither a requested renderer nor a ready preflight proves successful loading. See [C4](gaps.md).
 
 The opt-in `fast --only steamcmd` control lets the Linux console client update itself in a temporary guest home and quit. It requires network access but no login. The runner verifies three archives in `Tools/Steam` against `STEAM_TOOLS`: Valve's `steamcmd_linux.tar.gz` and Arch's x86-64 `lib32-glibc` and `lib32-gcc-libs` packages named `glibc.pkg.tar.zst` and `gcc.pkg.tar.zst`. The control does not install software on the host or change the image. It is blocked on arm64 until CPU translation is available.
 
-Keep Steam credentials, account files, private download links and download tools containing secrets **outside** `matrix-tree`, Git and exports. `MATRIX_STEAM` selects the local library containing `steamapps`, not the account directory. Stage only authorized offline packages under `matrix-tree/Repack`. Inspect installers in isolation, never on the host desktop. An archive or app manifest alone does not enable a game test.
+`fast --only steam-libs` checks only the 32-bit desktop bootstrap's direct dependencies with the Linux loader in an offline sandbox. Use `bootstraplinux_ubuntu12_32.tar.xz` from `usr/lib/steam` in Valve's `steam-launcher_1.0.0.87_amd64.deb` and the same two library packages. The control records missing standard 32-bit graphics paths separately. It never starts Steam or certifies graphics, Proton or gameplay.
+
+Keep Steam credentials, account files, private download links and download tools containing secrets **outside** `matrix-tree`, Git and exports. `MATRIX_STEAM` selects the local library containing `steamapps`, not the account directory. Put the authorized offline package directly in `~/gamer-build/matrix-quarantine/Repack` for inventory only. The runner refuses guest tests with `matrix-tree/Repack` present because the mock serves the entire tree. Inspect installers in isolation, never on the host desktop. An archive or app manifest alone does not enable a game test.
+
+## Linux Spot prerequisites
+
+The [Linux coordinator](../testing/matrix/linux_spot.py) is separate from `check`, `fast`, `full` and the timed profiles. Those profiles never provision a VM. Preview the command with `python3 -B testing/matrix/linux_spot.py --project PROJECT_ID`. The preview does not call Google Cloud.
+
+Before spending money, check the user's current authorization, dates and remaining **shared** budget in project memory. Check [Spot rates](https://cloud.google.com/spot-vms/pricing), disk, IPv4 and transfer costs for the full two-hour limit. Show the scripts and estimate before running. Use only the designated Linux coordinator workspace. Account for other agents and any non-VM costs before recording a reservation in shared memory. If the cost or available balance is uncertain, stop at the preview.
+
+For the sub-$2 campaign, add `--execute --remaining-cents N` with the unreserved balance before this launch, at most 199. The runner reserves 75 cents per attempt and refuses a third attempt. It locks `~/gamer-build/matrix-results/linux-spot/reservations` through cleanup. This local ledger is not a billing cap across workspaces. Do not refund an interrupted run or reset the ledger. Reconcile expenses before requesting a new budget.
+
+One Spot T4 uses `n1-standard-2`, a 20 GB automatically deleted standard disk and no service account. There is no retry or on-demand fallback. The coordinator polls for up to 20 minutes, deletes the instance and checks for remaining instances and disks by name. The cloud deletion limit is two hours if the coordinator dies. Verify both inventories manually after an interruption. Check the named instance's operations if creation timed out.
+
+The [startup script](../testing/matrix/linux-spot.sh) compares Ubuntu with the SHA-256-verified amd64 image 21 root mounted read-only. It exposes GPU devices but no host driver libraries to the image. Both checks share the Ubuntu kernel. The private log stores only `GAMER_P01` markers. The paired CSV records device enumeration as `UNMATCHED` and missing T4 evidence as `BLOCKED`. A blocked check returns 1. Verify the physical device and actual Vulkan and EGL renderers. A software renderer, a driver package or an exit code alone does not establish GPU access. `vainfo` reports advertised capabilities, not a hardware encode. Treat missing prerequisites as B3 and keep actual boot, Punktfunk, streaming and gameplay separate. Do not upload private fixtures to this VM.
 
 ## Coverage
 
@@ -30,7 +50,7 @@ Each row below has **two separate API cases**, OpenGL and Vulkan, in **both** th
 | Host | Native control | Gamer lane |
 |---|---|---|
 | Mac M4, arm64 | Native macOS build and native stream | Image 21 arm64 on the pinned Mac runtime |
-| Windows Ryzen 5800H, Radeon | Native Windows build and native stream | Image 21 amd64 on r31-g14 |
+| Windows Ryzen 5800H, Radeon | Native Windows build and native stream | Image 21 amd64 on `gamer-runtime-windows-fec7df5` |
 | Linux amd64 and arm64 | Direct desktop Linux build and native stream | Same-architecture image userspace with direct GPU access. Record blocked provisioning rather than counting the desktop twice. |
 
 Repeat on the Legion Go, additional Macs and Linux PCs, including Intel and Nvidia GPUs. A single machine cannot certify an OS. Require a second machine and GPU vendor where available. Report single-vendor coverage explicitly; a second Apple chip is not another vendor.
@@ -59,7 +79,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E16 | Vita3K | Reach gameplay after font and firmware setup. |
 | E17 | Flycast | Check a Dreamcast scene beyond the title screen. |
 | E18 | ares | Pin the system and core. Check scaling and borders. |
-| E19 | RetroArch | Run Gambatte and a second core producing 32-bit pixels as separate cases. |
+| E19 | RetroArch | Use Gambatte and SameBoy 1.0.5 with the same Game Boy ROM. The second core requests XRGB8888 (32-bit pixels). Extract `sameboy_libretro.so` from Debian `libretro-sameboy_1.0.5+ds-1` for the guest architecture and stage it as `Cores/sameboy-1.0.5_libretro.so`. Verify the negotiated format during play. |
 | G01 | Steam game | Use Digimon Story Cyber Sleuth: Complete Edition (Steam app `1042550`). Check `app_digister/Digimon Story CS.exe` under the manifest's install directory. Pin the build and scene before comparing native Windows with Steam and Proton in the guest. Test gameplay, save and resume. |
 | G02 | Repack game | User supplies the authorized package. Test extraction, first launch, replay from a save and a second launch. |
 | P01 | Linux graphics controls | Check `glxgears` and `vkcube` separately, windowed and fullscreen. Record feature lists, buffer sharing and hardware encode. These are diagnostic, not game scores. |

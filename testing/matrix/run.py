@@ -29,12 +29,23 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# Image 21 plus the storage procedures merged at 28e551f. Never mix these rows with stock image 21.
-CANDIDATE = '21-storage1'
+# Keep runtime and procedure changes separate from the original image 21 smoke rows.
+CANDIDATE = '21-storage2'
+TARGETS = json.loads((TESTING / f'{CANDIDATE}.json').read_text())['targets']
+DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
+RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
 SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
-NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', '/Applications/Dolphin.app/Contents/MacOS/Dolphin' if MAC else
-                                    str(BUILD / 'native/Dolphin/Dolphin.exe') if WINDOWS else '/usr/bin/dolphin-emu'))
+DOLPHIN_DIR = BUILD / 'native/Dolphin-2609b'
+NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', DOLPHIN_DIR / 'Dolphin.app/Contents/MacOS/Dolphin' if MAC else
+                                    DOLPHIN_DIR / 'Dolphin-x64/Dolphin.exe' if WINDOWS else '/usr/bin/dolphin-emu'))
+# Pin the native executable and Linux AppImage separately. A filename alone does not identify a build.
+DOLPHIN_HASHES = {
+    'darwin-arm64': {'native': 'a06846482064e354eec8cd94fbaaef435feaa9cc65ac2f6aff6ca62c3a97da72',
+                     'gamer': '2cab10ca69276370fc3744cf1409fa9f038ee6014f1d482009f22dd67a97c3be'},
+    'windows-x86_64': {'native': '7d686bbe88539a0373ec2f0c29d6a810263ecd23a06ace89df9ed02101f3a2a2',
+                       'gamer': '13e43bef88014e87611ac972420ba8ad1a9d5c64a4ff1eb9693a73a66fec8022'},
+}
 FRAME_READER = Path(__file__).with_name('dolphin.py')
 STEAM_CHECK = Path(__file__).with_name('steamcmd.py')
 TOOLS = Path.home() / 'gamer-shader-test'
@@ -49,11 +60,13 @@ FIRMWARE = 'Firmware/Switch Firmware and Keys/'
 SWITCH = [FIRMWARE + 'Keys-23.5.0/' + name for name in ('prod.keys', 'title.keys')]
 STEAM_APP_ID = '1042550'
 STEAM_EXECUTABLE = 'app_digister/Digimon Story CS.exe'
-STEAM_TOOLS = {
-    'steamcmd_linux.tar.gz': 'cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c',
+STEAM_LIBRARIES = {
     'glibc.pkg.tar.zst': 'ab5dd83028d075aa3ea0a03eab1f01121aaf77d1f7e4b606d7cc6c9dab5aa963',
     'gcc.pkg.tar.zst': '21fde8d5c5fda174b0277515fb6e49a450763a9c8a05f1956f719779e459465a',
 }
+STEAM_TOOLS = {'steamcmd_linux.tar.gz': 'cebf0046bfd08cf45da6bc094ae47aa39ebf4155e5ede41373b579b8f1071e7c', **STEAM_LIBRARIES}
+STEAM_CLIENT = {'bootstraplinux_ubuntu12_32.tar.xz': 'fba17e3c7550bfcd35bc7f60e04a0f7ba4dad21ce8c8a5704d257c37ce1c9c36', **STEAM_LIBRARIES}
+STEAM_CONTROLS = {'steamcmd': STEAM_TOOLS, 'steam-libs': STEAM_CLIENT}
 DUAL = ('vulkan', 'opengl')
 BLUE = 'Pokemon - Blue Version (USA, Europe) (SGB Enhanced).gb'
 PLATINUM = 'Pokemon - Platinum Version (USA).nds'
@@ -70,16 +83,35 @@ CASES = {
     'rpcs3': ('E14', 'Digimon All-Star Rumble (USA) (En,Fr,Es,Pt).iso'),
     'ppsspp': ('E15', 'Digimon Adventure (Japan).iso'), 'vita3k': ('E16', 'Digimon Cyber Sleuth for Vita/PCSE00755/eboot.bin'),
     'flycast': ('E17', 'Sonic Adventure.cdi'), 'ares': ('E18', STADIUM),
-    'retroarch': ('E19', BLUE), 'retroarch32': ('E19', ''),
+    'retroarch': ('E19', BLUE), 'retroarch32': ('E19', BLUE),
     'steam': ('G01', ''), 'repack': ('G02', ''), 'control': ('P01', ''),
 }
 FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
-SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan'}
+SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan',
+          'mupen64plus': 'opengl', 'desmume': 'opengl'}
+MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
+AMD64_FIXTURES = {
+    'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
+    'desmume': ('DeSmuME-0.9.13-2-anylinux-x86_64.AppImage', '87f91fac1701706a010b7e961c27da316e968a0b0e333ff99998e64464712149'),
+}
+CORES = {'retroarch': 'Cores/gambatte_libretro.so', 'retroarch32': 'Cores/sameboy-1.0.5_libretro.so'}
+RETROARCH_HASHES = {
+    'darwin-arm64': {
+        'Emulators': '230eb9c61379c4907755009d8ada316777045dde7b9f7d3315b29b0abc6cf479',
+        'retroarch': 'd8684c5d1b40cfae7ce6a80650e0aa2e267f1c83a7fe3fcc863e2b6e000b7427',
+        'retroarch32': '7b6e9bf4674cea4f8e11fe18f9a983bae51d9cf0a703a27e8d65927fd021ad44',
+    },
+    'windows-x86_64': {
+        'Emulators': '542d41f951f7433cf254bbef17926b6654f397fd6ced84a5155f0cd08d86a869',
+        'retroarch': '98534fa471d9487684a72137424e6bae51e56aee5ee8364e7304dfaabf50ae68',
+        'retroarch32': 'c73d6ac30245034012160629c7263e9a3945599d8ed78cca3c4751c02a488757',
+    },
+}
 REQUIRED = {
     'eden': SWITCH, 'ryujinx': SWITCH, 'duckstation': ['Firmware/Playstation BIOS/scph5501.bin', 'Games/Digimon World (USA).bin'],
     'pcsx2': ['Firmware/PS2 BIOS/ps2-0230a-20080220.bin'], 'azahar': ['Firmware/3DS Keys/aes_keys.txt'],
     'melonds': ['Firmware/NDS Firmware/' + name for name in ('bios9.bin', 'bios7.bin', 'firmware.bin')],
-    'retroarch': ['Cores/gambatte_libretro.so'], 'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
+    **{name: [path] for name, path in CORES.items()}, 'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
     'vita3k': ['Firmware/PS Vita Firmware/PSVUPDAT.PUP', 'Firmware/PS Vita Firmware/PSP2UPDAT.PUP'],
 }
 # Use an existing, verified emulator package for each architecture. Do not guess between variants.
@@ -91,7 +123,7 @@ PACKAGES = {
     'ryujinx': 'ryujinx-1.4.0-{short}', 'duckstation': 'DuckStation-{short}',
     'pcsx2': 'ARMSX2-nightly-20261214-2eb73a3455-Linux-arm64' if MAC else 'pcsx2-v2.8.2-linux-appimage-x64-Qt',
     'ppsspp': 'PPSSPP-v2.0-anylinux-{arch}', 'flycast': 'Flycast-2.7-anylinux-{arch}',
-    'ares': 'ares-v148-anylinux-{arch}', 'retroarch': 'RetroArch-1.22.2-anylinux-{arch}',
+    'ares': 'ares-v148-anylinux-{arch}', **{name: 'RetroArch-1.22.2-anylinux-{arch}' for name in CORES},
 }
 
 
@@ -115,25 +147,27 @@ def preflight(host, cases):
     """Return readiness for each case in `cases` using the local paths and candidate selected by `host`."""
     # Check the candidate, active agent, mock, measurement tools and free space before spending time on a boot.
     shared = []
+    if (ROOT / 'Repack').exists():
+        shared.append('move Repack outside the WebDAV tree before boot')
     if not (MAC or WINDOWS):
         shared.append('Linux isolated environment not provisioned')
     else:
-        manifest = json.loads((TESTING / 'baseline-21.json').read_text())['targets'][host]
+        manifest = TARGETS[host]
         pins = {BASE / 'image' / entry['name']: entry.get('sha256') or (
             'f346122e892cb338d46db011c91c95433685b07461736625335c255d1a8f7180' if MAC else entry['parts'][0]['sha256'])
             for entry in manifest['image']['files']}
         pins[AGENT] = ('c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332' if MAC else
                        '366e734e29cd220f8277b77db405b89cda14bf75b11b82b118d42b4992574ee4')
-        pins[BASE / 'runtime/bin' / ('OmacVM' if MAC else 'qemu-system-x86_64.exe')] = (
+        pins[RUNTIME / 'bin' / ('OmacVM' if MAC else 'qemu-system-x86_64.exe')] = (
             'c5dcc24ee66b14d487de70f2064daa7b1f8f717870d5155b7cfaa6047f3b36df' if MAC else
-            'd18bc067963657b0594eacb8e439409ec369f4af29b21e139614646bdb115825')
+            'd94fcc25751236791212ffaec8fc38bfd1b68403e8728fb611dd1d73f93822d3')
         for path, expected in pins.items():
             if not present(path) or digest(path) != expected:
                 shared.append('missing or wrong baseline ' + path.name)
         subprocess.run([sys.executable, '-X', 'utf8', SOURCE / 'procedures/build.py'], check=True, capture_output=True, timeout=15)
         scripts = sorted((SOURCE / 'procedures/dist').glob('*.py'))
         listing = ''.join(hashlib.sha256(path.read_text(encoding='utf8').encode()).hexdigest() + '  ' + path.name + '\n' for path in scripts)
-        if hashlib.sha256(listing.encode()).hexdigest() != '3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490':
+        if hashlib.sha256(listing.encode()).hexdigest() != '6e456a28b6f41e19c70b7c27ee9e20c16ca2280811e1c4793daa056bcaefa6da':
             shared.append('wrong procedure set; rebuild baseline with UTF-8')
         if not all(present(path) for path in [UV, SOURCE / 'testing/mock_backend/server.py', SOURCE / 'testing/mock_webdav/server.py']):
             shared.append('missing uv or mocks')
@@ -153,14 +187,15 @@ def preflight(host, cases):
     inventory = {}
     files = [path for folder in ('Games', 'Emulators') for path in (ROOT / folder).glob('*') if present(path)]
     for name in cases:
-        game = '' if name == 'steamcmd' else CASES[name][1]
+        game = '' if name in STEAM_CONTROLS else CASES[name][1]
         problems = []
         locations = {}
         # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
         if game:
             unconfigured = {'vita3k': 'Vita3K-{arch}', 'rpcs3': 'rpcs3-v0.0.44-20769-33afa21f_linux_aarch64' if MAC else 'rpcs3-v0.0.44-20769-33afa21f_linux64'}
             package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu='aarch64' if MAC else 'amd64')
-            for folder, expected in [('Games', game), ('Emulators', package + '.AppImage')]:
+            fixture = AMD64_FIXTURES.get(name) if host == 'windows-x86_64' else None
+            for folder, expected in [('Games', game), ('Emulators', fixture[0] if fixture else package + '.AppImage')]:
                 matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
                 if '/' in expected and present(ROOT / folder / expected):
                     matches = [ROOT / folder / expected]
@@ -168,9 +203,14 @@ def preflight(host, cases):
                     problems.append('missing or ambiguous ' + folder)
                 else:
                     locations[folder] = matches[0]
+            if name == 'dolphin' and 'Emulators' in locations and host in DOLPHIN_HASHES:
+                if digest(locations['Emulators']) != DOLPHIN_HASHES[host]['gamer']:
+                    problems.append('wrong Dolphin 2609b guest package')
             if name == 'cemu' and MAC:
                 problems.append('ARM recompiler build required')
-            if name not in PACKAGES:
+            if fixture and 'Emulators' in locations and digest(locations['Emulators']) != fixture[1]:
+                problems.append('wrong amd64 fixture package')
+            if name not in PACKAGES and not fixture:
                 problems.append('validated launch recipe required')
         for relative in REQUIRED.get(name, []):
             if not present(ROOT / relative):
@@ -179,16 +219,22 @@ def preflight(host, cases):
             firmware = sorted((ROOT / FIRMWARE / 'Firmware.23.5.0').glob('*.nca'))
             if len(firmware) != 238 or not all(map(present, firmware)):
                 problems.append('Switch firmware 23.5.0 incomplete')
-        if name == 'retroarch32':
-            problems.append('32-bit pixel core and game required')
+        if name in CORES and host in RETROARCH_HASHES:
+            expected = RETROARCH_HASHES[host]
+            if 'Emulators' in locations and digest(locations['Emulators']) != expected['Emulators']:
+                problems.append('wrong RetroArch 1.22.2 package')
+            core = ROOT / CORES[name]
+            if present(core) and digest(core) != expected[name]:
+                problems.append('wrong RetroArch core build')
 
         # Check the Steam app manifest, selected title, compatibility runtime and local package readiness without downloading games or exposing private values.
-        if name in ('steam', 'steamcmd'):
-            for name_in_bundle, checksum in STEAM_TOOLS.items():
+        if name == 'steam' or name in STEAM_CONTROLS:
+            tools = STEAM_CONTROLS.get(name, STEAM_TOOLS | STEAM_CLIENT)
+            for name_in_bundle, checksum in tools.items():
                 archive = ROOT / 'Tools/Steam' / name_in_bundle
                 if not present(archive) or digest(archive) != checksum:
                     problems.append('missing or wrong ' + name_in_bundle)
-        if name in ('steam', 'steamcmd', 'repack') and MAC:
+        if (name in STEAM_CONTROLS or name in ('steam', 'repack')) and MAC:
             problems.append('x86 translation unverified')
         if name in ('steam', 'repack'):
             if name == 'steam':
@@ -206,7 +252,7 @@ def preflight(host, cases):
                         problems.append('Digimon Story CS executable not verified')
                 problems.append('guest Steam and Digimon launch unverified')
             else:
-                if not any(path.suffix.lower() in ('.exe', '.7z', '.rar', '.zip', '.iso') and present(path) for path in (ROOT / 'Repack').rglob('*')):
+                if not any(path.suffix.lower() in ('.exe', '.7z', '.rar', '.zip', '.iso') and present(path) for path in (BUILD / 'matrix-quarantine/Repack').glob('*')):
                     problems.append('local authorized repack missing')
                 problems.append('isolated installer and launch selection unverified')
             if not present(ROOT / 'Tools/Proton/proton'):
@@ -224,10 +270,10 @@ def select_cases(profile, inventory, previous, lane='gamer'):
     timed = profile in ('benchmark', 'exhaustive')
     seconds = {'check': 0, 'fast': 12, 'full': 20, 'benchmark': 20, 'exhaustive': 60}[profile]
     for name in inventory:
-        if name == 'steamcmd':
-            pair = f'{CANDIDATE}-{profile}-steamcmd'
+        if name in STEAM_CONTROLS:
+            pair = f'{CANDIDATE}-{profile}-{name}'
             if (pair, 1) not in previous:
-                yield dict(pair_id=pair, workload_id='P02', fixture_id=name, requested_api='', preset='plain',
+                yield dict(pair_id=pair, workload_id='P02' if name == 'steamcmd' else 'P03', fixture_id=name, requested_api='', preset='plain',
                            mode='local', speed_limit='', refresh_hz='', sample=1, seconds=0)
             continue
         apis = ('default',) if name in ('steam', 'repack') else DUAL
@@ -238,7 +284,7 @@ def select_cases(profile, inventory, previous, lane='gamer'):
             presets = ['plain']
             if CASES[name][0].startswith('E') and (profile != 'fast' or name == 'dolphin') and profile != 'check':
                 presets.append('top-half')
-                if timed:
+                if timed or profile == 'full':
                     presets.append('scanline')
                 if profile == 'exhaustive':
                     presets.append('disabled')
@@ -247,10 +293,16 @@ def select_cases(profile, inventory, previous, lane='gamer'):
                 modes = [0, 60, 165] if timed else [60]
                 if not timed and lane == 'native':
                     modes = [0]
-                if not timed and name == 'dolphin' and lane == 'both' and preset == 'plain':
+                if not timed and name == 'dolphin' and (lane == 'both' or (lane == 'gamer' and profile == 'full')) and preset == 'plain':
                     modes = [0, 60]
+                headroom = profile == 'full' and name == 'dolphin' and preset == 'plain'
+                if headroom and lane != 'native':
+                    modes.append(165)
                 for refresh in modes:
-                    for speed in (['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']):
+                    speeds = ['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']
+                    if headroom and refresh != 60:
+                        speeds = ['uncapped'] if refresh else ['normal', 'uncapped']
+                    for speed in speeds:
                         # Group runs by environment and stream mode, estimate the sample time and skip only completed samples with identical inputs and settings.
                         for sample in range(1, 4 if timed and preset != 'top-half' else 2):
                             pair = f'{CANDIDATE}-{profile}-{name}-{api}-{preset}-{refresh}-{speed}'
@@ -293,14 +345,24 @@ def wait(command, timeout):
     raise InvalidRun('command deadline; inspect isolated state')
 
 
-def run(kind, parameters=None, timeout=90, **extra):
-    record = wait(queue(kind, parameters or {}, **extra), timeout)
-    if record['status'] != 'succeeded':
-        raise InvalidRun(kind + ' failed')
-    result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), None)
-    if result is None:
-        raise InvalidRun(kind + ' missing result')
-    return result
+def run(kind, parameters=None, timeout=90, *, phase=None, **extra):
+    # Only report known test operations, never a command payload, guest error or private log.
+    label = kind
+    if kind == 'action':
+        operation = phase or (parameters or {}).get('action')
+        if operation in ('list_windows', 'screenshot', 'shader_state', 'render_ready', 'render_log', 'pixel_format', 'steamcmd', 'steam-libs'):
+            label += ' ' + operation
+    started = time.monotonic()
+    try:
+        record = wait(queue(kind, parameters or {}, **extra), timeout)
+        if record['status'] != 'succeeded':
+            raise InvalidRun('failed')
+        result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), None)
+        if result is None:
+            raise InvalidRun('missing result')
+        return result
+    except RUN_ERRORS as error:
+        raise InvalidRun(f'{label} {diagnostic(error)} after {time.monotonic() - started:.1f} s') from None
 
 
 def stop_child(process):
@@ -347,7 +409,7 @@ def connect(stack, environment):
         time.sleep(0.5)
     else:
         raise InvalidRun('isolated agent offline')
-    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(BASE / 'runtime')}, timeout=300)
+    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(RUNTIME)}, timeout=300)
     stack.callback(run, 'shutdown', timeout=120)
     run('mount', {'webdav_url': 'http://10.0.2.2:18791', 'synced_folders': ['/outputs/captures']}, secrets={'webdav_token': 'test-token'})
     stack.callback(run, 'unmount')
@@ -370,23 +432,32 @@ def probe(stack, session, refresh, seconds, log):
 def recipe(name, api, speed):
     vulkan = api == 'vulkan'
     graphics = 'Vulkan' if vulkan else 'OpenGL'
+    ds_firmware = MOUNT + 'Firmware/NDS Firmware/'
+    ps2 = 'ARMSX2' if MAC else 'PCSX2'
     configs = {
+        'melonds': ('.config/melonDS/melonDS.toml', '[Emu]\nExternalBIOSEnable = true\n[DS]\n'
+                    f'BIOS9Path = "{ds_firmware}bios9.bin"\nBIOS7Path = "{ds_firmware}bios7.bin"\n'
+                    f'FirmwarePath = "{ds_firmware}firmware.bin"\n[Screen]\nUseGL = true\n[3D]\nRenderer = 1\n'),
+        'desmume': ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'),
         'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
         'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
         'ppsspp': ('.config/ppsspp/PSP/SYSTEM/ppsspp.ini', '[General]\nFirstRun = False\n[Graphics]\nGraphicsBackend = ' + ('3 (VULKAN)' if vulkan else '0 (OPENGL)') + '\n'),
         'retroarch': ('.config/retroarch/retroarch.cfg', 'video_driver = "' + ('vulkan' if vulkan else 'gl') + '"\n'),
         'flycast': ('.config/flycast/emu.cfg', f'[config]\npvr.rend = {4 if vulkan else 0}\n'),
-        'duckstation': ('.local/share/duckstation/settings.ini', f'[Main]\nSetupWizardIncomplete = false\nConfirmPowerOff = false\n[BIOS]\nSearchDirectory = {MOUNT}Firmware/Playstation BIOS\n[GPU]\nRenderer = {graphics}\n'),
+        # The test profile sets XDG_CONFIG_HOME. A fresh profile must decline desktop integration before unattended launch.
+        'duckstation': ('.config/duckstation/settings.ini', f'[Main]\nSetupWizardIncomplete = false\nConfirmPowerOff = false\nNoDesktopFile = true\n[BIOS]\nSearchDirectory = {MOUNT}Firmware/Playstation BIOS\n[GPU]\nRenderer = {graphics}\n'),
         'cemu': ('.config/Cemu/settings.xml', f'<content><Graphic><api>{int(vulkan)}</api></Graphic></content>'),
-        'pcsx2': ('.config/PCSX2/inis/PCSX2.ini', f'[UI]\nSetupWizardIncomplete = false\n[Folders]\nBios = {MOUNT}Firmware/PS2 BIOS\n[Filenames]\nBIOS = ps2-0230a-20080220.bin\n[EmuCore/GS]\nRenderer = {14 if vulkan else 12}\n'),
+        'pcsx2': (f'.config/{ps2}/inis/PCSX2.ini', f'[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = false\n[Folders]\nBios = {MOUNT}Firmware/PS2 BIOS\n[Filenames]\nBIOS = ps2-0230a-20080220.bin\n[EmuCore/GS]\nRenderer = {14 if vulkan else 12}\n'),
     }
     arguments = {
         'dolphin': ['-b', '-C', 'Dolphin.Analytics.PermissionAsked=True', '-C', 'Dolphin.Core.GFXBackend=' + ('Vulkan' if vulkan else 'OGL'),
                     '-C', 'Dolphin.Core.EmulationSpeed=' + ('0' if speed == 'uncapped' else '1'), '-C', 'Graphics.Settings.LogRenderTimeToFile=True', '-e'],
         'duckstation': ['-batch', '-fullscreen'], 'ppsspp': ['--fullscreen'], 'cemu': ['-f', '-g'], 'eden': ['-f', '-g'],
         'ryujinx': ['--fullscreen'], 'ares': ['--system', 'Nintendo 64', '--fullscreen', '--no-file-prompt'],
-        'retroarch': ['-f', '-L', MOUNT + 'Cores/gambatte_libretro.so'], 'pcsx2': ['-fullscreen', '-batch', '--'],
+        'pcsx2': ['-fullscreen', '-batch', '--'],
     }
+    if name in CORES:
+        return ['-f', '-L', MOUNT + CORES[name]], configs['retroarch']
     return arguments.get(name, []), configs.get(name)
 
 
@@ -430,9 +501,56 @@ print('::result:: {"status":"ready"}')
 '''
 
 
+RENDER_READY = '''
+import json
+from pathlib import Path
+log = Path(PROFILE) / 'Logs/render_times.txt'
+print('::result:: ' + json.dumps({'ready': log.is_file() and log.stat().st_size > 0}))
+'''
+
+# A core's source format is not the compositor or video encoder format.
+PIXEL_FORMAT = r'''
+import json, re
+from pathlib import Path
+log = Path(PROFILE) / 'retroarch.log'
+text = log.read_text(errors='replace') if log.is_file() else ''
+formats = set(re.findall(r'^(?:\[INFO\]\s*)?\[Environ\] SET_PIXEL_FORMAT: (XRGB8888|RGB565|0RGB1555)\.$', text, re.MULTILINE))
+print('::result:: ' + json.dumps({'format': formats.pop() if len(formats) == 1 else None}))
+'''
+
+
+# Report only whether the shader thread acknowledged this preset. Keep socket paths and logs private.
+SHADER_STATE = '''
+renderer, preset, enabled, work = EXPECTED_STATE
+confirmed = False
+owner = json.loads((Path(work) / 'emulator.json').read_text())['pid']
+launch_group = (Path('/proc') / str(owner) / 'cgroup').read_bytes()
+for layer in shader_layers():
+    try:
+        # An AppImage can start child processes. Only accept a socket in this launch's systemd unit.
+        pid = layer.stem.rsplit('-', 1)[-1]
+        if not pid.isdecimal() or (Path('/proc') / pid / 'cgroup').read_bytes() != launch_group:
+            continue
+        state = shader_request(layer, cmd='status')
+    except (OSError, ValueError):
+        continue
+    if (state.get('renderer') == renderer and state.get('presets') == [preset] and state.get('enabled') is enabled
+            and state.get('ok') and state.get('applied') and (not enabled or state.get('status') == 'running ' + Path(preset).name)):
+        confirmed = True
+        break
+mark('result', confirmed=confirmed)
+'''
+
+
 def probe_metrics(text):
-    summary = next((line for line in text.splitlines() if 'stream complete' in line), '')
-    return {field: int(value) for field, value in re.findall(r'\b(frames|mismatched|lat_p50_us|lat_p95_us)=(\d+)', summary)}
+    summary = next((line for line in text.splitlines() if 'stream complete' in line and 'screen stream complete' not in line), '')
+    # The message itself contains the example “skew_corrected=true”. Only trust the structured field.
+    fields = re.sub(r'stream complete \([^)]*\)', '', summary)
+    metrics = {field: int(value) for field, value in re.findall(r'\b(frames|mismatched|lat_p50_us|lat_p95_us)=(\d+)', fields)}
+    if not re.search(r'\bskew_corrected=true\b', fields):
+        metrics.pop('lat_p50_us', None)
+        metrics.pop('lat_p95_us', None)
+    return metrics
 
 
 # OUTLINED: run_case
@@ -468,11 +586,21 @@ def run_case(case, session):
                 raise InvalidRun('native frame log incomplete')
             case.update(frames, status='UNMATCHED', notes='local render sample only; confirm gameplay and API')
         return
-    if name == 'steamcmd':
-        packages = [dict(path='/Tools/Steam/' + filename, sha256=checksum, extract=True) for filename, checksum in STEAM_TOOLS.items()]
+    if name in STEAM_CONTROLS:
+        tools = STEAM_CONTROLS[name]
+        packages = [dict(path='/Tools/Steam/' + filename, sha256=checksum, extract=True) for filename, checksum in tools.items()]
         run('cache', {'packages': packages}, timeout=150)
-        script = STEAM_CHECK.read_text(encoding='utf8').replace('PACKAGE_HASHES', repr(list(STEAM_TOOLS.values())))
-        result = run('action', script=script, timeout=160)
+        script = STEAM_CHECK.read_text(encoding='utf8').replace('PACKAGE_HASHES', repr(list(tools.values())))
+        result = run('action', phase=name, script=script.replace('CHECK_LINKAGE', repr(name == 'steam-libs')), timeout=160)
+        if name == 'steam-libs':
+            if result['status'] != 'linked':
+                raise InvalidRun('Steam desktop bootstrap linkage incomplete')
+            missing = [key for key in ('vulkan32', 'venus32', 'gl32') if not result[key]]
+            note = '32-bit Steam bootstrap linked only; no client startup, graphics or Proton test'
+            if missing:
+                note += '; absent at standard paths: ' + ', '.join(missing)
+            case.update(status='PASS', notes=note)
+            return
         if result['status'] != 'ready':
             raise InvalidRun('SteamCMD bootstrap incomplete')
         case.update(status='PASS', notes='SteamCMD bootstrap only; no account, game or Proton test')
@@ -483,12 +611,23 @@ def run_case(case, session):
         package = paths['Emulators']
         if package not in session['cached']:
             checksum = digest(package)
-            run('cache', {'packages': [{'path': '/Emulators/' + package.name, 'sha256': checksum, 'executable': True}]}, timeout=600)
+            if name in AMD64_FIXTURES and checksum != AMD64_FIXTURES[name][1]:
+                raise InvalidRun('fixture changed after preflight')
+            delivery = {'extract': True} if name == 'mupen64plus' else {'executable': True}
+            run('cache', {'packages': [{'path': '/Emulators/' + package.name, 'sha256': checksum, **delivery}]}, timeout=600)
             session['cached'][package] = checksum
         case['application_build'] = session['cached'][package]
-        argv = ['{package:' + case['application_build'] + '}', *arguments, MOUNT + 'Games/' + paths['Games'].name]
+        executable = '{package:' + case['application_build'] + '}'
+        if name == 'mupen64plus':
+            bundle = executable + '/' + MUPEN_BUNDLE
+            executable = bundle + '/mupen64plus'
+            arguments = ['--corelib', bundle + '/libmupen64plus.so.2', '--datadir', bundle, '--plugindir', bundle,
+                         '--gfx', bundle + '/mupen64plus-video-rice.so', '--fullscreen']
+        argv = [executable, *arguments, MOUNT + 'Games/' + paths['Games'].name]
     if name == 'dolphin':
         argv[1:1] = ['--user', profile]
+    elif name in CORES:
+        argv[1:1] = ['--verbose', '--log-file=' + profile + '/retroarch.log']
     settings = [profile, MOUNT, name, REQUIRED.get(name, []), config]
     run('configure', script=PREPARE.replace('PARAMETERS', repr(json.dumps(settings))), timeout=180)
     params = {'argv': argv, 'environment': {'HOME': profile, 'XDG_CONFIG_HOME': profile + '/.config', 'XDG_DATA_HOME': profile + '/.local/share', 'XDG_CACHE_HOME': profile + '/.cache'}}
@@ -503,7 +642,8 @@ def run_case(case, session):
             log = stack.enter_context(tempfile.TemporaryFile())
             # The probe clock includes display setup and launch time. Neither is part of the sample.
             startup = session['probe_allowance']
-            probe_seconds = startup + warmup + case['seconds']
+            # Leave the display connected for the shader query and screenshot after the sample.
+            probe_seconds = startup + warmup + case['seconds'] + (8 if case['preset'] == 'top-half' else 0)
             client = probe(stack, session, refresh, probe_seconds, log)
             probe_started = time.monotonic()
             case.update(resolution='2400x1504', codec='hevc')
@@ -523,12 +663,18 @@ def run_case(case, session):
         command = 'commands/' + launch
         try:
             # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
-            deadline = time.monotonic() + launch_timeout
-            # Without a connected display, the compositor can hide a running game from list_windows.
-            visible = not refresh and name == 'dolphin'
-            while not visible and time.monotonic() < deadline:
+            # Without a stream Dolphin can render without a visible window. Wait for the fresh profile's log as in the native lane.
+            local_dolphin = name == 'dolphin' and not refresh
+            deadline = time.monotonic() + (35 if local_dolphin else launch_timeout)
+            while time.monotonic() < deadline:
                 if call(command)['finished'] is not None:
-                    raise InvalidRun('launch ended before window')
+                    raise InvalidRun('launch ended before render log' if local_dolphin else 'launch ended before window')
+                if local_dolphin:
+                    ready = run('action', phase='render_ready', script=RENDER_READY.replace('PROFILE', repr(profile)), timeout=5)
+                    if ready['ready'] and time.monotonic() < deadline:
+                        break
+                    time.sleep(0.25)
+                    continue
                 windows = run('action', {'action': 'list_windows'})['windows']
                 if any(re.search('error|missing keys|setup wizard|failed', window['title'], re.I) for window in windows):
                     case.update(status='INVALID', notes='setup or error dialog')
@@ -537,7 +683,9 @@ def run_case(case, session):
                 if visible:
                     break
                 time.sleep(1)
-            if not visible:
+            else:
+                if local_dolphin:
+                    raise InvalidRun('no guest render log before deadline')
                 case.update(status='INVALID', notes='no window on selected display')
                 return
             if case['preset'] == 'disabled':
@@ -546,7 +694,9 @@ def run_case(case, session):
             sample_start = time.monotonic()
             if refresh and sample_start - probe_started > startup:
                 raise InvalidRun(f'startup {sample_start - probe_started:.1f} s exceeded probe allowance {startup} s; retry with --resume')
-            deadline = sample_start + warmup + case['seconds'] + (5 if not refresh else 0)
+            deadline = sample_start + warmup + case['seconds']
+            if not refresh:
+                deadline += 1 if local_dolphin else 5
             while time.monotonic() < deadline:
                 if refresh and client.poll() is not None:
                     raise InvalidRun(f'probe exit {client.returncode} before sample completed; startup {sample_start - probe_started:.1f} s; warmup and sample {time.monotonic() - sample_start:.1f} s')
@@ -555,8 +705,18 @@ def run_case(case, session):
                 time.sleep(0.5)
             if call(command)['finished'] is not None:
                 raise InvalidRun('launch ended during sample')
+            if case['preset'] != 'plain':
+                expected = (api, params['appearance']['preset'], case['preset'] != 'disabled', profile.rsplit('/', 1)[0])
+                library = (SOURCE / 'procedures/gamer_lib.py').read_text(encoding='utf8')
+                shader = run('action', phase='shader_state', script=library + '\n' + SHADER_STATE.replace('EXPECTED_STATE', repr(expected)))
+                if shader['confirmed']:
+                    case['present_api'] = api
+                else:
+                    case['gap_id'] = 'G3'
             if refresh:
                 if case['preset'] == 'top-half':
+                    if client.poll() is not None:
+                        raise InvalidRun('probe exited before screenshot')
                     capture = run('action', {'action': 'screenshot'})['file']
                     case['evidence_id'] = Path(capture).stem
                 client.wait(timeout=max(0, probe_started + probe_seconds - time.monotonic()) + 10)
@@ -566,11 +726,10 @@ def run_case(case, session):
                 metrics = probe_metrics(log.read().decode(errors='replace'))
                 if client.returncode or not metrics.get('frames') or metrics.get('mismatched') != 0:
                     raise InvalidRun('missing or inconsistent probe summary')
-                for percentile in ('p50', 'p95'):
-                    field = 'lat_' + percentile + '_us'
-                    if field in metrics:
-                        case['capture_to_receipt_ms_' + percentile] = metrics[field] / 1000
                 case['notes'] = f"startup {sample_start - probe_started:.1f} s; {probe_seconds} s probe including startup: {metrics['frames']} frames; "
+                # The probe reports the entire connection. Keep these values out of steady-state comparisons.
+                if metrics.get('lat_p50_us') and metrics.get('lat_p95_us'):
+                    case['notes'] += f"whole-probe latency p50/p95 {metrics['lat_p50_us']/1000:.2f}/{metrics['lat_p95_us']/1000:.2f} ms; "
             # Check shader placement when requested and flag unproven gameplay or visual quality for review instead of inferring success from a live process.
             if case['preset'] == 'top-half':
                 case['visual_input_check'] = 'review tint placement'
@@ -590,9 +749,15 @@ def run_case(case, session):
                 case.update(status='PASS', present_api=api, notes=case['notes'] + 'control window and stream only')
             else:
                 case['status'] = 'UNMATCHED'
-                case['notes'] = case.get('notes', '') + 'confirm gameplay and API'
+                if case.get('gap_id') == 'G3':
+                    case.update(status='INVALID', notes=case.get('notes', '') + 'active shader and requested API not confirmed')
+                else:
+                    case['notes'] = case.get('notes', '') + ('shader state confirmed; verify gameplay' if case.get('present_api') else 'confirm gameplay and API')
         except RUN_ERRORS as error:
             case.update(status='INVALID', notes=diagnostic(error))
+            if refresh and case['notes'].startswith(('action ', 'probe exited before screenshot')):
+                state = 'running' if client.poll() is None else f'exit {client.returncode}'
+                case['notes'] += f'; probe {state} at {time.monotonic() - probe_started:.1f}/{probe_seconds} s'
         finally:
             # Always stop this test's application and verify cleanup before reusing the environment, including after a timeout or interruption.
             cleanup = []
@@ -622,13 +787,24 @@ def run_case(case, session):
                     cleanup.append('verify: ' + diagnostic(error))
             if cleanup:
                 case.update(status='INVALID', notes='; '.join([case.get('notes', 'interrupted'), *cleanup]))
+            if name == 'mupen64plus':
+                case['notes'] = case.get('notes', '') + '; requested Rice video plugin'
         if name == 'dolphin' and case['status'] == 'UNMATCHED':
             reader = FRAME_READER.read_text(encoding='utf8').replace('sys.argv[1]', repr(profile)).replace('sys.argv[2:]', repr([warmup, case['seconds']]))
-            frames = run('action', script=reader)
+            frames = run('action', phase='render_log', script=reader)
             if frames.pop('status') == 'measured':
                 case.update(frames)
             else:
-                case.update(status='INVALID', notes='insufficient Dolphin frame log')
+                case.update(status='INVALID', notes=case['notes'] + '; insufficient Dolphin frame log')
+        # Check the negotiated core format after the application closes its private log.
+        if name in CORES and session['clean'] and case['status'] == 'UNMATCHED':
+            observed = run('action', phase='pixel_format', script=PIXEL_FORMAT.replace('PROFILE', repr(profile)))['format']
+            if observed in ('XRGB8888', 'RGB565', '0RGB1555'):
+                case['notes'] += '; core format ' + observed
+            else:
+                observed = None
+            if not observed or (name == 'retroarch32' and observed != 'XRGB8888'):
+                case.update(status='INVALID', gap_id='G3', notes=case['notes'] + '; expected core format not confirmed')
 
 
 # IMPLEMENTED: report
@@ -663,15 +839,15 @@ def main():
     started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('profile', choices=['check', 'fast', 'full', 'benchmark', 'exhaustive'])
-    parser.add_argument('--only', choices=[*CASES, 'steamcmd'])
+    parser.add_argument('--only', choices=[*CASES, *STEAM_CONTROLS])
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--lane', choices=['native', 'gamer', 'both'])
     options = parser.parse_args()
     profile = options.profile
     names = [options.only] if options.only else list(FAST if profile == 'fast' else CASES)
-    lane = options.lane or ('gamer' if profile == 'fast' or options.only == 'steamcmd' else 'both')
-    if options.only == 'steamcmd' and (profile not in ('check', 'fast') or lane != 'gamer'):
-        parser.error('SteamCMD is a guest prerequisite. Use check or fast --only steamcmd.')
+    lane = options.lane or ('gamer' if profile == 'fast' or options.only in STEAM_CONTROLS else 'both')
+    if options.only in STEAM_CONTROLS and (profile not in ('check', 'fast') or lane != 'gamer'):
+        parser.error(f'Use check or fast --only {options.only} with the gamer lane.')
     host = 'darwin-arm64' if MAC else 'windows-x86_64' if WINDOWS else 'linux-' + platform.machine()
     shared, inventory = preflight(host, names)
     directory = BUILD / 'matrix-results'
@@ -679,9 +855,11 @@ def main():
     prefix = directory / f'{CANDIDATE}-{host}-{profile}-{lane}-{options.only or "all"}'
     output = prefix.with_suffix('.csv')
     signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes() + STEAM_CHECK.read_bytes())
-    if lane != 'gamer' and present(NATIVE_DOLPHIN):
-        signature.update(digest(NATIVE_DOLPHIN).encode())
-    for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores', 'Repack', 'Tools'):
+    native_digest = None
+    if lane != 'gamer' and 'dolphin' in names and present(NATIVE_DOLPHIN):
+        native_digest = digest(NATIVE_DOLPHIN)
+        signature.update(native_digest.encode())
+    for folder in ('Games', 'Emulators', 'Firmware', 'presets', 'Cores', 'Tools'):
         for path in sorted((ROOT / folder).rglob('*')):
             info = path.stat()
             signature.update(str((path, info.st_size, info.st_mtime_ns)).encode())
@@ -726,8 +904,10 @@ def main():
             if selected == 'native':
                 if name != 'dolphin' or case['mode'] != 'local' or case['preset'] != 'plain':
                     errors.append('native scene and telemetry not configured')
-                elif not present(NATIVE_DOLPHIN) or 'Games' not in inventory[name][0]:
+                elif not native_digest or 'Games' not in inventory[name][0]:
                     errors.append('native Dolphin or base game missing')
+                elif host not in DOLPHIN_HASHES or native_digest != DOLPHIN_HASHES[host]['native']:
+                    errors.append('unverified native Dolphin 2609b build')
             else:
                 errors.extend(shared + inventory[name][1])
                 if case['mode'] == 'stream' and not present(PROBE):
@@ -758,6 +938,8 @@ def main():
         failed |= case['status'] != 'PASS'
     pending = [sample for sample in pending if sample['lane'] == 'gamer']
     if not pending:
+        if profile != 'check':
+            print(f'Host total: {time.monotonic() - started:.1f} s. Export: {output.name}')
         return int(failed)
     # Reuse a verified boot and probe where safe, isolate trial state and checkpoint every result so an interruption does not lose a batch.
     STATE.mkdir(mode=0o700, exist_ok=True)
@@ -773,7 +955,7 @@ def main():
             session['clean'] = False
             print('Startup failed:', diagnostic(error))
         # Continue independent cases after a failure and stop the affected group if cleanup or measurement integrity fails.
-        for case in sorted(pending, key=lambda row: str(row['refresh_hz'])):
+        for case in sorted(pending, key=lambda row: (row['preset'] != 'plain', row['refresh_hz'] or 0)):
             if not session['clean'] or shutil.disk_usage(BASE).free < 10 * 2**30:
                 case.update(status='BLOCKED', notes='environment unavailable or insufficient space', seconds=0)
             else:

@@ -1,17 +1,86 @@
 import csv
+import io
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run
 
 
 @patch.multiple(run, WINDOWS=False, MAC=False)
 class MatrixTests(unittest.TestCase):
+    def test_manifest_pins_the_selected_runtime_from_gamer_arcade(self):
+        tag = 'gamer-runtime-windows-test'
+        arguments = ['make-manifest.py', 'gamer-image-test', '--windows-runtime', tag]
+        archive = 'winq-emu-alpha10-portable.zip'
+        assets = {'assets': [{'name': archive, 'state': 'uploaded', 'digest': 'sha256:' + 'a' * 64}]}
+        listing = 'abc gamer-amd64-vmlinuz\ndef gamer-amd64-initramfs.img\n123 gamer-amd64-rootfs.qcow2.part00'
+        with (patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO) as output,
+              patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], 0, listing), subprocess.CompletedProcess([], 1)]),
+              patch('subprocess.check_output', return_value=json.dumps(assets))):
+            runpy.run_path(str(run.SOURCE / 'scripts/make-manifest.py'))
+        targets = json.loads(output.getvalue())['targets']
+        runtime = targets['windows-x86_64']['runtime']
+        self.assertEqual(runtime['version'], tag)
+        self.assertEqual(runtime['files'][0]['url'], f'https://github.com/nyc-design/Gamer-Arcade/releases/download/{tag}/{archive}')
+        self.assertEqual(runtime['files'][0]['sha256'], 'a' * 64)
+        self.assertNotIn('runtime', targets['linux-x86_64'])
+
+    def test_linux_spot_is_opt_in_and_requires_budget(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        for arguments, status in [([], 0), (['--execute'], 2), (['--execute', '--remaining-cents', '74'], 2)]:
+            with (patch.object(sys, 'argv', [str(script), '--project', 'test-project', *arguments]),
+                  patch('sys.stdout', new_callable=io.StringIO), patch('sys.stderr', new_callable=io.StringIO),
+                  patch.object(subprocess, 'run') as command, self.assertRaises(SystemExit) as exit_status):
+                runpy.run_path(str(script))
+            self.assertEqual(exit_status.exception.code, status)
+            command.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_linux_spot_reserves_before_launch_and_cleans_up_on_failure(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199']
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.stderr', new_callable=io.StringIO), patch('signal.signal'), patch('time.sleep'),
+              patch.object(subprocess, 'check_output', return_value=b'[]') as inventory,
+              patch.object(subprocess, 'run') as command):
+            for failed in (False, True):
+                markers = [f'GAMER_P01 {lane} {tool} exit=0' for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo')]
+                markers.extend(['private boot text GAMER_P01 native deviceName = Tesla T4',
+                                'GAMER_P01 gamer OpenGL core profile renderer: llvmpipe (LLVM)', 'GAMER_P01 finished=0 stage=complete'])
+                serial = subprocess.CompletedProcess([], 0, '\n'.join(markers).encode())
+                command.side_effect = [None, None, subprocess.TimeoutExpired('serial', 45) if failed else serial, None]
+                if failed:
+                    with self.assertRaises(subprocess.TimeoutExpired):
+                        runpy.run_path(str(script))
+                else:
+                    with self.assertRaises(SystemExit) as result:
+                        runpy.run_path(str(script))
+                    self.assertEqual(result.exception.code, 1)
+                    self.assertNotIn('private', next(Path(directory).rglob('*.log')).read_text())
+                    with next(Path(directory).rglob('*.csv')).open() as ledger:
+                        rows = list(csv.DictReader(ledger))
+                    self.assertEqual([row['status'] for row in rows], ['UNMATCHED', 'BLOCKED', 'BLOCKED', 'BLOCKED'])
+                    self.assertTrue(all(not row['app_fps'] and not row['present_api'] for row in rows))
+                create, _, delete = [call.args[0] for call in command.call_args_list[-3:]]
+                for flag in ('--provisioning-model=SPOT', '--max-run-duration=2h', '--instance-termination-action=DELETE',
+                             '--boot-disk-auto-delete', '--no-service-account', '--accelerator=type=nvidia-tesla-t4,count=1'):
+                    self.assertIn(flag, create)
+                self.assertEqual(delete[5:7], ['delete', create[6]])
+                self.assertIn('--delete-disks=all', delete)
+                self.assertEqual([call.args[0][4] for call in inventory.call_args_list[-2:]], ['instances', 'disks'])
+            self.assertEqual(len(next(Path(directory).rglob('reservations')).read_text().splitlines()), 2)
+            command.reset_mock()
+            with self.assertRaises(SystemExit):
+                runpy.run_path(str(script))
+            command.assert_not_called()
+
     def test_fast_scope_and_resume(self):
         cases = list(run.select_cases('fast', run.FAST, set()))
         self.assertEqual(len(cases), 8)
@@ -23,12 +92,72 @@ class MatrixTests(unittest.TestCase):
     def test_all_workloads_and_profiles(self):
         full = list(run.select_cases('full', run.CASES, set()))
         self.assertEqual(set(run.CASES), {case['fixture_id'] for case in full})
-        self.assertEqual({case['preset'] for case in full if case['fixture_id'] == 'eden'}, {'plain', 'top-half'})
+        self.assertEqual({case['preset'] for case in full if case['fixture_id'] == 'eden'}, {'plain', 'top-half', 'scanline'})
+        uncapped = [case for case in full if case['speed_limit'] == 'uncapped']
+        self.assertEqual({case['fixture_id'] for case in uncapped}, {'dolphin'})
+        self.assertEqual({case['refresh_hz'] for case in uncapped}, {'', 165})
+        self.assertEqual(len(uncapped), 4)
         for profile, seconds in [('benchmark', 20), ('exhaustive', 60)]:
             timed = list(run.select_cases(profile, ['dolphin'], set()))
             self.assertEqual({case['seconds'] for case in timed}, {seconds})
             self.assertEqual({case['refresh_hz'] for case in timed}, {'', 60, 165})
             self.assertEqual({case['sample'] for case in timed}, {1, 2, 3})
+
+    def test_retroarch_pixel_paths_use_the_same_game_and_distinct_pinned_cores(self):
+        self.assertEqual(run.CASES['retroarch'], run.CASES['retroarch32'])
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Cores').mkdir()
+            for name, core in run.CORES.items():
+                (run.ROOT / core).write_bytes(b'wrong core')
+                for api in run.DUAL:
+                    arguments, config = run.recipe(name, api, 'normal')
+                    self.assertEqual(arguments[-1], run.MOUNT + core)
+                    self.assertIn('"vulkan"' if api == 'vulkan' else '"gl"', config[1])
+                _, inventory = run.preflight('windows-x86_64', [name])
+                self.assertIn('wrong RetroArch core build', inventory[name][1])
+
+    def test_duckstation_stages_the_selected_renderer_in_the_isolated_config_home(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for relative in run.REQUIRED['duckstation']:
+                source = root / relative
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(b'fixture')
+            for api, renderer in [('vulkan', 'Vulkan'), ('opengl', 'OpenGL')]:
+                profile = root / api
+                _, config = run.recipe('duckstation', api, 'normal')
+                settings = [str(profile), directory, 'duckstation', run.REQUIRED['duckstation'], config]
+                script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+                subprocess.run([sys.executable, '-c', script], check=True, capture_output=True)
+                contents = (profile / '.config/duckstation/settings.ini').read_text()
+                self.assertIn('NoDesktopFile = true', contents)
+                self.assertIn('Renderer = ' + renderer, contents)
+                self.assertIn('SearchDirectory = ' + run.MOUNT + 'Firmware/Playstation BIOS', contents)
+
+    def test_profile_settings_reference_the_staged_firmware(self):
+        _, (path, config) = run.recipe('melonds', 'opengl', 'normal')
+        self.assertEqual(path, '.config/melonDS/melonDS.toml')
+        for item in run.REQUIRED['melonds']:
+            self.assertIn(run.MOUNT + item, config)
+        for mac, folder in [(True, 'ARMSX2'), (False, 'PCSX2')]:
+            with patch.object(run, 'MAC', mac):
+                _, (path, config) = run.recipe('pcsx2', 'vulkan', 'normal')
+                self.assertIn('/' + folder + '/', path)
+                self.assertIn('SettingsVersion = 1', config)
+                self.assertIn('Renderer = 14', config)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The guest uses Linux process groups.')
+    def test_only_an_applied_preset_from_the_requested_renderer_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid = run.os.getpid()
+            (Path(directory) / 'emulator.json').write_text(json.dumps({'pid': pid}))
+            state = dict(renderer='vulkan', enabled=True, applied=True, ok=True, presets=['/test.slangp'], status='running test.slangp')
+            script = run.SHADER_STATE.replace('EXPECTED_STATE', repr(('vulkan', '/test.slangp', True, directory)))
+            for changes in ({}, {'renderer': 'opengl'}, {'ok': False}, {'status': ''}, {'applied': False}, {'presets': ['/other.slangp']}):
+                report = Mock()
+                exec(script, dict(json=json, Path=Path, shader_layers=lambda: [Path(f'vulkan-{pid}.sock')],
+                                  shader_request=Mock(return_value=state | changes), mark=report))
+                report.assert_called_once_with('result', confirmed=not changes)
 
     def test_key_destination_independent_of_graphics_api(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -41,12 +170,24 @@ class MatrixTests(unittest.TestCase):
             firmware.mkdir()
             for number in range(238):
                 (firmware / f'{number}.nca').write_bytes(b'fixture')
+            # Only the Windows test subprocess may need hard links for its disposable firmware files.
+            link_setup = ''
+            if sys.platform == 'win32':
+                try:
+                    (root / 'link').symlink_to(firmware / '0.nca')
+                except OSError as error:
+                    if error.winerror != 1314:
+                        raise
+                    link_setup = 'from pathlib import Path\nPath.symlink_to = Path.hardlink_to\n'
             for api in run.DUAL:
                 home = root / api
                 settings = [str(home), directory, 'eden', run.REQUIRED['eden'], run.recipe('eden', api, 'normal')[1]]
                 script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
-                result = subprocess.run([sys.executable, '-c', script], capture_output=True)
+                result = subprocess.run([sys.executable, '-c', link_setup + script], capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                staged = home / '.local/share/eden/nand/system/Contents/registered'
+                self.assertEqual(len(list(staged.glob('*.nca'))), 238)
+                self.assertTrue((staged / '0.nca').samefile(firmware / '0.nca'))
                 for key in run.SWITCH:
                     self.assertEqual((home / '.local/share/eden/keys' / Path(key).name).read_bytes(), b'test fixture')
                 self.assertNotIn(b'test fixture', result.stdout)
@@ -63,18 +204,25 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((home / '.local/share/azahar-emu/sysdata/aes_keys.txt').read_bytes(), b'fixture')
 
     def test_game_preflight_rejects_incomplete_or_unrelated_files(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'BUILD', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
             (run.ROOT / 'steamapps').mkdir()
             (run.ROOT / 'steamapps/appmanifest_1042550.acf').write_text('"appid" "1042550"\n"StateFlags" "2"')
             (run.ROOT / 'Repack').mkdir()
-            (run.ROOT / 'Repack/private.txt').write_text('not an installer')
-            _, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
+            (run.ROOT / 'Repack/private.exe').write_text('not an installer')
+            shared, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
+            self.assertIn('move Repack outside the WebDAV tree before boot', shared)
             self.assertIn('Steam game manifest incomplete', inventory['steam'][1])
             self.assertIn('Digimon Story CS executable not verified', inventory['steam'][1])
             for archive in run.STEAM_TOOLS:
                 self.assertIn('missing or wrong ' + archive, inventory['steam'][1])
             self.assertIn('local authorized repack missing', inventory['repack'][1])
             self.assertNotIn(directory, str(inventory))
+            private = run.BUILD / 'matrix-quarantine/Repack'
+            private.parent.mkdir()
+            (run.ROOT / 'Repack').rename(private)
+            shared, inventory = run.preflight('linux-x86_64', ['repack'])
+            self.assertNotIn('move Repack outside the WebDAV tree before boot', shared)
+            self.assertEqual(inventory['repack'][1], ['isolated installer and launch selection unverified', 'guest Proton not staged'])
 
     def test_digimon_uses_the_manifest_directory_and_exact_executable(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
@@ -108,6 +256,83 @@ class MatrixTests(unittest.TestCase):
         compile(script, 'steamcmd.py', 'exec')
         with patch.object(run, 'run', side_effect=[{}, {'status': 'incomplete'}]), self.assertRaises(run.InvalidRun):
             run.run_case(case, {'inventory': {'steamcmd': ({}, [])}})
+
+    def test_steam_linkage_is_distinct_from_client_startup(self):
+        case, = run.select_cases('fast', ['steam-libs'], set())
+        self.assertEqual(case['workload_id'], 'P03')
+        case['lane'] = 'gamer'
+        session = {'inventory': {'steam-libs': ({}, [])}}
+        result = dict(status='linked', vulkan32=False, venus32=False, gl32=True)
+        with patch.object(run, 'run', side_effect=[{}, result]) as procedure:
+            run.run_case(case, session)
+        cache, check = procedure.call_args_list
+        self.assertEqual([item['sha256'] for item in cache.args[1]['packages']], list(run.STEAM_CLIENT.values()))
+        self.assertIn('no client startup', case['notes'])
+        self.assertIn('vulkan32, venus32', case['notes'])
+        self.assertNotIn('gl32', case['notes'])
+        script = check.kwargs['script']
+        self.assertIn('linkage = True', script)
+        self.assertNotIn('PACKAGE_HASHES', script)
+        compile(script, 'steamcmd.py', 'exec')
+        with patch.object(run, 'run', side_effect=[{}, {'status': 'ready'}]), self.assertRaises(run.InvalidRun):
+            run.run_case(case, session)
+
+    def test_dolphin_rejects_renamed_binaries_on_both_lanes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'BUILD', Path(directory)):
+            for folder, filename in [('Games', run.CASES['dolphin'][1]), ('Emulators', run.PACKAGES['dolphin'] + '.AppImage')]:
+                (run.ROOT / folder).mkdir()
+                (run.ROOT / folder / filename).write_bytes(b'fixture')
+            _, inventory = run.preflight('windows-x86_64', ['dolphin'])
+            self.assertIn('wrong Dolphin 2609b guest package', inventory['dolphin'][1])
+            native = run.ROOT / 'Dolphin.exe'
+            native.write_bytes(b'wrong version')
+            with (patch.object(run, 'NATIVE_DOLPHIN', native), patch.object(run, 'run_case') as launch,
+                  patch.dict(run.DOLPHIN_HASHES, {'linux-' + run.platform.machine(): run.DOLPHIN_HASHES['windows-x86_64']}),
+                  patch.object(sys, 'argv', ['run.py', 'fast', '--only', 'dolphin', '--lane', 'native'])):
+                self.assertEqual(run.main(), 1)
+                launch.assert_not_called()
+            with next(run.BUILD.rglob('*.csv')).open() as stream:
+                self.assertEqual({row['notes'] for row in csv.DictReader(stream) if row['preset'] == 'plain'}, {'unverified native Dolphin 2609b build'})
+
+    def test_amd64_opengl_fixtures_require_matching_package_and_host(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Emulators').mkdir()
+            (run.ROOT / 'Games').mkdir()
+            for name, (filename, checksum) in run.AMD64_FIXTURES.items():
+                (run.ROOT / 'Emulators' / filename).write_bytes(b'unverified')
+                (run.ROOT / 'Games' / run.CASES[name][1]).write_bytes(b'game')
+                self.assertEqual(run.SINGLE[name], 'opengl')
+                _, inventory = run.preflight('windows-x86_64', [name])
+                self.assertIn('wrong amd64 fixture package', inventory[name][1])
+                with patch.object(run, 'digest', return_value=checksum):
+                    _, inventory = run.preflight('windows-x86_64', [name])
+                    self.assertEqual(inventory[name][1], [])
+                    _, inventory = run.preflight('darwin-arm64', [name])
+                    self.assertIn('validated launch recipe required', inventory[name][1])
+
+    def test_mupen_uses_extracted_core_and_rice_plugin_without_installation(self):
+        name = 'mupen64plus'
+        filename, checksum = run.AMD64_FIXTURES[name]
+        case = next(row for row in run.select_cases('fast', [name], set()) if row['requested_api'] == 'opengl')
+        case.update(lane='gamer', refresh_hz='')
+        paths = {'Emulators': Path(filename), 'Games': Path('fixture.z64')}
+        session = {'inventory': {name: (paths, [])}, 'cached': {}, 'clean': True}
+        exited = {'finished': {'reason': 'exited'}, 'markers': []}
+        with (patch.object(run, 'digest', return_value=checksum), patch.object(run, 'queue', return_value='owned') as queue,
+              patch.object(run, 'wait', return_value=exited), patch.object(run, 'call', return_value=exited),
+              patch.object(run, 'run', side_effect=[{}, {}, {'windows': []}]) as procedure):
+            run.run_case(case, session)
+        self.assertTrue(procedure.call_args_list[0].args[1]['packages'][0]['extract'])
+        argv = queue.call_args.args[1]['argv']
+        bundle = '{package:' + checksum + '}/' + run.MUPEN_BUNDLE
+        self.assertEqual(argv[0], bundle + '/mupen64plus')
+        self.assertEqual(argv[argv.index('--gfx') + 1], bundle + '/mupen64plus-video-rice.so')
+        self.assertEqual(argv[-1], run.MOUNT + 'Games/fixture.z64')
+
+    def test_desmume_gtk_reads_the_renderer_from_the_private_profile(self):
+        arguments, settings = run.recipe('desmume', 'opengl', 'normal')
+        self.assertEqual(arguments, [])
+        self.assertEqual(settings, ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'))
 
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
@@ -147,6 +372,55 @@ class MatrixTests(unittest.TestCase):
                 if count == 100:
                     self.assertEqual(frames['app_fps'], 100)
                     self.assertEqual(frames['frame_ms_p95'], 10)
+
+    def test_action_errors_only_expose_known_operations_and_duration(self):
+        for operation, label in [('screenshot', 'action screenshot'), ('list_windows', 'action list_windows'), ('private', 'action')]:
+            with (patch.object(run, 'queue', return_value='owned'),
+                  patch.object(run, 'wait', return_value={'status': 'failed', 'log_tail': 'private'}),
+                  patch.object(run.time, 'monotonic', side_effect=[1, 3.5])):
+                with self.assertRaises(run.InvalidRun) as error:
+                    run.run('action', {'action': operation})
+                self.assertEqual(str(error.exception), label + ' failed after 2.5 s')
+        with patch.object(run, 'queue', side_effect=OSError('private')):
+            with self.assertRaisesRegex(run.InvalidRun, '^action shader_state OSError after [0-9.]+ s$'):
+                run.run('action', phase='shader_state', script='private')
+
+    def test_retroarch_only_reports_unambiguous_environment_formats(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = run.PIXEL_FORMAT.replace('PROFILE', repr(directory))
+            for formats, expected in [([], None), (['XRGB8888'], 'XRGB8888'), (['RGB565'] * 2, 'RGB565'),
+                                      (['RGB565', 'XRGB8888'], None), (['private'], None)]:
+                text = 'private XRGB8888\n' + ''.join(f'[INFO] [Environ] SET_PIXEL_FORMAT: {value}.\n' for value in formats)
+                (Path(directory) / 'retroarch.log').write_text(text)
+                output = subprocess.check_output([sys.executable, '-c', script], text=True)
+                self.assertEqual(json.loads(output.removeprefix('::result:: ')), {'format': expected})
+
+    def test_local_dolphin_waits_for_a_nonempty_fresh_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = run.RENDER_READY.replace('PROFILE', repr(directory))
+            log = Path(directory) / 'Logs/render_times.txt'
+            log.parent.mkdir()
+            for content in ('', '16.6\n'):
+                log.write_text(content)
+                output = subprocess.check_output([sys.executable, '-c', script], text=True)
+                self.assertEqual(json.loads(output.removeprefix('::result:: ')), {'ready': bool(content)})
+
+    def test_local_dolphin_timeout_skips_sampling_and_stops_launch(self):
+        case = next(run.select_cases('fast', ['dolphin'], set(), 'both'))
+        case.update(lane='gamer')
+        session = {'inventory': {'dolphin': ({'Emulators': Path('package'), 'Games': Path('game')}, [])},
+                   'cached': {Path('package'): 'digest'}, 'clean': True}
+        ended = {'finished': {'reason': 'cancelled'}, 'markers': []}
+        with (patch.object(run, 'queue', return_value='owned'), patch.object(run, 'wait', return_value=ended),
+              patch.object(run, 'call', return_value={'finished': None}), patch.object(run.time, 'sleep'),
+              patch.object(run.time, 'monotonic', side_effect=[0, 1, 36]),
+              patch.object(run, 'run', side_effect=[{}, {'ready': False}, {}, {'windows': []}]) as procedure):
+            run.run_case(case, session)
+        self.assertEqual(procedure.call_args_list[1].kwargs['phase'], 'render_ready')
+        self.assertEqual(procedure.call_args_list[2].args[0], 'stop')
+        self.assertEqual(case['notes'], 'no guest render log before deadline')
+        self.assertEqual(case['status'], 'INVALID')
+        self.assertTrue(session['clean'])
 
     def test_cleanup_preserves_original_failure_and_drains_owned_launch(self):
         for failure in ('stop', 'cancel', 'wait', 'window', 'lost', 'none'):
@@ -204,8 +478,12 @@ class MatrixTests(unittest.TestCase):
 
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
-        self.assertEqual(run.probe_metrics('stream complete frames=40 mismatched=0 lat_p50_us=10100'),
-                         {'frames': 40, 'mismatched': 0, 'lat_p50_us': 10100})
+        summary = ('screen stream complete frames=1\nstream complete (capture latency; skew_corrected=true means valid) '
+                   'frames=40 mismatched=0 lat_p50_us=10100 lat_p95_us=13400')
+        for suffix in ('', ' skew_corrected=false'):
+            self.assertEqual(run.probe_metrics(summary + suffix), {'frames': 40, 'mismatched': 0})
+        self.assertEqual(run.probe_metrics(summary + ' skew_corrected=true'),
+                         {'frames': 40, 'mismatched': 0, 'lat_p50_us': 10100, 'lat_p95_us': 13400})
 
 
 if __name__ == '__main__':

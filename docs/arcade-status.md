@@ -1,8 +1,98 @@
-# Arcade status · 2026-12-16
+# Arcade status · 2026-12-17
 
-**The active test candidate is `21-storage1`, not a performance acceptance build.** Keep the original image, runtimes and agents from baseline 21. Use the 13 procedures merged in PR 31 at `28e551f` and the [matrix runner](test-matrix.md#run-the-harness). Only the harness and storage lifecycle are exempt from the [freeze](gaps.md).
+**The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
-## Harness validation, 2026-12-16
+## Focused matrix checks, 2026-12-17
+
+The test harness changed, not the frozen candidate. At `31ef60e` guest preflight found 25 ready and 19 blocked on Mac (1.1 s) and 27 ready and 17 blocked on Windows (4.4 s). Windows lacked permission for the unit test to create symlinks. At `92100f4` the test used hard links for temporary firmware on that host only. The guest still uses symlinks.
+
+Windows at `92100f4` ran these separate `fast` diagnostics. Other GPU processes included Explorer and System, so none of the timings establish performance. The runner returned 1 because the comparisons were incomplete.
+
+| Scope | Host total | Observation |
+|---|---:|---|
+| RetroArch SameBoy | 139.8 s | The core negotiated XRGB8888 for both requested APIs. |
+| RetroArch Gambatte | 136.3 s | The core negotiated RGB565 for both requested APIs with the same game. |
+| Dolphin, both lanes | 379.4 s | Both local API requests yielded complete render logs on both lanes. All four guest streams completed and both tint runs confirmed shader state and returned capture paths. Four native stream cases remained blocked. |
+
+At `3940ea6` Windows preflight found 29 ready and 15 blocked (8.7 s). Mac stayed at 25 ready and 19 blocked (1.1 s). The first Windows OpenGL launches ended before a window appeared. Mupen64Plus exited 2 (55.5 s) and DeSmuME exited 1 (62.6 s). A separate 75.0 s diagnostic repeated both exits. DeSmuME rejected the `3d-render` option. Mupen64Plus returned no log tail.
+
+At `a55d6ad` the Windows guest loader reported missing `libminizip.so.1` for the Mupen64Plus core. The audio, input and Rice plugin checks exited 0. This diagnostic shared the boot for `full --only desmume --lane gamer` (142.3 s). With the renderer selected in the GTK profile, the plain DeSmuME stream completed but did not verify gameplay. Both shader launches exited 0 before a window appeared. A separate fresh-boot `--resume` repeated both exits (93.7 s). The Vulkan cases had no validated recipe. The Windows VM, probe and mock listeners stopped.
+
+The Windows Dolphin captures had upper-half tint candidates of 77.7% on Vulkan and 75.2% on OpenGL, with 0% below the midpoint. Neither this placement check nor a complete frame log proves the scene was playable.
+
+The paired Mac core checks at `a55d6ad` started after six GPU readings of 0–1% each. Both requested APIs returned XRGB8888 for SameBoy (89.0 s) and RGB565 for Gambatte (92.0 s). The stream probes completed. The VM, probe and mock listeners stopped. All eight Mac and Windows core observations remained unmatched. Neither game input nor the actual presentation API was verified by these plain runs.
+
+All 31 matrix unit tests passed on Linux. Mac and Windows passed 29 each with two Linux-only tests skipped. The arm64 workspace preflight blocked all 92 rows in under 0.1 s. No further cloud test ran. Neither host had a `.dtm`, `.gci`, `.sav`, `.srm` or `.bsv` fixture in the staged Games tree.
+
+## Linux graphics prerequisites, 2026-12-17
+
+The [Spot check](test-matrix.md#linux-spot-prerequisites) ran on one amd64 T4 with Ubuntu 24.04, kernel `7.0.0-1021-gcp` and driver `580.196.07`. A Spot `n1-standard-2` started without a quota change. The coordinator took 286.3 s including setup and cleanup. The VM had a two-hour deletion limit. The project had zero VMs and disks after deletion. The original serial log supplied the four private P01 rows through an offline replay of the exporter, not another launch.
+
+| Check | Native Ubuntu | Image 21 amd64 userspace |
+|---|---|---|
+| Vulkan | `vulkaninfo` exited 0 and identified the Tesla T4. | `vulkaninfo` exited 1 without identifying a device. |
+| OpenGL | `eglinfo` listed both the T4 and llvmpipe. | `eglinfo` listed only llvmpipe, a software renderer. |
+| VA-API | `vainfo` exited 3. | `vainfo` exited 3. |
+
+Both `eglinfo` calls exited 3. The private matrix marks the two native enumerations `UNMATCHED` and the image checks `BLOCKED` ([B3](gaps.md)). The test mounted the verified root read-only and exposed the GPU devices without adding Ubuntu driver libraries. It did not boot an isolated desktop, start Punktfunk, encode video or run a game. This does not establish a cause or prove that the T4 cannot encode.
+
+The arm64 workspace's `check --lane both` at `4a8000e` blocked all 92 rows in under 0.1 s. The workspace lacks a GPU device, FUSE, user input and a user systemd bus. Separate `cedc4ab` guest preflights on Mac (1.0 s) and Windows (27.2 s) still reported 25/19 and 27/17 ready/blocked respectively. Neither host had the selected Steam title, Proton or a quarantined installer. The Legion Go SSH connection timed out.
+
+## Full diagnostic round, 2026-12-17
+
+Both hosts used `03dd2f7` and `full --lane both` with private agent state. Each first-run export contained all 130 expected cases per lane exactly once. The four runnable native cases are local Dolphin only. A control pass checks a window and stream, not gameplay. An unmatched row may still show a dialog. Keep retries separate from these counts.
+
+| Host | Total time | Controls passed | Unmatched | Invalid | Blocked (native / guest) |
+|---|---:|---:|---:|---:|---:|
+| Mac M4 | 3,138.7 s | 2 | 66 | 13 | 126 / 53 |
+| Windows 5800H | 4,656.8 s | 2 | 68 | 17 | 126 / 47 |
+
+Both runners exited 1 because the matrix was incomplete. Both VMs and their mock listeners stopped. The blocked guest rows cover missing fixtures, unverified backend choices and PC games. Linux remains blocked. See [coverage gaps](gaps.md).
+
+The uncapped local Dolphin samples below are application frame rates, not stream delivery rates. Each is a single run with the requested API. No synchronized replay, independent plain-API verification or matched native stream was available. Do not score these as parity tests.
+
+| Host | Requested API | Native fps | Guest fps |
+|---|---|---:|---:|
+| Mac | Vulkan | 339.70 | 325.67 |
+| Mac | OpenGL | 273.12 | 310.82 |
+| Windows | Vulkan | 234.06 | 182.42 |
+| Windows | OpenGL | 235.80 | 169.43 |
+
+Windows had 17 emulator/API combinations with both shader observations complete. Invalid rows affected Eden (6), DuckStation (4), Cemu (3), Ryujinx (2), Dolphin (1) and Flycast (1). Four Vulkan tint rows reported an action failure. Cemu and Flycast had already confirmed the shader. The original exports do not identify the failed action.
+
+Mac confirmed both tint and scanline state for 18 emulator/API combinations. Eden exited in six cases. Four DuckStation and two mGBA shader cases lacked a confirmed shader. One Dolphin Vulkan 165 Hz sample had insufficient render data. The VM and mock listeners stopped before system sleep.
+
+A separate 310.0 s Mac diagnostic repeated six cases with identical package hashes. Dolphin returned a complete render log with the longer retry allowance. Eden Vulkan plain survived this sample, so its earlier exit is not consistent. The mGBA OpenGL and DuckStation Vulkan tint failures repeated. The exit codes recorded during cleanup do not establish when an application failed.
+
+The Mac DuckStation captures showed a data directory error, not gameplay. Moving `settings.ini` to the test's `XDG_CONFIG_HOME/duckstation` exposed a desktop-shortcut prompt (263.6 s across six cases). Declining that prompt in the fixture with `NoDesktopFile = true` confirmed both shaders on both APIs (246.4 s across six cases). Tint candidates covered 80.8% of the upper half and 0% of the lower half for each API. No package, runtime or extraction setting changed. All three diagnostic VMs shut down and released their mock listeners.
+
+Windows repeated all six DuckStation cases at `cedc4ab` in 359.8 s with the corrected fixture. Both APIs acknowledged both shaders. The OpenGL tint check measured 80.8% above and 0% below the midpoint. The Vulkan screenshot was entirely black, so shader acknowledgement alone cannot establish a visible picture. The VM exited and released the mock listeners.
+
+A separate Windows diagnostic at `cedc4ab` repeated eight invalid cases in 680.7 s. The binaries matched the original run. With a 53 s startup allowance, Eden Vulkan plain completed after 22.3 s of startup. All four Vulkan tint actions completed. Eden, Cemu and Flycast confirmed shader state and upper-half tint. Ryujinx did not confirm the shader. Eden OpenGL showed an error window and the Cemu OpenGL capture was uniformly off-white. The local Dolphin render log was still incomplete. The VM and mocks stopped, with zero private snapshots remaining.
+
+## Matrix preparation, 2026-12-17
+
+At `ba22fb1`, guest preflight took 1.0 s on Mac (23 ready, 21 blocked) and 4.8 s on Windows (25 ready, 19 blocked). The installed Mac agent differs from the pinned test binary. The installed native Dolphin was 2506a and Windows lacked the expected executable. Both hosts now stage separate native 2609b controls with the same game digest. The Mac disk image and app signature verified. The official Windows archive contained an unsigned executable.
+
+The Windows guest resolved the Steam desktop bootstrap's direct libraries with the session loader after the temporary copy preserved Valve's symlinks. A separate direct `-version` probe without a shared display exited 148. Only the crash reporter identified a missing `libcurl.so`. That does not diagnose full client startup. The diagnostic boot took 48.3 s including teardown. See [C5](gaps.md).
+
+A separate Windows test took 182.3 s across two session IDs and two boots on a disposable disk. The real Azahar executable and 2 GiB Pokémon X ROM matched their digests on both boots. The mock WebDAV storage log recorded 1 emulator and 32 ROM requests initially, then zero for both. A synthetic marker uploaded and was read back through the synced mount. Both VMs exited and mock listeners closed. No game ran. See [S4](gaps.md#host-storage).
+
+At `da95687`, `fast --only steam-libs` passed the Windows dependency check in 46.0 s with the same three missing graphics paths. Mac preflight blocked x86 execution. Both native 2609b smoke runs logged 59.86 application fps for both requested APIs. Windows took 47.8 s. Mac took 42.7 s after six pre-launch GPU readings of 0–1%. The two earlier Mac runs (45.9 s during desktop use and 42.8 s after closing windows with an initial 17% GPU reading) remain archived. The idle-start Mac p95 frame intervals were 16.692 ms for requested Vulkan and 16.964 ms for requested OpenGL. These capped samples are unmatched. They do not verify the active renderer, replay, native shaders or streaming.
+
+The `5e5ee6d` pilot used `full --only retroarch32 --lane gamer` with the same Debian SameBoy 1.0.5 core release on both architectures. Mac took 268.2 s and Windows took 357.4 s for six cases each. All four shaded cases per host confirmed the requested renderer and preset through the launch's shader socket. Both APIs on both hosts reported 65.7% tint candidates above the midpoint and 0% below. All samples remained unmatched. These checks do not verify gameplay or the negotiated core format. Both VMs exited and mock listeners closed. Preflight took 1.0 s on Mac (25 ready, 19 blocked) and 4.3 s on Windows (27 ready, 17 blocked).
+
+## Storage and build consolidation, 2026-12-17
+
+The host recipes remain on `build/consolidate-runtimes`, outside this tested subset. The first Windows release is a verified copy of run `49933978971`, with corresponding source and all 54 patch hashes checked. Both Windows I/O modes reclaimed 16 MiB from an 18 MiB sparse test file. Adjacent data and file length were unchanged. Nonsparse files and disabled discard retained their allocation.
+
+At `a3aaf93`, [three disposable boots](../testing/storage/verify_vm.py) per host verified persistent data, a fresh root and reclamation of about 128 MiB per clean shutdown. Windows took 82.4 s including a forced crash and recovery of a 22,216,704-byte snapshot. Mac took 42.1 s. The initial Mac measurement failed while allocation was still changing, so the test now waits for initial writes to settle without lowering the reclamation threshold. No private VM state remained. These checks do not certify other machines or GPU vendors.
+
+The clean Mac build at `ba22fb1` stopped before packaging. OmacVM 3.7.0's `test-video-decode-async` reported completion at 2 ms for a picture copied from 9 to 326 ms. The same threaded check failed on the hash-verified frozen snapshot (1 ms, copy 9–330 ms) and passed on the original OmacVM renderer (331 ms, copy 9–331 ms). To compare built libraries, run `OMACVM_TEST_THREAD_SYNC=1 DYLD_PRINT_LIBRARIES=1 DYLD_LIBRARY_PATH="$runtime/lib" ./virgl-regressions/test-video-decode-async` from the retained upstream build directory. Check the loaded library path. No new Mac archive or VM validation followed. See [B2](gaps.md).
+
+A workspace check of `cache.py` and the launch path resolver used synthetic emulator and plain ROM files with a mocked transfer. The first session copied both, a new session copied neither, and a changed ROM digest copied only the ROM. This did not exercise backend scheduling, a VM restart or saves. See [S4](gaps.md#host-storage).
+
+## Earlier `21-storage1` harness validation, 2026-12-16
 
 Both hosts used an isolated agent process and separate state, not the live tray installation. At `db34d9b`, both pinned shader presets and the versioned Switch inputs passed preflight. Times are totals for each host. The fast suite used eight streamed cases at 60 Hz.
 
@@ -27,13 +117,13 @@ The unmodified image and agents come from `c64b8bff4ae483a03eee1d29a6485768eca63
 |---|---|
 | Guest | [gamer-image-21](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-image-21), Mesa `26.3.2-g7`, Punktfunk `0.49.0`, both built-in shader libraries. Image parts, kernel and initramfs verified on both machines. No injected libraries. |
 | Mac VM | Frozen snapshot of `rt-fix` (OmacVM 3.7.0 with [local patches](research/patches/omacvm-runtime/README.md)). The 28 regular files matched the original. This is not a reproducible distribution yet. |
-| Windows VM | [gamer-runtime-r31-g14](https://github.com/nyc-design/try-omarchy-windows/releases/tag/gamer-runtime-r31-g14) at `b31a716`, including patch 0018. The verified archive extracts directly to `bin/` and siblings. |
+| Windows VM | `gamer-runtime-windows-fec7df5` includes QEMU discard patch `0036` and renderer patch `0018`. Use `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5/` with `bin/` at its root. The original `baseline-21/runtime` is for rollback only. |
 | Mac agent | Local locked release build with `tray`. The ad hoc signed app in `source/agent/target/package/dmg/` and disk image in `source/agent/dist/` passed signature and disk verification respectively. Use this build for installed-agent testing, not the older app. |
 | Windows and Linux agents | [Agent run 49836985639](https://github.com/nyc-design/Gamer-Arcade/actions/runs/49836985639) produced the three plain binaries below. Windows is staged under `agent/`. Mac uses the local build, independent of CI runner availability. |
 | Mock and procedures | The runner builds and verifies the current checkout's procedures with UTF-8 before starting its mocks. The older `baseline-21/source` bundle is for historical comparison only. The default Windows `cp1252` decoder changed the `cache.py` digest. |
-| Linux host | Use the matching architecture of image 21. No isolated Linux environment has been staged. The local boot check does not provision one. |
+| Linux host | The amd64 root was tested read-only on a T4. No isolated Linux desktop has been provisioned. The local boot check does not provision one. |
 
-[Boot manifest](../testing/baseline-21.json) pins the VM downloads. Use `--manifest` with `testing/session/run.py` and add `--runtime-dir` on Mac. For already verified local VM files, use `--image-dir` and `--runtime-dir` instead. Do not mix overrides with a manifest unintentionally. See [release mechanics](release-manifest.md). A manifest does not verify an already running environment or a cached `.complete` directory.
+[Boot manifest](../testing/21-storage2.json) pins the VM downloads. Use `--manifest` with `testing/session/run.py` and add `--runtime-dir` on Mac. For already verified local VM files, use `--image-dir` and `--runtime-dir` instead. Do not mix overrides with a manifest unintentionally. See [release mechanics](release-manifest.md). A manifest does not verify an already running environment or a cached `.complete` directory.
 
 <details><summary>SHA-256 fingerprints for preflight</summary>
 
@@ -42,7 +132,9 @@ The Mac runtime digest hashes the sorted `shasum -a 256` lines for relative regu
 ```text
 5c473a964949873138f4cf521a6bea7749b4c2a2a13a3beda368f73d09c48b10  Mac runtime
 f346122e892cb338d46db011c91c95433685b07461736625335c255d1a8f7180  arm64 joined rootfs.qcow2
-3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490  active 21-storage1 procedures
+6e456a28b6f41e19c70b7c27ee9e20c16ca2280811e1c4793daa056bcaefa6da  active 21-storage2 procedures
+d94fcc25751236791212ffaec8fc38bfd1b68403e8728fb611dd1d73f93822d3  Windows storage2 QEMU executable
+3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490  historical 21-storage1 procedures
 3666da4b132e73e5767e15337f4bc19d210e6e760979f1c8b14e58b8d80c69bd  historical baseline 21 procedures
 c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 signed app executable
 366e734e29cd220f8277b77db405b89cda14bf75b11b82b118d42b4992574ee4  Windows x86-64
@@ -53,7 +145,7 @@ c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332  macOS arm64 si
 
 ## Storage tests, 2026-12-16
 
-[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `f61e3de` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The last Windows run also verified automatic mock shutdown. The persistent Windows disk still retains freed blocks. See [storage gaps](gaps.md#host-storage).
+[The disposable VM test](../testing/storage/verify_vm.py) used image 21 with **different host procedures** (`ed3ffb4` on Mac, `f61e3de` on Windows). These are not baseline performance samples. Three boots on each host retained a persistent marker and discarded a root marker. The Mac reclaimed 128 MiB on each clean shutdown. Windows recovered a 20,905,984-byte snapshot on the boot after a forced exit. The last Windows run also verified automatic mock shutdown. Windows r31-g14 still retained freed blocks in this earlier test. See [storage gaps](gaps.md#host-storage).
 
 ## What earlier builds established
 
