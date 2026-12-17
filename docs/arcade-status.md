@@ -6,6 +6,10 @@
 
 The image builds a private library and data directory from the files owned by `mesa` and `vulkan-virtio`. The launch procedure offers that directory to sharun only when the VM selected Zink. The six local storage tests and seven image tests passed. The generated launch test covers native and virgl selections, missing or unreadable selections, a missing provider and an explicit application setting. These tests do not load graphics libraries.
 
+The M4 and Windows 5800H each booted a fresh `a943c8f` VM with the provider step and generated launch procedure from `57ff2d7`. The launcher text matched on both hosts after line-ending normalization. These tests used the existing Mesa packages, not `g10`. Both guests passed the Zink texel-view check. Both streamed `glxgears` and `vkcube` with the system drivers. Each control produced three distinct frame samples.
+
+For both requested graphics APIs on each host, Azahar kept its own EGL and GLX loaders but mapped the system EGL Mesa driver, Gallium 26.3.2 and Venus. The three frame samples changed in all four launches. Neither host logged a refused Vulkan command. This checks driver selection and visible changes, not gameplay, the active rendering API or performance. Eden still needs separate OpenGL verification.
+
 ## Eden on Vulkan, 2026-12-17
 
 The matrix now checks the SHA-256 of the standard GCC AppImages from Eden nightly `3726c5790d`. The original v0.2.1 exports remain separate. Both hosts used the `a943c8f` disks with the `3a1e430` pad rule in fresh guests. No CPU setting or controller mapping was added to the image.
