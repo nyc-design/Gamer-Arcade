@@ -1,5 +1,4 @@
--- Gamer guest compositor config. Punktfunk adds one headless output per client; this only
--- sets the default for any output and leaves everything else at Hyprland's defaults.
+-- Punktfunk adds one headless output per client.
 hl.monitor({
     output   = "",
     mode     = "preferred",
@@ -22,6 +21,8 @@ end
 -- Hyprland opens a donation window each December and a news window after an update. A streamed
 -- game session has no place for either.
 hl.config({
+    -- Tiled games share the whole output after a disconnect. Desktop borders and gaps shrink both pictures.
+    general = { gaps_in = 0, gaps_out = 0, border_size = 0 },
     ecosystem = {
         no_donation_nag = true,
         no_update_news  = true,

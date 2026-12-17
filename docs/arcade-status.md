@@ -2,6 +2,25 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Window geometry, 2026-12-17
+
+On Windows, the local Dolphin render log advanced even with no active monitor or mapped window. That trial also failed to return the large raw render log. A separate 640×480 headless output at scale 1 exposed a 598×438 tiled Vulkan window at both 1× and 3× internal resolution. Removing Hyprland's border and gaps gave the window the full 640×480 in both cases. This does not measure fullscreen streaming speed.
+
+The Mac guest exposed another problem when the second output disconnected. Both windows reported screen 0, but a former half-screen window started at x=1440 on a 960-wide logical screen. Changing the gaps alone passed only 14 of 15 checks. Returning floating windows to tiling when bringing back an unseen window let Hyprland place both pictures within the remaining output. The test waits for the watcher to subscribe and orders monitors by the same numeric ID as `gamer-screens` because IDs can be reused.
+
+Both guests passed all 15 checks in `testing/screens/run.sh` with `3bc9d24` on their `a943c8f` disks. The Mac loaded renderer `5ee65b7` and Windows loaded `52fe127`. The test used two temporary headless outputs and two Wayland `vkcube` windows. It covered fullscreen, half-screen, disconnect, reconnect and stop. It did not use two physical clients, play a game or measure Mac performance.
+
+## Windows local Vulkan control, 2026-12-17
+
+The 5800H used Dolphin 2609b, the same game file, fresh profiles, no input, uncapped speed and no stream. The native client area and mapped guest window both measured 640×480. Both identified Vulkan. Each row used one 60-second application sample after 30 seconds of warm-up. Both guest boots allocated 5,120 MiB. The second pair reversed the launch order.
+
+| Requested internal scale | Native fps | Guest fps | Native p95 frame time | Guest p95 frame time |
+|---|---:|---:|---:|---:|
+| 1× | 226.30 | 165.08 | 7.177 ms | 10.624 ms |
+| 3× | 161.96 | 128.44 | 8.208 ms | 11.998 ms |
+
+**Unmatched.** The 300-interval groups showed scene transitions at different row numbers, especially at 3×. A row number is not a replay position. The GPU observer also saw Windows desktop composition during native runs and intermittent system copies in the guest runs. WebView activity appeared during the first guest startup. Do not score these observations or attribute the difference to one bottleneck. Verify the internal render targets and repeat with a fixed replay and synchronized capture before scoring.
+
 ## Native Linux image preflight, 2026-12-17
 
 At `35ca60b` both local Docker Desktop builds passed with the same image definition and Gamer Mesa `26.3.2-g7`. The Mac arm64 build needed a retry after a mirror timeout. On Windows amd64 two mirror failures were followed by an interrupted build. On resume, the final kernel check caught a cached 7.3.8 module beside a new 7.3.9 kernel. Rebuilding `build-virtio-gpu` with `--no-cache-filter build-virtio-gpu` restored a match. No pins or checks changed.
