@@ -2,6 +2,26 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Native Linux image preflight, 2026-12-17
+
+At `35ca60b` both local Docker Desktop builds passed with the same image definition and Gamer Mesa `26.3.2-g7`. The Mac arm64 build needed a retry after a mirror timeout. On Windows amd64 two mirror failures were followed by an interrupted build. On resume, the final kernel check caught a cached 7.3.8 module beside a new 7.3.9 kernel. Rebuilding `build-virtio-gpu` with `--no-cache-filter build-virtio-gpu` restored a match. No pins or checks changed.
+
+Both images had nonempty Vulkan manifests and libraries for virtio, Radeon, Intel and Nouveau. `ldd` found no unresolved dependencies on those libraries. The VA drivers present were `virtio_gpu`, `radeonsi`, `r600`, `nouveau` and `d3d12`. This does not add Intel VA-API or the proprietary NVIDIA stack. The first Mac container check could not create `/run/gamer` as the image user. With a writable temporary `/run/gamer` and no GPU, both images rejected `--native` with `no render node under /dev/dri`, removed a stale selection and cleared the Zink override. The VM probe still selected virgl in this negative control.
+
+All 6 image, 31 matrix and 5 storage unit tests passed in the arm64 workspace. This is an [image prerequisite](../image/README.md#native-linux-graphics-preflight), not a Linux launcher or proof of hardware access. No paid GPU run was repeated.
+
+Both VM disks passed `testing/session/run.py --probe` at 2400×1504 with HEVC requested at 165 Hz for 20 seconds. The M4 used VideoToolbox with the `5ee65b7` test renderer. The Windows 5800H used Media Foundation with `gamer-runtime-windows-fec7df5` after Docker Desktop stopped. The client received 2,404 frames on Mac and 2,185 on Windows with zero mismatches on each. The Windows sample showed QEMU alone using the GPU during streaming. Seven 300-frame encoder batches averaged 9.00–9.64 ms each. Those times cover the encoder, not the whole stream.
+
+On each machine the test application survived an agent restart, the next session found the synthetic save and the VM shut down. Neither test verifies a real game save, a matched native performance score or visual quality.
+
+## Application library checks, 2026-12-17
+
+Disposable containers used the `35ca60b` images, not the frozen guest disks. In arm64, the official mGBA 0.10.5 AppImage resolves its own `libGLESv2.so.2` and the system `libEGL.so.1`. Both bundled and system GLES resolve the same system `libGLdispatch.so.0`. An extracted loader check does not show that the running game has a valid context. No package or launch environment changed.
+
+The pinned amd64 Mupen64Plus 2.6.0 core failed the image loader check on `libminizip.so.1`. Supplying just that library exposed a second missing dependency, `libGLU.so.1`. With `minizip` and `glu` extracted to temporary storage, the loader resolved the whole core. The arm64 package archives contain both library names too. This did not launch a game or add dependencies to the image.
+
+A separate amd64 container downloaded the distribution's `lib32-mesa`, `lib32-vulkan-virtio`, `lib32-vulkan-icd-loader`, `lib32-libglvnd` and dependencies into a fresh cache (56 packages total). The initial check looked for a separate 32-bit manifest. The package supplies only the driver library. The existing virtio manifest names `libvulkan_virtio.so` without an absolute path. The extracted 32-bit loader resolved Vulkan, virtio, GL and Mesa EGL dependencies. These stock packages are not a 32-bit build of Gamer's patched Mesa. No GPU, Steam game or Proton test ran in this container.
+
 ## Mac decode synchronization, 2026-12-17
 
 On the M4, two private copies of the retained OmacVM `e19d865` build used identical compile, archive and link commands. Only the [encode fence patch](research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch) from `7d341ac` differed. The first attempts could not load libepoxy. Both retries used the same runtime libraries and `DYLD_PRINT_LIBRARIES` confirmed each selected renderer.

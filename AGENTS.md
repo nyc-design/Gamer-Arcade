@@ -12,6 +12,8 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Read [session tooling](docs/session-tooling.md) before changing tools. Use the user's own [tailnet](docs/networking.md) without a custom relay or routing logic.
 - On prepared hosts start with `python -B testing/matrix/run.py check --lane gamer`. Use the runner's checkout for the mock and procedures, not `baseline-21/source`. Check the runner with `python -B -m unittest discover -s testing/matrix`.
 - On Apple silicon use `hosts/macos/build.sh OUTPUT_DIRECTORY --check`, then repeat without `--check` for the full upstream suite and package. Use a new output directory. Never substitute the obsolete fence patch from `build/consolidate-runtimes` or promote a partial build. Verify a hardware stream with the packaged renderer.
+- If the image and cached `build-virtio-gpu` stages installed different kernel releases, rebuild the stale stage with `docker buildx build --no-cache-filter build-virtio-gpu ...` when the module is older. Keep the kernel equality check.
+- Test image driver selection with `python3 -B -m unittest discover -s testing/image -b`. Use `--native` only in an isolated Linux environment with a writable `/run/gamer` and one selected render node. VM login uses the default probe.
 - Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
