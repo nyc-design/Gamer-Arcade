@@ -82,18 +82,25 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual((home / '.local/share/azahar-emu/sysdata/aes_keys.txt').read_bytes(), b'fixture')
 
     def test_game_preflight_rejects_incomplete_or_unrelated_files(self):
-        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'BUILD', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
             (run.ROOT / 'steamapps').mkdir()
             (run.ROOT / 'steamapps/appmanifest_1042550.acf').write_text('"appid" "1042550"\n"StateFlags" "2"')
             (run.ROOT / 'Repack').mkdir()
-            (run.ROOT / 'Repack/private.txt').write_text('not an installer')
-            _, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
+            (run.ROOT / 'Repack/private.exe').write_text('not an installer')
+            shared, inventory = run.preflight('linux-x86_64', ['steam', 'repack'])
+            self.assertIn('move Repack outside the WebDAV tree before boot', shared)
             self.assertIn('Steam game manifest incomplete', inventory['steam'][1])
             self.assertIn('Digimon Story CS executable not verified', inventory['steam'][1])
             for archive in run.STEAM_TOOLS:
                 self.assertIn('missing or wrong ' + archive, inventory['steam'][1])
             self.assertIn('local authorized repack missing', inventory['repack'][1])
             self.assertNotIn(directory, str(inventory))
+            private = run.BUILD / 'matrix-quarantine/Repack'
+            private.parent.mkdir()
+            (run.ROOT / 'Repack').rename(private)
+            shared, inventory = run.preflight('linux-x86_64', ['repack'])
+            self.assertNotIn('move Repack outside the WebDAV tree before boot', shared)
+            self.assertEqual(inventory['repack'][1], ['isolated installer and launch selection unverified', 'guest Proton not staged'])
 
     def test_digimon_uses_the_manifest_directory_and_exact_executable(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.dict(run.os.environ, MATRIX_STEAM=directory):
@@ -127,6 +134,43 @@ class MatrixTests(unittest.TestCase):
         compile(script, 'steamcmd.py', 'exec')
         with patch.object(run, 'run', side_effect=[{}, {'status': 'incomplete'}]), self.assertRaises(run.InvalidRun):
             run.run_case(case, {'inventory': {'steamcmd': ({}, [])}})
+
+    def test_steam_linkage_is_distinct_from_client_startup(self):
+        case, = run.select_cases('fast', ['steam-libs'], set())
+        self.assertEqual(case['workload_id'], 'P03')
+        case['lane'] = 'gamer'
+        session = {'inventory': {'steam-libs': ({}, [])}}
+        result = dict(status='linked', vulkan32=False, venus32=False, gl32=True)
+        with patch.object(run, 'run', side_effect=[{}, result]) as procedure:
+            run.run_case(case, session)
+        cache, check = procedure.call_args_list
+        self.assertEqual([item['sha256'] for item in cache.args[1]['packages']], list(run.STEAM_CLIENT.values()))
+        self.assertIn('no client startup', case['notes'])
+        self.assertIn('vulkan32, venus32', case['notes'])
+        self.assertNotIn('gl32', case['notes'])
+        script = check.kwargs['script']
+        self.assertIn('linkage = True', script)
+        self.assertNotIn('PACKAGE_HASHES', script)
+        compile(script, 'steamcmd.py', 'exec')
+        with patch.object(run, 'run', side_effect=[{}, {'status': 'ready'}]), self.assertRaises(run.InvalidRun):
+            run.run_case(case, session)
+
+    def test_dolphin_rejects_renamed_binaries_on_both_lanes(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'BUILD', Path(directory)):
+            for folder, filename in [('Games', run.CASES['dolphin'][1]), ('Emulators', run.PACKAGES['dolphin'] + '.AppImage')]:
+                (run.ROOT / folder).mkdir()
+                (run.ROOT / folder / filename).write_bytes(b'fixture')
+            _, inventory = run.preflight('windows-x86_64', ['dolphin'])
+            self.assertIn('wrong Dolphin 2609b guest package', inventory['dolphin'][1])
+            native = run.ROOT / 'Dolphin.exe'
+            native.write_bytes(b'wrong version')
+            with (patch.object(run, 'NATIVE_DOLPHIN', native), patch.object(run, 'run_case') as launch,
+                  patch.dict(run.DOLPHIN_HASHES, {'linux-' + run.platform.machine(): run.DOLPHIN_HASHES['windows-x86_64']}),
+                  patch.object(sys, 'argv', ['run.py', 'fast', '--only', 'dolphin', '--lane', 'native'])):
+                self.assertEqual(run.main(), 1)
+                launch.assert_not_called()
+            with next(run.BUILD.rglob('*.csv')).open() as stream:
+                self.assertEqual({row['notes'] for row in csv.DictReader(stream) if row['preset'] == 'plain'}, {'unverified native Dolphin 2609b build'})
 
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):

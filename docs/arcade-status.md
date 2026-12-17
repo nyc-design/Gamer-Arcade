@@ -2,6 +2,14 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
 
+## Matrix preparation, 2026-12-17
+
+At `ba22fb1`, guest preflight took 1.0 s on Mac (23 ready, 21 blocked) and 4.8 s on Windows (25 ready, 19 blocked). The installed Mac agent differs from the pinned test binary. The installed native Dolphin was 2506a and Windows lacked the expected executable. Both hosts now stage separate native 2609b controls with the same game digest. The Mac disk image and app signature verified. The official Windows archive contained an unsigned executable.
+
+The Windows guest resolved the Steam desktop bootstrap's direct libraries with the session loader after the temporary copy preserved Valve's symlinks. A separate direct `-version` probe without a shared display exited 148. Only the crash reporter identified a missing `libcurl.so`. That does not diagnose full client startup. The diagnostic boot took 48.3 s including teardown. See [C5](gaps.md).
+
+A separate Windows test took 182.3 s across two session IDs and two boots on a disposable disk. The real Azahar executable and 2 GiB Pokémon X ROM matched their digests on both boots. The mock WebDAV storage log recorded 1 emulator and 32 ROM requests initially, then zero for both. A synthetic marker uploaded and was read back through the synced mount. Both VMs exited and mock listeners closed. No game ran. See [S4](gaps.md#host-storage).
+
 ## Storage and build consolidation, 2026-12-17
 
 The [host recipes](../hosts/README.md) now live here. The first Windows release is a verified copy of run `49933978971`, with corresponding source and all 54 patch hashes checked. Both Windows I/O modes reclaimed 16 MiB from an 18 MiB sparse test file. Adjacent data and file length were unchanged. Nonsparse files and disabled discard retained their allocation.
