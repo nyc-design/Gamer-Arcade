@@ -239,6 +239,10 @@
       {
         "file": "patches/virglrenderer/0019-preserve-resource-import-framing-and-ownership.patch",
         "sha256": "a3c44b8f87621a0dec1e3ec94e9feaa5106ff107f9317c53319e87e5d76e7ae6"
+      },
+      {
+        "file": "patches/virglrenderer/0020-select-time-domains-per-physical-device.patch",
+        "sha256": "5cc85c840d28e866156bb3ad1e4f2f3e104c8f6541c58f73e155299a139b6087"
       }
     ]
   }
