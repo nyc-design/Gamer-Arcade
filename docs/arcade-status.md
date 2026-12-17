@@ -8,6 +8,12 @@ On the M4, four Eden OpenGL launches ended at the boot animation. Two used the l
 
 The `g10` candidate grows the result storage without changing host bounds checks. A local sanitizer test of the patched `update_qbo` with simulated buffers checked one, two and four streams, allocation failure, preserved results, growth beyond 512 starts and timestamp reuse. The seven image tests passed. The OpenGL sample-count and texel-view checks passed on local llvmpipe. That verifies the tests, not the new driver. Both guests still need hardware checks.
 
+## Shared Mesa provider, 2026-12-17
+
+The image builds a private library and data directory from the files owned by `mesa` and `vulkan-virtio`. The launch procedure offers that directory to sharun only when the VM selected Zink. The six local storage tests and seven image tests passed. The generated launch test covers native and virgl selections, missing or unreadable selections, a missing provider and an explicit application setting. These tests do not load graphics libraries.
+
+The combined test branch `test/g10-provider` pairs `a536d35` with `360ef7e`. All 45 local storage, image and matrix tests passed together. This does not verify graphics in either VM.
+
 ## Eden on Vulkan, 2026-12-17
 
 The matrix now checks the SHA-256 of the standard GCC AppImages from Eden nightly `3726c5790d`. The original v0.2.1 exports remain separate. Both hosts used the `a943c8f` disks with the `3a1e430` pad rule in fresh guests. No CPU setting or controller mapping was added to the image.
