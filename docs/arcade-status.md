@@ -6,7 +6,13 @@
 
 On the M4, four Eden OpenGL launches ended at the boot animation. Two used the launch procedure from `360ef7e`. The launcher returned zero, but the guest journal recorded an abort inside Venus. In all four host logs the renderer rejected `vkCmdCopyQueryPoolResults` with an eight-byte stride and a destination offset of 128 in a 128-byte buffer. The next pool held 32 queries. This happened with both the bundled driver and image Mesa.
 
-The `g10` candidate grows the result storage without changing host bounds checks. A local sanitizer test of the patched `update_qbo` with simulated buffers checked one, two and four streams, allocation failure, preserved results, growth beyond 512 starts and timestamp reuse. The seven image tests passed. The OpenGL sample-count and texel-view checks passed on local llvmpipe. That verifies the tests, not the new driver. Both guests still need hardware checks.
+The `g10` candidate grows the result storage without changing host bounds checks. A local sanitizer test of the patched `update_qbo` with simulated buffers checked one, two and four streams, allocation failure, preserved results, growth beyond 512 starts and timestamp reuse. The seven image tests passed. The OpenGL sample-count and texel-view checks passed on local llvmpipe. That verifies the tests, not the new driver.
+
+[Run 50154517701](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50154517701) published both `g9` architectures on its second attempt. [Run 50170570059](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50170570059) published both `g10` architectures from `a536d35`. The local `57ff2d7` image adds the provider from `360ef7e`. The Windows `g9` image installed the multilib packages but failed to resolve the Punktfunk repository host. DNS worked again before the combined build.
+
+Two fresh M4 VMs booted the locally built arm64 `57ff2d7` disk with renderer `5ee65b7`. Both returned the expected counts for 15, 16, 17, 31, 32, 33, 513 and 1 passes on hardware Zink. Both passed the timestamp and texel-view checks. Eden loaded the system drivers and accepted the streamed controller at the title. Neither host log showed the earlier rejected copy.
+
+The 3,584 MiB guest ran out of memory during loading. The kernel killed rclone with 703,188 KiB of anonymous memory. A second boot received 6,656 MiB and used `--buffer-size 0` with full disk caching. The rclone process peaked at 60,780 KiB of anonymous memory across 98 samples. The different guest sizes prevent attributing the change to buffering alone. The stream showed station dialogue and camera prompts over a black scene, as on Windows. Both save digests matched. The post-run log action failed on both attempts, but both VMs shut down. The host also logged a CPU copy of a Vulkan image for the streaming context. Verify the copy path before claiming zero-copy delivery.
 
 ## Eden on Vulkan, 2026-12-17
 
