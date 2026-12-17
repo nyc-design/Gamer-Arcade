@@ -1,10 +1,27 @@
 # Arcade status · 2026-12-17
 
-**The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [platform freeze](gaps.md) still applies.
+**The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
+
+## Mac decode synchronization, 2026-12-17
+
+On the M4, two private copies of the retained OmacVM `e19d865` build used identical compile, archive and link commands. Only the [encode fence patch](research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch) from `7d341ac` differed. The first attempts could not load libepoxy. Both retries used the same runtime libraries and `DYLD_PRINT_LIBRARIES` confirmed each selected renderer.
+
+| Upstream `test-video-decode-async` with `OMACVM_TEST_THREAD_SYNC=1` | Picture copy | Fence signalled | Result |
+|---|---|---|---|
+| Original ring patch | 10–331 ms | 1 ms | Failed |
+| Only that patch removed | 10–337 ms | 337 ms | Passed |
+
+Both pictures measured 57.1 dB. The original patch skipped the decode wait for a context fence even when no encoder job existed. These measurements isolate B2, not the performance cost of removing the ring. On Linux, 11 isolated C assertions exercised an initial routing draft. Two patch hunks in that draft failed to apply on Mac. The revised overlay at `5ee65b7` applied without fuzz and retained GL synchronization on both queues.
+
+The M4 [upstream tests](research/patches/omacvm-runtime/README.md#b2-regression-check) loaded the same signed renderer as the VM (SHA-256 `08c0ab29d93853161bb38c493d4ae1b2fa1446f8d5fdcca7bf12c3f56ec33dc3`). Both async decode modes passed. The threaded fence signalled at 336 ms for a 10–336 ms copy. Polled, threaded and constant-QP encode tests reported zero early fences. Ten more upstream cases passed, covering decode modes, a stalled video service, padding and logical texture size. Both matrix control preflights were ready.
+
+The separate [session test](../testing/session/run.py) passed with image 21 and a private copy of the Mac runtime. The log showed a VideoToolbox HEVC encoder at 2400×1504. The probe received 3,955 frames with zero mismatches over 30 seconds at a requested 165 Hz. The agent restarted, restored a synthetic save and shut down the VM. This is a whole-probe count, not a matched performance score.
+
+A separate [test-only trace](research/patches/test-only/README.md) at `90f2a14` matched all 1,534 queued encodes to later completions by context, fence and sequence. There were no unexpected completions. The 15-second probe received 1,531 frames with zero mismatches. The probe and encoder cover different intervals. Both sessions shut down and released their listeners. The trace is not in the candidate. The full package build, additional machines and cross-host checks remain outstanding. No runtime was promoted.
 
 ## Diagnostic closeout, 2026-12-17
 
-The [cross-host review](gaps.md#cross-host-decision-december-17-2026) reconciles the original 520 Mac and Windows observations, the Linux prerequisite checks and the separate retries. Shared fixes are recommended, not yet authorized. No further general harness work is required for that decision.
+The [cross-host review](gaps.md#cross-host-decision-december-17-2026) reconciles the original 520 Mac and Windows observations, the Linux prerequisite checks and the separate retries. The review completed the initial diagnostic round. It did not establish matched native performance.
 
 The final Mac M4 `fast --only dolphin --lane both` check ran at `a55d6ad` with the same tests and procedures as `ad38016` on main. The Mac was on AC power with six consecutive GPU readings of 0% before launch. The run took 292.1 s including teardown. All eight runnable cases recorded 59.86 application fps at normal speed. This is a capped smoke check, not a 95% result.
 

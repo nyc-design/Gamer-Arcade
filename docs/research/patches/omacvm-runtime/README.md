@@ -1,8 +1,8 @@
 # Gamer patches for OmacVM's Mac runtime
 
-`virgl-gamer-encode-fence-ring.patch` applies on top of OmacVM 3.7.0's patched virglrenderer 1.3.0, which is the tree that `app/runtime/build-qemu-gpu-runtime.sh` in the OmacVM source produces. It is the Mac counterpart of patch `0016` in Gamer's Windows fork (`nyc-design/try-omarchy-windows`, branch `gamer/venus-map-fix`), and it has the same design.
+`virgl-gamer-encode-fence-ring.patch` applies on top of OmacVM 3.7.0's patched virglrenderer 1.3.0, which is the tree that `app/runtime/build-qemu-gpu-runtime.sh` in the OmacVM source produces. It shares the dedicated encode queue design of Windows patch `0016`, but the Mac must also wait for asynchronous decoded pictures.
 
-Without the patch, a fence that the guest creates on a context's own ring is treated like any other fence, and the guest's VA-API driver waits for one frame's fence before it submits the next frame. With the patch, a fence on a context ring that has carried a video encode is kept in a separate list (`video_ring_fences`). `vrend_renderer_poll` retires such a fence as soon as the newest frame queued before the fence has come back from VideoToolbox. The code is compiled only under `ENABLE_VIDEO_VIDEOTOOLBOX`.
+A context fence alone does not identify an encode. The [B2 comparison](../../../arcade-status.md#mac-decode-synchronization-2026-12-17) showed why the original shortcut was unsafe. The candidate checks that the submission ends with `END_FRAME` and advances the encoder sequence. The first fence selects the queue for that ring. A ring that starts with decode or rendering stays on the normal path. A ring that starts with encode stays on the polling path so a later fence cannot overtake an earlier one. Both paths wait for GL, encode and decode completion. Shared fences still wait for encodes without a dedicated fence.
 
 The patch needs guest Mesa patch `0005-virgl-video-encode-fence.patch`, which makes the guest's VA-API driver create that ring fence. Mesa `0005` without this host patch is already correct, but slower.
 
@@ -18,4 +18,28 @@ To build it, run OmacVM's pinned build with `OMACVM_RUNTIME_KEEP_WORK=1`, apply 
 
 `virgl-gamer-proxy-import-metal.patch` applies in the same virglrenderer tree. It lets one guest program's graphics context read a picture that another program's context made, which a session needs when the compositor itself renders through Venus (Hyprland on Zink) and reads each client's window buffer. On the Mac a Venus picture is a Metal heap or an IOSurface, and the proxy could only pass a file descriptor to the render worker, so the compositor's import failed. With the patch the proxy passes the object by pointer. That is only compiled where the render worker is a thread of the same process (`__APPLE__` and `ENABLE_RENDER_SERVER_WORKER_THREAD`). The proxy retains the object for the message, and the worker releases that reference after its context has taken its own. On 2026-12-16 on the M4 Mac, a whole session on Zink streamed with it, and 12 rounds of opening and closing `vkcube` (Wayland and X11) and `glxgears` left Hyprland and Xwayland running with no core dump. Host memory before and after that test was not compared.
 
-The five patches are applied by hand in a kept build tree, and the KosmicKrisp library is copied in by hand. That is a development recipe and not yet a reproducible build step. OmacVM's own virgl video regression tests have not been rerun with them.
+The five patches are applied by hand in a kept build tree, and the KosmicKrisp library is copied in by hand. That is a development recipe and not yet a reproducible build step. The upstream video tests and hardware stream must pass with the same renderer before promotion.
+
+## B2 regression check
+
+Run the unmodified OmacVM video tests from the retained build directory. Set `runtime` to the absolute path of a separate signed runtime copy. The loader trace must identify that copy, not the installed renderer. The threaded case deliberately delays the picture copy beyond the decoder timeout. A valid final picture alone is not a pass.
+
+```bash
+set -eo pipefail
+runtime=$(cd "${runtime:?Set runtime to the candidate directory}" && pwd -P)
+unset OMACVM_TEST_THREAD_SYNC OMACVM_VIDEO_DECODE_SYNC OMACVM_VIDEO_ENCODE_BASE_QP
+for mode in polled threaded; do
+  if [[ $mode == threaded ]]; then export OMACVM_TEST_THREAD_SYNC=1; fi
+  for test in test-video-decode-async test-video-encode; do
+    echo "$test ($mode)"
+    DYLD_LIBRARY_PATH="$runtime/lib" DYLD_PRINT_LIBRARIES=1 "./virgl-regressions/$test" 2>&1 |
+      awk -v expected="$runtime/lib/libvirglrenderer.1.dylib" '
+        index($0, expected) { loaded = 1 }
+        /libvirglrenderer|picture is still being copied|checks passed|FAIL/ { print }
+        END { if (!loaded) exit 1 }'
+  done
+done
+unset OMACVM_TEST_THREAD_SYNC
+```
+
+Also run the full pinned builder before packaging. Check a hardware stream from the same runtime copy and keep the candidate measurements separate from `21-storage2`.

@@ -1,6 +1,65 @@
+--- a/src/vrend/vrend_decode.c
++++ b/src/vrend/vrend_decode.c
+@@ -54,4 +54,5 @@
+ struct vrend_decode_ctx {
+    struct virgl_context base;
+    struct vrend_context *grctx;
++   uint64_t submitted_encode;
+ };
+@@ -2120,3 +2121,4 @@
+    struct vrend_decode_ctx *gdctx = (struct vrend_decode_ctx *)ctx;
++   gdctx->submitted_encode = 0;
+    bool bret;
+    int ret;
+@@ -2172,2 +2174,6 @@
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++      const bool last_frame = cmd == VIRGL_CCMD_END_FRAME && buf_offset == buf_total;
++      const uint64_t before = last_frame ? vrend_video_encode_seq() : 0;
++#endif
+       ret = decode_table[cmd](gdctx->grctx, buf, len);
+       if (!vrend_check_no_error_contained(gdctx->grctx, vrend_get_comand_name(cmd)) && !ret) {
+@@ -2185,5 +2191,12 @@
+          return ret;
+       }
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++      /* END_FRAME also closes decoded pictures. Only an encode advances this counter. */
++      if (last_frame) {
++         const uint64_t after = vrend_video_encode_seq();
++         gdctx->submitted_encode = after != before ? after : 0;
++      }
++#endif
+    }
+    return 0;
+ }
+@@ -2227,2 +2240,4 @@
+-   return vrend_renderer_create_fence(dctx->grctx, flags, fence_id);
++   const uint64_t submitted_encode = dctx->submitted_encode;
++   dctx->submitted_encode = 0;
++   return vrend_renderer_create_fence(dctx->grctx, flags, fence_id, submitted_encode);
+ }
+@@ -2238,2 +2253,3 @@
++   dctx->submitted_encode = 0;
+    ctx->ctx_id = ctx_id;
+    ctx->destroy = vrend_decode_ctx_destroy;
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -536,5 +536,6 @@
+ int vrend_renderer_create_fence(struct vrend_context *ctx,
+                                 uint32_t flags,
+-                                uint64_t fence_id);
++                                uint64_t fence_id,
++                                uint64_t submitted_encode);
+-
++
+ void vrend_renderer_check_fences(void);
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
-@@ -9685,12 +9685,16 @@
+@@ -1169,3 +1169,4 @@
+ #ifdef ENABLE_VIDEO
+    struct vrend_video_context *video;
++   enum { RING_UNSET, RING_NORMAL, RING_VIDEO } fence_ring;
+ #endif
+@@ -9685,12 +9686,16 @@
     }
     free(fence);
  }
@@ -17,7 +76,7 @@
     list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences)
        free_fence_locked(fence);
     list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_wait_list, fences)
-@@ -9699,6 +9703,7 @@
+@@ -9699,6 +9704,7 @@
  
  static void vrend_free_fences_for_context(struct vrend_context *ctx)
  {
@@ -25,31 +84,28 @@
     if (vrend_state.sync_thread) {
        mtx_lock(&vrend_state.fence_mutex);
        list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
-@@ -9803,8 +9808,42 @@
+@@ -9803,8 +9809,38 @@
     fence_awake_since = mach_absolute_time();
  }
  #endif
-+
-+/* Gamer: set once a guest uses a context's own fence ring for its encodes.
-+ * Until then every fence waits for the encode in flight, which a guest driver
-+ * without the ring relies on. */
-+static bool video_ring_seen;
  
  #ifdef ENABLE_VIDEO_VIDEOTOOLBOX
-+/* Gamer: fences that a guest submitted on a context's own fence ring. The
-+ * guest's video driver puts each encode there, so these wait for the encoded
-+ * frame and nothing else, and no other fence has to wait for an encode.
-+ * Main thread only. */
++/* Track which jobs the guest fenced separately, not a permanent guest mode.
++ * A shared encode still needs its fence after an unrelated ring submission. */
++static uint64_t video_ring_seq, shared_encode_seq;
++/* Only the main thread adds and retires dedicated encoder fences. */
 +static struct list_head video_ring_fences = { &video_ring_fences, &video_ring_fences };
++
++static bool fence_video_ready(const struct vrend_fence *fence);
++static bool do_wait(struct vrend_fence *fence, bool can_block);
 +
 +static void video_ring_fences_retire(void)
 +{
 +   list_for_each_entry_safe(struct vrend_fence, fence, &video_ring_fences, fences) {
-+      if (!vrend_video_encode_done(fence->video_seq))
++      if (!fence_video_ready(fence) || !do_wait(fence, false))
 +         break;
-+      list_del(&fence->fences);
 +      fence->ctx->fence_retire(fence->fence_id, fence->ctx->fence_retire_data);
-+      free(fence);
++      free_fence_locked(fence);
 +   }
 +}
 +
@@ -58,17 +114,16 @@
 +   list_for_each_entry_safe(struct vrend_fence, fence, &video_ring_fences, fences) {
 +      if (ctx && fence->ctx != ctx)
 +         continue;
-+      list_del(&fence->fences);
-+      free(fence);
++      free_fence_locked(fence);
 +   }
 +   if (!ctx)
-+      video_ring_seen = false;
++      video_ring_seq = shared_encode_seq = 0;
 +}
 +
  /* OmacVM: the VideoToolbox encoder finishes frames after END_FRAME, beside
   * QEMU's main loop. A fence made after a frame closed waits for its result. */
  static bool fence_video_ready(const struct vrend_fence *fence)
-@@ -9836,6 +9875,8 @@
+@@ -9836,6 +9872,8 @@
  #else
  static bool fence_video_ready(UNUSED const struct vrend_fence *fence) { return true; }
  static void fence_wait_video(UNUSED const struct vrend_fence *fence) { }
@@ -77,33 +132,50 @@
  #endif
  
  /* OmacVM: an encoder frame is out of the media engine (any thread). */
-@@ -9912,6 +9953,7 @@
- #ifdef ENABLE_VIDEO
-    vrend_video_poll();
- #endif
+@@ -9926,4 +9964,5 @@
+    } else {
+       vrend_renderer_check_fences();
+    }
 +   video_ring_fences_retire();
-    if (vrend_state.use_async_fence_cb) {
-       flush_eventfd(vrend_state.eventfd);
-       mtx_lock(&vrend_state.poll_mutex);
-@@ -16126,8 +16168,20 @@
-    fence->ctx = ctx;
-    fence->flags = flags;
-    fence->fence_id = fence_id;
+ }
+@@ -16116,4 +16155,5 @@
+ int vrend_renderer_create_fence(struct vrend_context *ctx,
+                                 uint32_t flags,
+-                                uint64_t fence_id)
++                                uint64_t fence_id,
++                                UNUSED uint64_t submitted_encode)
+ {
+@@ -16147,6 +16187,27 @@
+    if (fence->glsyncobj == NULL)
+       goto fail;
+-
++
 +#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
-+   if (ctx != vrend_state.ctx0 && vrend_state.video_available) {
-+      /* A fence on the context's own ring: the guest's encode. It needs no GL
-+       * sync object, because it waits for the encoder and not for rendering. */
-+      video_ring_seen = true;
-+      fence->video_seq = vrend_video_encode_seq();
-+      fence->video_dec_seq = 0;
-+      fence->glsyncobj = NULL;
-+      list_addtail(&fence->fences, &video_ring_fences);
-+      return 0;
++   if (ctx == vrend_state.ctx0) {
++      if (fence->video_seq != video_ring_seq)
++         shared_encode_seq = fence->video_seq;
++      fence->video_seq = shared_encode_seq;
++   } else {
++      /* Keep every fence on a ring in one queue, even if its workload changes. */
++      const bool encoded = submitted_encode && submitted_encode == fence->video_seq;
++      if (ctx->fence_ring == RING_UNSET)
++         ctx->fence_ring = encoded ? RING_VIDEO : RING_NORMAL;
++      if (ctx->fence_ring == RING_VIDEO) {
++         if (encoded) {
++            if (submitted_encode > video_ring_seq + 1)
++               shared_encode_seq = submitted_encode - 1;
++            video_ring_seq = submitted_encode;
++         }
++         list_addtail(&fence->fences, &video_ring_fences);
++         return 0;
++      }
 +   }
 +#endif
- #ifdef ENABLE_VIDEO
--   fence->video_seq = vrend_state.video_available ? vrend_video_encode_seq() : 0;
-+   fence->video_seq = vrend_state.video_available && !video_ring_seen ? vrend_video_encode_seq() : 0;
-    fence->video_dec_seq = vrend_state.video_available ? vrend_video_decode_seq() : 0;
- #else
-    fence->video_seq = 0;
+    if (vrend_state.sync_thread) {
+       mtx_lock(&vrend_state.fence_mutex);
+       list_addtail(&fence->fences, &vrend_state.fence_wait_list);
+@@ -18937,3 +18998,3 @@
+    return vrend_renderer_create_fence(vrend_state.ctx0,
+-         VIRGL_RENDERER_FENCE_FLAG_MERGEABLE, fence_id);
++         VIRGL_RENDERER_FENCE_FLAG_MERGEABLE, fence_id, 0);
+ }
