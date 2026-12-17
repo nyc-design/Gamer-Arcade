@@ -44,6 +44,14 @@ bash image/build-disk.sh gamer-image:dev out/
 
 Compiling Mesa takes about an hour, so the image build does not do it. `.github/workflows/gamer-mesa.yml` compiles the patched Mesa packages and publishes them as release `gamer-mesa-<MESA_BUILD>`, and the image build downloads them. When the Mesa version or the patch series changes, raise `MESA_BUILD` in the `Dockerfile` and let that workflow finish before building the image. To compile Mesa inside the image build instead, pass `--build-arg MESA_SOURCE=build`.
 
+## Native Linux graphics preflight
+
+The same Mesa build supplies the virtio Vulkan driver for VMs and the Radeon, Intel and Nouveau Vulkan drivers for Linux. The image build checks their loader manifests and shared libraries. These packages do not include the proprietary NVIDIA userspace or an Intel VA-API driver.
+
+Inside a fresh session, expose only the selected GPU render node and give `gamer` a writable `/run/gamer`. Run `/usr/lib/gamer/gamer-opengl-driver --native` as `gamer` before the compositor starts. The probe tests OpenGL buffer sharing with the default driver. It writes `native` to `/run/gamer/opengl-driver` on success. A failed native probe leaves no selection. Stop startup on error rather than falling back to virgl. VM login still calls the probe without arguments.
+
+This check does not verify Vulkan or encoding. Check the same device with `vulkaninfo --summary` and `vainfo --display drm --device /dev/dri/renderD128` (substitute the exposed node). Then verify a real hardware stream. The [Linux launcher decision](../docs/gaps.md#linux-session-boundary-for-review) is still open.
+
 ## Booting as a VM
 
 The VM files are booted with direct kernel boot, so the disk needs no bootloader or partition table:
@@ -100,4 +108,4 @@ Those figures are close to the hand-built test guest on the same runtime (66–6
 
 **Both hosts, 2026-12-14: where the frame rate goes.** `scripts/research/guest-bench/` holds the measurements: encode with and without a per-frame upload, render pace on a headless output, a libva trace summary and a list of slow kernel calls. Rendering and encoder throughput are both close to native when two frames are in flight. The stream stayed near 60 frames per second on Windows because only one frame was in flight. The fix has two parts: Mesa patch `0005` in this image (from `MESA_BUILD=26.3.2-g2`), and a fence ring in each host's virglrenderer. With both, the stream reaches 141–155 frames a second on the Windows test PC and 155–159 on the Mac at 2400×1504 and 165 Hz. The details are in `docs/research/gpu-substrate-checkpoint.md` (PR 25).
 
-Nothing is tested on a Linux host.
+See [Linux graphics prerequisites](../docs/arcade-status.md#linux-graphics-prerequisites-2026-12-17) for the limited device-only comparison. No isolated Linux session has passed yet.
