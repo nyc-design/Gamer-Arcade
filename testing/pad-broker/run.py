@@ -3,6 +3,7 @@
 
 Usage: run.py <path of gamer-pad-broker> [--client-pad]
 
+Stop the system broker first. The test checks udev permissions before starting its own broker.
 The test makes its own source pad with uinput, so it needs no stream. With --client-pad it also
 checks the pad of a connected Punktfunk client, which must be pressing A and B (the probe's
 --pad-soak does this): the mapping applies to that pad, and a rumble effect played on the broker's
@@ -16,6 +17,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import evdev
 from evdev import UInput, ecodes, ff
@@ -56,7 +58,8 @@ def write_mapping(broker, mapping):
 
 def make_source():
     return UInput({ecodes.EV_KEY: [ecodes.BTN_SOUTH, ecodes.BTN_EAST, ecodes.BTN_MODE, ecodes.BTN_TR],
-                   ecodes.EV_ABS: [(ecodes.ABS_X, evdev.AbsInfo(0, -32768, 32767, 0, 0, 0))]},
+                   ecodes.EV_ABS: [(axis, evdev.AbsInfo(0, -32768, 32767, 0, 0, 0))
+                                   for axis in (ecodes.ABS_X, ecodes.ABS_Y)]},
                   name="Test source pad", vendor=0x045E, product=0x028E)
 
 
@@ -78,6 +81,22 @@ def main():
     marker = "/tmp/pad-broker-hotkey"
     if os.path.exists(marker):
         os.remove(marker)
+    # A game can open either interface before the broker grabs the pad. Later chmod cannot revoke that handle.
+    if broker_devices():
+        sys.exit("Stop the system pad broker before running this test")
+    with make_source() as early_pad:
+        subprocess.run(["udevadm", "settle", "--timeout=5"], check=True)
+        event = Path(early_pad.device.path)
+        parent = Path("/sys/class/input") / event.name / "device"
+        joysticks = [event.parent / child.name for child in parent.glob("js[0-9]*")]
+        for node in [event, *joysticks]:
+            hidden = subprocess.run(["sudo", "-u", "gamer", "test", "-r", node]).returncode == 1
+            check("udev hides the source before the broker starts", node.exists() and hidden, str(node))
+    with UInput({ecodes.EV_KEY: [ecodes.BTN_TRIGGER]}, name="Test non-gamepad") as other:
+        subprocess.run(["udevadm", "settle", "--timeout=5"], check=True)
+        visible = subprocess.run(["sudo", "-u", "gamer", "test", "-r", other.device.path]).returncode == 0
+        check("udev leaves other virtual input readable", visible)
+
     broker = subprocess.Popen([sys.executable, broker_path, "--config", CONFIG])
     try:
         source = make_source()

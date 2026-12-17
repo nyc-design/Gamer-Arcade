@@ -2,6 +2,14 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Virtual gamepads, 2026-12-17
+
+With one Punktfunk client, RetroArch sometimes opened the source as pad 0 before the broker claimed it. The broker's output then became pad 1. A five-second observer recorded A and B on the output, but the game remained at the title. A separate boot showed that the game user could still read the source's legacy joystick node. Changing permissions in the broker alone was too late.
+
+Both guests used the `a943c8f` disks. The tests loaded the [udev rule](../image/rootfs/etc/udev/rules.d/71-gamer-pad-broker.rules) from `3a1e430` into fresh guests before connecting, not onto the hosts. The M4 failed both early access checks without the rule. With the rule it passed 17/17. The Windows guest with renderer `52fe127` passed 20/20 with a connected client, including button remapping, hotkeys and acceptance of a rumble effect. The tests covered an unrelated virtual input device and reconnection. They did not measure performance.
+
+On two M4 boots with the rule, the game user could not read either source node but could read both broker nodes. RetroArch saw only the broker's pad as player one. The upstream probe sent alternating A and B presses over Punktfunk. The private RetroArch profile bound those buttons to A and Start. In the received video, Pokémon Blue advanced through naming, entered the bedroom and responded to the console interaction. The game did not respond to the subsequent test keyboard as intended. A file reached WebDAV but the game did not confirm a save. These are input checks on a shared Mac, not timing samples.
+
 ## Window geometry, 2026-12-17
 
 On Windows, the local Dolphin render log advanced even with no active monitor or mapped window. That trial also failed to return the large raw render log. A separate 640×480 headless output at scale 1 exposed a 598×438 tiled Vulkan window at both 1× and 3× internal resolution. Removing Hyprland's border and gaps gave the window the full 640×480 in both cases. This does not measure fullscreen streaming speed.
