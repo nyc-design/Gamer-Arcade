@@ -309,8 +309,12 @@ class MatrixTests(unittest.TestCase):
 
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
-        self.assertEqual(run.probe_metrics('stream complete frames=40 mismatched=0 lat_p50_us=10100'),
-                         {'frames': 40, 'mismatched': 0, 'lat_p50_us': 10100})
+        summary = ('screen stream complete frames=1\nstream complete (capture latency; skew_corrected=true means valid) '
+                   'frames=40 mismatched=0 lat_p50_us=10100 lat_p95_us=13400')
+        for suffix in ('', ' skew_corrected=false'):
+            self.assertEqual(run.probe_metrics(summary + suffix), {'frames': 40, 'mismatched': 0})
+        self.assertEqual(run.probe_metrics(summary + ' skew_corrected=true'),
+                         {'frames': 40, 'mismatched': 0, 'lat_p50_us': 10100, 'lat_p95_us': 13400})
 
 
 if __name__ == '__main__':

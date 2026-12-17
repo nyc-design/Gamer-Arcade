@@ -504,8 +504,14 @@ mark('result', confirmed=confirmed)
 
 
 def probe_metrics(text):
-    summary = next((line for line in text.splitlines() if 'stream complete' in line), '')
-    return {field: int(value) for field, value in re.findall(r'\b(frames|mismatched|lat_p50_us|lat_p95_us)=(\d+)', summary)}
+    summary = next((line for line in text.splitlines() if 'stream complete' in line and 'screen stream complete' not in line), '')
+    # The message itself contains the example “skew_corrected=true”. Only trust the structured field.
+    fields = re.sub(r'stream complete \([^)]*\)', '', summary)
+    metrics = {field: int(value) for field, value in re.findall(r'\b(frames|mismatched|lat_p50_us|lat_p95_us)=(\d+)', fields)}
+    if not re.search(r'\bskew_corrected=true\b', fields):
+        metrics.pop('lat_p50_us', None)
+        metrics.pop('lat_p95_us', None)
+    return metrics
 
 
 # OUTLINED: run_case
@@ -657,11 +663,10 @@ def run_case(case, session):
                 metrics = probe_metrics(log.read().decode(errors='replace'))
                 if client.returncode or not metrics.get('frames') or metrics.get('mismatched') != 0:
                     raise InvalidRun('missing or inconsistent probe summary')
-                for percentile in ('p50', 'p95'):
-                    field = 'lat_' + percentile + '_us'
-                    if field in metrics:
-                        case['capture_to_receipt_ms_' + percentile] = metrics[field] / 1000
                 case['notes'] = f"startup {sample_start - probe_started:.1f} s; {probe_seconds} s probe including startup: {metrics['frames']} frames; "
+                # The probe reports the entire connection. Keep these values out of steady-state comparisons.
+                if metrics.get('lat_p50_us') and metrics.get('lat_p95_us'):
+                    case['notes'] += f"whole-probe latency p50/p95 {metrics['lat_p50_us']/1000:.2f}/{metrics['lat_p95_us']/1000:.2f} ms; "
             # Check shader placement when requested and flag unproven gameplay or visual quality for review instead of inferring success from a live process.
             if case['preset'] == 'top-half':
                 case['visual_input_check'] = 'review tint placement'
