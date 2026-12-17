@@ -158,16 +158,23 @@ RUN pacman -Syu --noconfirm --needed \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
 
-# Gamer's Mesa replaces the stock packages that are installed, and adds the Venus Vulkan driver.
+# Install the VM and native Linux Vulkan drivers from the same patched Mesa build.
 RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
     cd /mesa-out && installed="" \
  && for file in *.pkg.tar.*; do \
       name=$(pacman -Qp "$file" | cut -d' ' -f1); \
-      if pacman -Qq "$name" >/dev/null 2>&1 || [ "$name" = vulkan-virtio ]; then installed="$installed $file"; fi; \
+      case "$name" in \
+        vulkan-virtio|vulkan-radeon|vulkan-intel|vulkan-nouveau|vulkan-mesa-implicit-layers) ;; \
+        *) pacman -Qq "$name" >/dev/null 2>&1 || continue ;; \
+      esac; \
+      installed="$installed $file"; \
     done \
  && echo "installing Gamer Mesa packages:$installed" \
  && pacman -U --noconfirm $installed \
- && sed -i '/^#IgnorePkg/a IgnorePkg = mesa vulkan-virtio vulkan-radeon vulkan-intel vulkan-nouveau vulkan-swrast vulkan-mesa-layers' /etc/pacman.conf
+ && for driver in virtio radeon intel nouveau; do \
+      test -s "/usr/share/vulkan/icd.d/${driver}_icd.json" && test -s "/usr/lib/libvulkan_${driver}.so" || exit 1; \
+    done \
+ && sed -i '/^#IgnorePkg/a IgnorePkg = mesa vulkan-virtio vulkan-radeon vulkan-intel vulkan-nouveau vulkan-swrast vulkan-mesa-layers vulkan-mesa-implicit-layers' /etc/pacman.conf
 
 # Punktfunk: upstream's signed package on x86-64, the files compiled above on arm64. The version
 # check fails the build when upstream's repository has moved past PUNKTFUNK_VERSION, so both
