@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Gamer OpenGL driver: chooses, before the compositor starts, which Mesa driver serves OpenGL.
 
-Vulkan always goes to the host through Venus. OpenGL has two possible drivers in the guest. Zink
+In a VM, Vulkan goes to the host through Venus. OpenGL has two possible drivers in the VM. Zink
 runs OpenGL 4.6 on top of Venus, but only when the host's Vulkan driver offers everything Zink
 requires (Mesa 26.3 requires VK_KHR_maintenance5, for example). virgl always works and offers
 whatever OpenGL version the host renderer gives it.
@@ -10,6 +10,9 @@ whatever OpenGL version the host renderer gives it.
       Tries Zink in a separate process, then writes the choice for this boot under /run/gamer:
       "opengl-driver" holds the word zink or virgl, and "drirc" is the Mesa configuration that
       /etc/drirc links to. The kernel argument gamer.opengl=virgl skips the test and chooses virgl.
+  gamer-opengl-driver --native
+      Tests the default Linux render driver without forcing Zink. Exits nonzero instead of
+      claiming virgl is available if the device is absent or the buffer test fails.
   gamer-opengl-driver --test
       The test itself: draws into a buffer with OpenGL, reads the buffer through a second
       graphics context, and prints the renderer as JSON.
@@ -32,7 +35,7 @@ ZINK_CONFIGURATION = """<driconf>
  </device>
 </driconf>
 """
-VIRGL_CONFIGURATION = "<driconf/>\n"
+DEFAULT_CONFIGURATION = "<driconf/>\n"
 TEST_SECONDS = 20
 
 EGL_PLATFORM_GBM = 0x31D7
@@ -141,9 +144,11 @@ def draw_and_share() -> dict:
     return seen
 
 
-def zink_works() -> tuple[bool, str]:
-    """Runs the test with Zink forced. Returns whether Zink passed it on the host's GPU, and what was seen."""
-    environment = {**os.environ, "MESA_LOADER_DRIVER_OVERRIDE": "zink"}
+def probe_driver(*, native: bool) -> tuple[bool, str]:
+    """Test buffer sharing and return the renderer or failure reason. Use the default driver when `native` is true and force Zink otherwise."""
+    environment = os.environ.copy()
+    if not native:
+        environment["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
     try:
         test = subprocess.run([sys.executable, __file__, "--test"], env=environment, capture_output=True, text=True, timeout=TEST_SECONDS)
     except subprocess.TimeoutExpired:
@@ -152,9 +157,12 @@ def zink_works() -> tuple[bool, str]:
         return False, (test.stderr.strip().splitlines() or [f"the test ended with status {test.returncode}"])[-1]
     seen = json.loads(test.stdout)
     description = f"{seen['renderer']}, OpenGL {seen['version']}"
-    # When Zink cannot start, Mesa quietly gives a software renderer instead of an error.
-    on_gpu = "zink" in seen["renderer"].lower() and "llvmpipe" not in seen["renderer"].lower()
-    return on_gpu, description
+    # Mesa can return a software renderer even when the requested driver cannot start.
+    renderer = seen["renderer"].lower()
+    software = any(name in renderer for name in ("llvmpipe", "softpipe", "swrast", "software rasterizer"))
+    if native and any(name in renderer for name in ("virgl", "virtio", "venus")):
+        return False, f"Virtual GPU detected: {description}"
+    return bool(renderer.strip()) and not software and (native or "zink" in renderer), description
 
 
 def main() -> None:
@@ -164,13 +172,25 @@ def main() -> None:
         except (RuntimeError, OSError) as problem:
             sys.exit(str(problem))
         return
+    if sys.argv[1:] not in ([], ["--native"]):
+        sys.exit("usage: gamer-opengl-driver [--native | --test]")
     # A choice from an earlier start of the compositor in this boot must not outlive a failed test.
-    (RUN_FOLDER / "drirc").write_text(VIRGL_CONFIGURATION)
+    (RUN_FOLDER / "drirc").write_text(DEFAULT_CONFIGURATION)
+    if sys.argv[1:] == ["--native"]:
+        (RUN_FOLDER / "opengl-driver").unlink(missing_ok=True)
+        if os.environ.get("MESA_LOADER_DRIVER_OVERRIDE") or os.environ.get("GALLIUM_DRIVER"):
+            sys.exit("Native driver selection requires an environment without Mesa driver overrides")
+        works, seen = probe_driver(native=True)
+        if not works:
+            sys.exit(f"Native OpenGL buffer sharing failed: {seen}")
+        (RUN_FOLDER / "opengl-driver").write_text("native\n")
+        print(seen)
+        return
     (RUN_FOLDER / "opengl-driver").write_text("virgl\n")
     if "gamer.opengl=virgl" in Path("/proc/cmdline").read_text().split():
         works, seen = False, "the kernel argument gamer.opengl=virgl"
     else:
-        works, seen = zink_works()
+        works, seen = probe_driver(native=False)
     if works:
         (RUN_FOLDER / "drirc").write_text(ZINK_CONFIGURATION)
         (RUN_FOLDER / "opengl-driver").write_text("zink\n")
