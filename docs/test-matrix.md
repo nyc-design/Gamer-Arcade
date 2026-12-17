@@ -1,6 +1,6 @@
 # Cross-host acceptance matrix
 
-Run the [frozen candidate](arcade-status.md) without fixes. The purpose of the first round is to find **all** gaps, not to produce a green table. Start on Mac, then Windows, then Linux. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during the round.
+The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
 ## Run the harness
 
@@ -107,4 +107,4 @@ Append one row per sample or unavailable case to the private ledger using the [r
 | `N/A` | The application itself does not offer this API or mode. Cite build evidence. A missing host feature is not N/A. |
 | `UNMATCHED` | Useful evidence exists but no comparable control. No parity claim is possible. |
 
-Absent rows mean **not run**. At round end account for every host, workload, API, lane and applicable mode. Log blocked groups explicitly with their affected cases. Review [gaps](gaps.md) together before implementation. Missing hosts, invalid runs and unresolved exclusions do not silently clear the freeze.
+Absent rows mean **not run**. At round end account for every host, workload, API, lane and applicable mode. Log blocked groups explicitly with their affected cases. Record missing hosts, invalid runs and unresolved exclusions in [gaps](gaps.md). None counts as a pass.

@@ -1,6 +1,6 @@
 # Historical deferred tasks
 
-Consult the [current gap tracker](../gaps.md) first. The older build numbers and task instructions below do not override the cross-host code freeze.
+Consult the [current gap tracker](../gaps.md) first. The older build numbers and task instructions below do not override the agreed implementation priorities.
 
 These tasks tidy up or confirm work that already functions. None of them changes what the product does, so they wait until the runtime works on every host, and a less costly model can do them. The user asked for this list on 2026-12-14.
 
