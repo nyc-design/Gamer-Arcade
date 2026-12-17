@@ -170,12 +170,24 @@ class MatrixTests(unittest.TestCase):
             firmware.mkdir()
             for number in range(238):
                 (firmware / f'{number}.nca').write_bytes(b'fixture')
+            # Only the Windows test subprocess may need hard links for its disposable firmware files.
+            link_setup = ''
+            if sys.platform == 'win32':
+                try:
+                    (root / 'link').symlink_to(firmware / '0.nca')
+                except OSError as error:
+                    if error.winerror != 1314:
+                        raise
+                    link_setup = 'from pathlib import Path\nPath.symlink_to = Path.hardlink_to\n'
             for api in run.DUAL:
                 home = root / api
                 settings = [str(home), directory, 'eden', run.REQUIRED['eden'], run.recipe('eden', api, 'normal')[1]]
                 script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
-                result = subprocess.run([sys.executable, '-c', script], capture_output=True)
+                result = subprocess.run([sys.executable, '-c', link_setup + script], capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                staged = home / '.local/share/eden/nand/system/Contents/registered'
+                self.assertEqual(len(list(staged.glob('*.nca'))), 238)
+                self.assertTrue((staged / '0.nca').samefile(firmware / '0.nca'))
                 for key in run.SWITCH:
                     self.assertEqual((home / '.local/share/eden/keys' / Path(key).name).read_bytes(), b'test fixture')
                 self.assertNotIn(b'test fixture', result.stdout)
