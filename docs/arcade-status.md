@@ -6,7 +6,7 @@
 
 The [configured Dolphin movie](#local-movie-controls-2026-12-17) ran again with a private reader that collected render and vblank intervals without copying the open native profile. Both Vulkan windows measured 640×480. The local, uncapped 1× test used the `a943c8f` guest disk and `52fe127` renderer, with 30 seconds of warm-up and 60 seconds of sampling. Native reported 281.35 fps (median 3.482 ms, p95 3.998 ms). The guest reported 204.60 fps (4.586 and 6.931 ms). Emulated intervals 10,001–18,000 took 28.637 s and 38.997 s respectively.
 
-Discard this pair for performance comparisons. Desktop composition used the GPU throughout the native sample. The guest observation included WebView2, system copies and a desktop composition peak of 29.4%. The reader worked, but there are no uncontaminated pairs from which to calculate a ratio or spread.
+Discard this pair for performance comparisons. Desktop composition used the GPU throughout the native sample. The guest observation included WebView2, system copies and a desktop composition peak of 29.4%. A second run reversed the order. The guest reported 199.96 fps (median 4.738 ms, p95 6.764 ms) and native reported 293.14 fps (3.373 and 3.729 ms). The guest had six system-copy samples. Desktop composition ran in 78 native samples and peaked at 8.8%. Discard this pair too. The reader worked, but there are no uncontaminated pairs from which to calculate a ratio or spread.
 
 ## Windows in-game save and restore, 2026-12-17
 
