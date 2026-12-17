@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import run
 
@@ -42,12 +42,54 @@ class MatrixTests(unittest.TestCase):
     def test_all_workloads_and_profiles(self):
         full = list(run.select_cases('full', run.CASES, set()))
         self.assertEqual(set(run.CASES), {case['fixture_id'] for case in full})
-        self.assertEqual({case['preset'] for case in full if case['fixture_id'] == 'eden'}, {'plain', 'top-half'})
+        self.assertEqual({case['preset'] for case in full if case['fixture_id'] == 'eden'}, {'plain', 'top-half', 'scanline'})
+        uncapped = [case for case in full if case['speed_limit'] == 'uncapped']
+        self.assertEqual({case['fixture_id'] for case in uncapped}, {'dolphin'})
+        self.assertEqual({case['refresh_hz'] for case in uncapped}, {'', 165})
+        self.assertEqual(len(uncapped), 4)
         for profile, seconds in [('benchmark', 20), ('exhaustive', 60)]:
             timed = list(run.select_cases(profile, ['dolphin'], set()))
             self.assertEqual({case['seconds'] for case in timed}, {seconds})
             self.assertEqual({case['refresh_hz'] for case in timed}, {'', 60, 165})
             self.assertEqual({case['sample'] for case in timed}, {1, 2, 3})
+
+    def test_retroarch_pixel_paths_use_the_same_game_and_distinct_pinned_cores(self):
+        self.assertEqual(run.CASES['retroarch'], run.CASES['retroarch32'])
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Cores').mkdir()
+            for name, core in run.CORES.items():
+                (run.ROOT / core).write_bytes(b'wrong core')
+                for api in run.DUAL:
+                    arguments, config = run.recipe(name, api, 'normal')
+                    self.assertEqual(arguments[-1], run.MOUNT + core)
+                    self.assertIn('"vulkan"' if api == 'vulkan' else '"gl"', config[1])
+                _, inventory = run.preflight('windows-x86_64', [name])
+                self.assertIn('wrong RetroArch core build', inventory[name][1])
+
+    def test_profile_settings_reference_the_staged_firmware(self):
+        _, (path, config) = run.recipe('melonds', 'opengl', 'normal')
+        self.assertEqual(path, '.config/melonDS/melonDS.toml')
+        for item in run.REQUIRED['melonds']:
+            self.assertIn(run.MOUNT + item, config)
+        for mac, folder in [(True, 'ARMSX2'), (False, 'PCSX2')]:
+            with patch.object(run, 'MAC', mac):
+                _, (path, config) = run.recipe('pcsx2', 'vulkan', 'normal')
+                self.assertIn('/' + folder + '/', path)
+                self.assertIn('SettingsVersion = 1', config)
+                self.assertIn('Renderer = 14', config)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The guest uses Linux process groups.')
+    def test_only_an_applied_preset_from_the_requested_renderer_counts(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pid = run.os.getpid()
+            (Path(directory) / 'emulator.json').write_text(json.dumps({'pid': pid}))
+            state = dict(renderer='vulkan', enabled=True, applied=True, ok=True, presets=['/test.slangp'], status='running test.slangp')
+            script = run.SHADER_STATE.replace('EXPECTED_STATE', repr(('vulkan', '/test.slangp', True, directory)))
+            for changes in ({}, {'renderer': 'opengl'}, {'ok': False}, {'status': ''}, {'applied': False}, {'presets': ['/other.slangp']}):
+                report = Mock()
+                exec(script, dict(json=json, Path=Path, shader_layers=lambda: [Path(f'vulkan-{pid}.sock')],
+                                  shader_request=Mock(return_value=state | changes), mark=report))
+                report.assert_called_once_with('result', confirmed=not changes)
 
     def test_key_destination_independent_of_graphics_api(self):
         with tempfile.TemporaryDirectory() as directory:

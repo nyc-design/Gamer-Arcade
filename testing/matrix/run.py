@@ -83,16 +83,29 @@ CASES = {
     'rpcs3': ('E14', 'Digimon All-Star Rumble (USA) (En,Fr,Es,Pt).iso'),
     'ppsspp': ('E15', 'Digimon Adventure (Japan).iso'), 'vita3k': ('E16', 'Digimon Cyber Sleuth for Vita/PCSE00755/eboot.bin'),
     'flycast': ('E17', 'Sonic Adventure.cdi'), 'ares': ('E18', STADIUM),
-    'retroarch': ('E19', BLUE), 'retroarch32': ('E19', ''),
+    'retroarch': ('E19', BLUE), 'retroarch32': ('E19', BLUE),
     'steam': ('G01', ''), 'repack': ('G02', ''), 'control': ('P01', ''),
 }
 FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
 SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan'}
+CORES = {'retroarch': 'Cores/gambatte_libretro.so', 'retroarch32': 'Cores/sameboy-1.0.5_libretro.so'}
+RETROARCH_HASHES = {
+    'darwin-arm64': {
+        'Emulators': '230eb9c61379c4907755009d8ada316777045dde7b9f7d3315b29b0abc6cf479',
+        'retroarch': 'd8684c5d1b40cfae7ce6a80650e0aa2e267f1c83a7fe3fcc863e2b6e000b7427',
+        'retroarch32': '7b6e9bf4674cea4f8e11fe18f9a983bae51d9cf0a703a27e8d65927fd021ad44',
+    },
+    'windows-x86_64': {
+        'Emulators': '542d41f951f7433cf254bbef17926b6654f397fd6ced84a5155f0cd08d86a869',
+        'retroarch': '98534fa471d9487684a72137424e6bae51e56aee5ee8364e7304dfaabf50ae68',
+        'retroarch32': 'c73d6ac30245034012160629c7263e9a3945599d8ed78cca3c4751c02a488757',
+    },
+}
 REQUIRED = {
     'eden': SWITCH, 'ryujinx': SWITCH, 'duckstation': ['Firmware/Playstation BIOS/scph5501.bin', 'Games/Digimon World (USA).bin'],
     'pcsx2': ['Firmware/PS2 BIOS/ps2-0230a-20080220.bin'], 'azahar': ['Firmware/3DS Keys/aes_keys.txt'],
     'melonds': ['Firmware/NDS Firmware/' + name for name in ('bios9.bin', 'bios7.bin', 'firmware.bin')],
-    'retroarch': ['Cores/gambatte_libretro.so'], 'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
+    **{name: [path] for name, path in CORES.items()}, 'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
     'vita3k': ['Firmware/PS Vita Firmware/PSVUPDAT.PUP', 'Firmware/PS Vita Firmware/PSP2UPDAT.PUP'],
 }
 # Use an existing, verified emulator package for each architecture. Do not guess between variants.
@@ -104,7 +117,7 @@ PACKAGES = {
     'ryujinx': 'ryujinx-1.4.0-{short}', 'duckstation': 'DuckStation-{short}',
     'pcsx2': 'ARMSX2-nightly-20261214-2eb73a3455-Linux-arm64' if MAC else 'pcsx2-v2.8.2-linux-appimage-x64-Qt',
     'ppsspp': 'PPSSPP-v2.0-anylinux-{arch}', 'flycast': 'Flycast-2.7-anylinux-{arch}',
-    'ares': 'ares-v148-anylinux-{arch}', 'retroarch': 'RetroArch-1.22.2-anylinux-{arch}',
+    'ares': 'ares-v148-anylinux-{arch}', **{name: 'RetroArch-1.22.2-anylinux-{arch}' for name in CORES},
 }
 
 
@@ -197,8 +210,13 @@ def preflight(host, cases):
             firmware = sorted((ROOT / FIRMWARE / 'Firmware.23.5.0').glob('*.nca'))
             if len(firmware) != 238 or not all(map(present, firmware)):
                 problems.append('Switch firmware 23.5.0 incomplete')
-        if name == 'retroarch32':
-            problems.append('32-bit pixel core and game required')
+        if name in CORES and host in RETROARCH_HASHES:
+            expected = RETROARCH_HASHES[host]
+            if 'Emulators' in locations and digest(locations['Emulators']) != expected['Emulators']:
+                problems.append('wrong RetroArch 1.22.2 package')
+            core = ROOT / CORES[name]
+            if present(core) and digest(core) != expected[name]:
+                problems.append('wrong RetroArch core build')
 
         # Check the Steam app manifest, selected title, compatibility runtime and local package readiness without downloading games or exposing private values.
         if name == 'steam' or name in STEAM_CONTROLS:
@@ -257,7 +275,7 @@ def select_cases(profile, inventory, previous, lane='gamer'):
             presets = ['plain']
             if CASES[name][0].startswith('E') and (profile != 'fast' or name == 'dolphin') and profile != 'check':
                 presets.append('top-half')
-                if timed:
+                if timed or profile == 'full':
                     presets.append('scanline')
                 if profile == 'exhaustive':
                     presets.append('disabled')
@@ -266,10 +284,16 @@ def select_cases(profile, inventory, previous, lane='gamer'):
                 modes = [0, 60, 165] if timed else [60]
                 if not timed and lane == 'native':
                     modes = [0]
-                if not timed and name == 'dolphin' and lane == 'both' and preset == 'plain':
+                if not timed and name == 'dolphin' and (lane == 'both' or (lane == 'gamer' and profile == 'full')) and preset == 'plain':
                     modes = [0, 60]
+                headroom = profile == 'full' and name == 'dolphin' and preset == 'plain'
+                if headroom and lane != 'native':
+                    modes.append(165)
                 for refresh in modes:
-                    for speed in (['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']):
+                    speeds = ['normal', 'uncapped'] if profile == 'exhaustive' or (timed and name == 'dolphin') else ['normal']
+                    if headroom and refresh != 60:
+                        speeds = ['uncapped'] if refresh else ['normal', 'uncapped']
+                    for speed in speeds:
                         # Group runs by environment and stream mode, estimate the sample time and skip only completed samples with identical inputs and settings.
                         for sample in range(1, 4 if timed and preset != 'top-half' else 2):
                             pair = f'{CANDIDATE}-{profile}-{name}-{api}-{preset}-{refresh}-{speed}'
@@ -389,7 +413,12 @@ def probe(stack, session, refresh, seconds, log):
 def recipe(name, api, speed):
     vulkan = api == 'vulkan'
     graphics = 'Vulkan' if vulkan else 'OpenGL'
+    ds_firmware = MOUNT + 'Firmware/NDS Firmware/'
+    ps2 = 'ARMSX2' if MAC else 'PCSX2'
     configs = {
+        'melonds': ('.config/melonDS/melonDS.toml', '[Emu]\nExternalBIOSEnable = true\n[DS]\n'
+                    f'BIOS9Path = "{ds_firmware}bios9.bin"\nBIOS7Path = "{ds_firmware}bios7.bin"\n'
+                    f'FirmwarePath = "{ds_firmware}firmware.bin"\n[Screen]\nUseGL = true\n[3D]\nRenderer = 1\n'),
         'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
         'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
         'ppsspp': ('.config/ppsspp/PSP/SYSTEM/ppsspp.ini', '[General]\nFirstRun = False\n[Graphics]\nGraphicsBackend = ' + ('3 (VULKAN)' if vulkan else '0 (OPENGL)') + '\n'),
@@ -397,15 +426,17 @@ def recipe(name, api, speed):
         'flycast': ('.config/flycast/emu.cfg', f'[config]\npvr.rend = {4 if vulkan else 0}\n'),
         'duckstation': ('.local/share/duckstation/settings.ini', f'[Main]\nSetupWizardIncomplete = false\nConfirmPowerOff = false\n[BIOS]\nSearchDirectory = {MOUNT}Firmware/Playstation BIOS\n[GPU]\nRenderer = {graphics}\n'),
         'cemu': ('.config/Cemu/settings.xml', f'<content><Graphic><api>{int(vulkan)}</api></Graphic></content>'),
-        'pcsx2': ('.config/PCSX2/inis/PCSX2.ini', f'[UI]\nSetupWizardIncomplete = false\n[Folders]\nBios = {MOUNT}Firmware/PS2 BIOS\n[Filenames]\nBIOS = ps2-0230a-20080220.bin\n[EmuCore/GS]\nRenderer = {14 if vulkan else 12}\n'),
+        'pcsx2': (f'.config/{ps2}/inis/PCSX2.ini', f'[UI]\nSettingsVersion = 1\nSetupWizardIncomplete = false\n[Folders]\nBios = {MOUNT}Firmware/PS2 BIOS\n[Filenames]\nBIOS = ps2-0230a-20080220.bin\n[EmuCore/GS]\nRenderer = {14 if vulkan else 12}\n'),
     }
     arguments = {
         'dolphin': ['-b', '-C', 'Dolphin.Analytics.PermissionAsked=True', '-C', 'Dolphin.Core.GFXBackend=' + ('Vulkan' if vulkan else 'OGL'),
                     '-C', 'Dolphin.Core.EmulationSpeed=' + ('0' if speed == 'uncapped' else '1'), '-C', 'Graphics.Settings.LogRenderTimeToFile=True', '-e'],
         'duckstation': ['-batch', '-fullscreen'], 'ppsspp': ['--fullscreen'], 'cemu': ['-f', '-g'], 'eden': ['-f', '-g'],
         'ryujinx': ['--fullscreen'], 'ares': ['--system', 'Nintendo 64', '--fullscreen', '--no-file-prompt'],
-        'retroarch': ['-f', '-L', MOUNT + 'Cores/gambatte_libretro.so'], 'pcsx2': ['-fullscreen', '-batch', '--'],
+        'pcsx2': ['-fullscreen', '-batch', '--'],
     }
+    if name in CORES:
+        return ['-f', '-L', MOUNT + CORES[name]], configs['retroarch']
     return arguments.get(name, []), configs.get(name)
 
 
@@ -446,6 +477,29 @@ if config:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config[1])
 print('::result:: {"status":"ready"}')
+'''
+
+
+# Report only whether the shader thread acknowledged this preset. Keep socket paths and logs private.
+SHADER_STATE = '''
+renderer, preset, enabled, work = EXPECTED_STATE
+confirmed = False
+owner = json.loads((Path(work) / 'emulator.json').read_text())['pid']
+launch_group = (Path('/proc') / str(owner) / 'cgroup').read_bytes()
+for layer in shader_layers():
+    try:
+        # An AppImage can start child processes. Only accept a socket in this launch's systemd unit.
+        pid = layer.stem.rsplit('-', 1)[-1]
+        if not pid.isdecimal() or (Path('/proc') / pid / 'cgroup').read_bytes() != launch_group:
+            continue
+        state = shader_request(layer, cmd='status')
+    except (OSError, ValueError):
+        continue
+    if (state.get('renderer') == renderer and state.get('presets') == [preset] and state.get('enabled') is enabled
+            and state.get('ok') and state.get('applied') and (not enabled or state.get('status') == 'running ' + Path(preset).name)):
+        confirmed = True
+        break
+mark('result', confirmed=confirmed)
 '''
 
 
@@ -584,6 +638,14 @@ def run_case(case, session):
                 time.sleep(0.5)
             if call(command)['finished'] is not None:
                 raise InvalidRun('launch ended during sample')
+            if case['preset'] != 'plain':
+                expected = (api, params['appearance']['preset'], case['preset'] != 'disabled', profile.rsplit('/', 1)[0])
+                library = (SOURCE / 'procedures/gamer_lib.py').read_text(encoding='utf8')
+                shader = run('action', script=library + '\n' + SHADER_STATE.replace('EXPECTED_STATE', repr(expected)))
+                if shader['confirmed']:
+                    case['present_api'] = api
+                else:
+                    case['gap_id'] = 'G3'
             if refresh:
                 if case['preset'] == 'top-half':
                     capture = run('action', {'action': 'screenshot'})['file']
@@ -619,7 +681,10 @@ def run_case(case, session):
                 case.update(status='PASS', present_api=api, notes=case['notes'] + 'control window and stream only')
             else:
                 case['status'] = 'UNMATCHED'
-                case['notes'] = case.get('notes', '') + 'confirm gameplay and API'
+                if case.get('gap_id') == 'G3':
+                    case.update(status='INVALID', notes=case.get('notes', '') + 'active shader and requested API not confirmed')
+                else:
+                    case['notes'] = case.get('notes', '') + ('shader state confirmed; verify gameplay' if case.get('present_api') else 'confirm gameplay and API')
         except RUN_ERRORS as error:
             case.update(status='INVALID', notes=diagnostic(error))
         finally:
@@ -808,7 +873,7 @@ def main():
             session['clean'] = False
             print('Startup failed:', diagnostic(error))
         # Continue independent cases after a failure and stop the affected group if cleanup or measurement integrity fails.
-        for case in sorted(pending, key=lambda row: str(row['refresh_hz'])):
+        for case in sorted(pending, key=lambda row: (row['preset'] != 'plain', row['refresh_hz'] or 0)):
             if not session['clean'] or shutil.disk_usage(BASE).free < 10 * 2**30:
                 case.update(status='BLOCKED', notes='environment unavailable or insufficient space', seconds=0)
             else:
