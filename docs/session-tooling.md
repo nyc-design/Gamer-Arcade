@@ -8,7 +8,7 @@ A tool goes into the image when it needs root, a system service or a device rule
 
 | Need | Tool | Driven by | Tested |
 |---|---|---|---|
-| Controller mapping | Gamer pad broker (`image/rootfs/usr/lib/gamer/gamer-pad-broker`), a system service | `apply` with `pad` | `testing/pad-broker/run.py`, 17 checks, all pass, with a client's pad |
+| Controller mapping | Gamer pad broker (`image/rootfs/usr/lib/gamer/gamer-pad-broker`), a system service | `apply` with `pad` | `testing/pad-broker/run.py` passed [20 checks with a client pad](arcade-status.md#virtual-gamepads-2026-12-17). |
 | Hotkeys from the pad | The same broker: a modifier button plus a button presses a key or runs a command | `apply` with `pad` | Same test |
 | A key pressed from the web app | Hyprland's `send_shortcut` dispatcher. The image configures Hyprland in Lua, so it is called as `hl.dispatch(hl.dsp.send_shortcut({...}))` | `action` with `shortcut` | The call returns without an error. Whether the key arrives in the window has not been checked. |
 | Shaders, and bezels that are shader presets | The image's Vulkan shader layer or OpenGL shader hook, both with librashader, changed during play through a control socket | `launch` with `appearance`, `apply` with `appearance` | `launch` started `vkcube` with a scanline preset; `apply` replaced the preset and then switched the pass off, and the answer's state confirmed each; that test ran with vkSlang, which the Vulkan shader layer replaced on 2026-12-15, and has not been repeated. An emulator launched without an appearance cannot get one during play, because the control socket is opened only for a launch with an appearance. |
@@ -40,7 +40,9 @@ Punktfunk gives each client's controller to the guest as a virtual Xbox 360 pad 
 - rumble played on the broker's pad arrives at the client (the probe logged the rumble packet);
 - a press arrived 0.19 ms after it was written to the source pad.
 
-Not tested: a real emulator reading the broker's pad, two clients at once, a DualSense pad, and gyro or touchpad data, which the broker does not pass on yet.
+A game can open the source before the broker changes its permissions. Revoking access later does not close that handle. The image's [udev rule](../image/rootfs/etc/udev/rules.d/71-gamer-pad-broker.rules) restricts both `event*` and `js*` for virtual input devices with the gamepad button. The broker marks its own devices with `gamer-pad-broker` so they remain readable. A stopped broker leaves those source pads unavailable to games. The rule does not target physical input devices.
+
+RetroArch read the broker's pad in the Mac guest. Two simultaneous clients and DualSense remain untested. The broker does not pass on gyro or touchpad data yet.
 
 ## Screenshots and the replay buffer
 
