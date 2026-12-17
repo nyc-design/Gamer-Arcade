@@ -328,7 +328,11 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(argv[0], bundle + '/mupen64plus')
         self.assertEqual(argv[argv.index('--gfx') + 1], bundle + '/mupen64plus-video-rice.so')
         self.assertEqual(argv[-1], run.MOUNT + 'Games/fixture.z64')
-        self.assertEqual(run.recipe('desmume', 'opengl', 'normal')[0], ['--3d-render=GL'])
+
+    def test_desmume_gtk_reads_the_renderer_from_the_private_profile(self):
+        arguments, settings = run.recipe('desmume', 'opengl', 'normal')
+        self.assertEqual(arguments, [])
+        self.assertEqual(settings, ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'))
 
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):

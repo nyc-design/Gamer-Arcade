@@ -438,6 +438,7 @@ def recipe(name, api, speed):
         'melonds': ('.config/melonDS/melonDS.toml', '[Emu]\nExternalBIOSEnable = true\n[DS]\n'
                     f'BIOS9Path = "{ds_firmware}bios9.bin"\nBIOS7Path = "{ds_firmware}bios7.bin"\n'
                     f'FirmwarePath = "{ds_firmware}firmware.bin"\n[Screen]\nUseGL = true\n[3D]\nRenderer = 1\n'),
+        'desmume': ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'),
         'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
         'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
         'ppsspp': ('.config/ppsspp/PSP/SYSTEM/ppsspp.ini', '[General]\nFirstRun = False\n[Graphics]\nGraphicsBackend = ' + ('3 (VULKAN)' if vulkan else '0 (OPENGL)') + '\n'),
@@ -453,7 +454,7 @@ def recipe(name, api, speed):
                     '-C', 'Dolphin.Core.EmulationSpeed=' + ('0' if speed == 'uncapped' else '1'), '-C', 'Graphics.Settings.LogRenderTimeToFile=True', '-e'],
         'duckstation': ['-batch', '-fullscreen'], 'ppsspp': ['--fullscreen'], 'cemu': ['-f', '-g'], 'eden': ['-f', '-g'],
         'ryujinx': ['--fullscreen'], 'ares': ['--system', 'Nintendo 64', '--fullscreen', '--no-file-prompt'],
-        'pcsx2': ['-fullscreen', '-batch', '--'], 'desmume': ['--3d-render=GL'],
+        'pcsx2': ['-fullscreen', '-batch', '--'],
     }
     if name in CORES:
         return ['-f', '-L', MOUNT + CORES[name]], configs['retroarch']
