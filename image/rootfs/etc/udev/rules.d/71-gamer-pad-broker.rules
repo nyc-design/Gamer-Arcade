@@ -1,0 +1,5 @@
+# Hide virtual source pads before games can open them. The input modalias lists BTN_GAMEPAD as hex 130.
+# Remove the tag between 70-uaccess and 73-seat-late so logind does not grant the session an ACL.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", DEVPATH=="/devices/virtual/input/input*/*", \
+    ATTRS{modalias}=="input:*[k,]130,*", ATTRS{phys}!="gamer-pad-broker", \
+    MODE:="0600", GROUP:="root", TAG-="uaccess"

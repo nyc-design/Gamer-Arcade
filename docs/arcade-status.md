@@ -2,6 +2,18 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Windows battle control, 2026-12-17
+
+The pinned amd64 Mupen64Plus 2.6.0 bundle previously stopped at the loader. In fresh Windows guests with the `a943c8f` disk, `52fe127` renderer and PR #46 rule, a diagnostic supplied the [two missing libraries](#application-library-checks-2026-12-17) from Arch archives in temporary storage. The first setup action failed and was discarded. A second boot reached team selection. A third confirmed that the emulator mapped GLU, minizip, the Rice plugin, GLX, Gallium 26.3.2 and the virtio Vulkan driver. The image has not acquired these dependencies.
+
+The upstream probe sent gamepad input through Punktfunk. In the received Pokémon Stadium video, team selection led to a battle. Health dropped on both sides and one combatant fainted. This is gameplay, but patches of coloured noise appeared on menu and versus screens. Compare the same plugin and scenes with native before assigning a cause. These were compatibility tests, not performance samples. The GPU observer also saw desktop composition and system copies. Separate Windows Dolphin movies navigated the menus but did not reach a battle or a story save.
+
+## Streamed save and restore, 2026-12-17
+
+Pokémon Blue on RetroArch with Gambatte completed an in-game save and a fresh-session reload on the M4. Both boots used the `a943c8f` disk, the `5ee65b7` runtime and the verified [gamepad rule](#virtual-gamepads-2026-12-17) from PR #46. The upstream Punktfunk probe sent controller snapshots. The test changed the broker's button mappings during the stream to move the character, open the menu and select Save. The received video showed movement from the console to the plant and the game's save confirmation. No emulator save state or input movie was used.
+
+The runner flushed the mount, unmounted and shut down. The private WebDAV tree contained a 32,768-byte battery save. The next boot used a different mock session ID, a fresh profile and a separate copy of the uploaded save. The guest verified the full SHA-256 over the mount before launch. The received video showed the same player and position beside the plant instead of the new-game introduction. After the reload, 346 bytes differed in the working copy, all in its first 8 KiB. The original upload retained its digest. This checks restoration with the mock backend, not production storage, every core or performance. The Mac was shared.
+
 ## Local movie controls, 2026-12-17
 
 Dolphin 2609b used the same verified disc and recorded controller polls on both hosts. The first movie omitted the configuration block. Native macOS reported 426.77 application fps and the Windows guest reported 203.89 fps, but the opposite lanes stopped at a `GetDirectoryForRegion` assertion before writing a render log. A separate region setting did not resolve the startup warning. These are invalid pairs. No warning was dismissed.
@@ -77,6 +89,14 @@ Both Windows Eden OpenGL runs logged a failed export for blob 19, a 2 MiB device
 **Mac Eden:** The Vulkan stream stayed at the Nintendo logo after the emulated program broke with `0xE401`. OpenGL initialized Zink 4.6 from bundled Mesa 26.1.1, logged an unaligned physical address and exited during sampling. A separate Null renderer control in the same 4 KiB-page guest reported `Unmapped InvalidateNCE` at zero and exited before the probe finished. That control is not a Vulkan sample. Graphics alone cannot explain all three failures.
 
 **Mac mGBA:** In one current EGL context, the bundled GLES frontend returned an empty version while the system frontend and EGL lookup reported ES 3.2. Using a coherent system GLVND set in the test profile still produced a software fallback dialog. A diagnostic ES 2.0 cap crashed in the bundled Qt code immediately after `XGetVisualInfo`. Neither change belongs in the image. The official AppImage remains the acceptance case.
+
+## Virtual gamepads, 2026-12-17
+
+With one Punktfunk client, RetroArch sometimes opened the source as pad 0 before the broker claimed it. The broker's output then became pad 1. A five-second observer recorded A and B on the output, but the game remained at the title. A separate boot showed that the game user could still read the source's legacy joystick node. Changing permissions in the broker alone was too late.
+
+Both guests used the `a943c8f` disks. The tests loaded the [udev rule](../image/rootfs/etc/udev/rules.d/71-gamer-pad-broker.rules) from `3a1e430` into fresh guests before connecting, not onto the hosts. The M4 failed both early access checks without the rule. With the rule it passed 17/17. The Windows guest with renderer `52fe127` passed 20/20 with a connected client, including button remapping, hotkeys and acceptance of a rumble effect. The tests covered an unrelated virtual input device and reconnection. They did not measure performance.
+
+On two M4 boots with the rule, the game user could not read either source node but could read both broker nodes. RetroArch saw only the broker's pad as player one. The upstream probe sent alternating A and B presses over Punktfunk. The private RetroArch profile bound those buttons to A and Start. In the received video, Pokémon Blue advanced through naming, entered the bedroom and responded to the console interaction. The game did not respond to the subsequent test keyboard as intended. A file reached WebDAV but the game did not confirm a save. These are input checks on a shared Mac, not timing samples.
 
 ## Window geometry, 2026-12-17
 
