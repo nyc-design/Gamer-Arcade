@@ -14,6 +14,7 @@ This folder defines the one Linux userspace that every Gamer runtime machine run
 | Shader layer and hook | `vulkan-shader/` and `opengl-shader/` in this repository, built with the image. The Vulkan layer is implicit and stays off until `ENABLE_GAMER_VULKAN_SHADER=1`; the OpenGL hook is preloaded by `launch`. | Shaders. |
 | Hyprland, XWayland, PipeWire, WirePlumber | Distribution packages | The compositor Punktfunk adds its outputs to, and audio. |
 | rclone, FUSE, uv, libfaketime | Distribution packages | The session WebDAV mount, the script runner, and in-game clocks. |
+| GLU and minizip | Distribution packages `glu` and `minizip` | Session applications can use OpenGL utilities and ZIP archives without bundling the libraries. The build loads `libGLU.so.1` and `libminizip.so.1` as `gamer`. |
 | FUSE 2 library (`fuse2`) | Distribution package | AppImages made with the older AppImage runtime load `libfuse.so.2` to mount themselves, as mGBA's does. Desktop distributions carry it for that reason. |
 | InputPlumber, grim, wf-recorder | Distribution packages, on both architectures | Controller mapping and hotkeys, screenshots, and video clips. See [docs/session-tooling.md](../docs/session-tooling.md). InputPlumber's service is installed but not enabled, because it has not been tested with Punktfunk's virtual pad. |
 | OpenSSH server, QEMU guest agent | Distribution packages | How a VM host reaches into the guest. No key is baked in (see "Booting as a VM"). |

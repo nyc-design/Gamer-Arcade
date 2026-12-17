@@ -152,7 +152,7 @@ RUN pacman -Syu --noconfirm --needed \
       $( [ "$TARGETARCH" = amd64 ] && echo linux ) mkinitcpio \
       hyprland xdg-desktop-portal-hyprland xorg-xwayland \
       pipewire pipewire-pulse wireplumber rtkit libei \
-      libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils \
+      libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils glu minizip \
       rclone fuse3 fuse2 uv python openssh qemu-guest-agent sudo libfaketime \
       python-evdev grim wf-recorder ffmpeg tailscale zram-generator \
       noto-fonts ttf-dejavu \
@@ -224,4 +224,6 @@ RUN ln -s /var/lib/gamer/punktfunk /home/gamer/.config/punktfunk \
 # As a container the image has no init of its own yet; the Linux host path is not tested.
 USER gamer
 WORKDIR /home/gamer
+# Session applications load these versioned libraries by name, not by package name.
+RUN python -c 'import ctypes; ctypes.CDLL("libGLU.so.1"); ctypes.CDLL("libminizip.so.1")'
 CMD ["/bin/bash"]
