@@ -59,7 +59,7 @@ if mounted.stdout.strip() and not values.get("force"):
 
 mark("progress", stage="stopping")
 # Only trim the persistent mount, after uploads and outside gameplay. Not every runtime can reclaim blocks.
-if not windows and mounted.returncode == 0 and not mounted.stdout.strip():
+if mounted.returncode == 0 and not mounted.stdout.strip():
     try:
         trimmed = guest("mountpoint -q /var/lib/gamer && sudo -n fstrim /var/lib/gamer")
         mark("progress", stage="trim", status="completed" if trimmed.returncode == 0 else "unavailable")

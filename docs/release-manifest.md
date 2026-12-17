@@ -1,6 +1,6 @@
 # Release manifest
 
-Use the [tested download hashes for baseline 21](../testing/baseline-21.json) with the [candidate instructions](arcade-status.md). The example below illustrates the format only. Linux currently checks a local environment before manifest handling.
+Use the [storage2 pins](../testing/21-storage2.json) with the [candidate instructions](arcade-status.md). The example below illustrates the format only. Linux currently checks a local environment before manifest handling.
 
 A release manifest tells an arcade which Gamer image and which VM runtime to run. It is one JSON file, published as a release asset of this repository. The backend puts the manifest's URL and SHA-256 into the boot command's signed values (`manifest_url`, `manifest_sha256`), so the backend decides which version an arcade runs and a changed manifest is refused.
 
@@ -13,7 +13,7 @@ A release manifest tells an arcade which Gamer image and which VM runtime to run
         {"name": "initramfs.img", "url": "…", "sha256": "…"},
         {"name": "rootfs.qcow2", "parts": [{"url": "…part00", "sha256": "…"}]}
       ]},
-      "runtime": {"version": "r31-g13", "folder": "rt", "files": [
+      "runtime": {"version": "gamer-runtime-windows-fec7df5", "files": [
         {"name": "runtime.zip", "url": "…", "sha256": "…", "extract": true}
       ]}
     }
@@ -25,10 +25,10 @@ A target is `<os>-<architecture>`: `darwin-arm64`, `windows-x86_64`, `linux-x86_
 
 The boot procedure downloads only when the environment is not running and a listed version is missing from `<state>/artifacts/<kind>/<version>/`. It checks each download's SHA-256, but trusts a cached `.complete` marker. Use an isolated cache or verify the cached files separately. After a successful boot it keeps that version and the one that booted before it, and removes older ones.
 
-`scripts/make-manifest.py` writes the image part of a manifest from an image release:
+`scripts/make-manifest.py` uses the image release's checksums and the selected Gamer-Arcade runtime assets' SHA-256 digests:
 
 ```sh
-python3 scripts/make-manifest.py gamer-image-2 > arcade-manifest.json
+python3 scripts/make-manifest.py gamer-image-21 --windows-runtime gamer-runtime-windows-fec7df5 > arcade-manifest.json
 ```
 
-Add runtime entries by hand. The Windows runtime comes from `nyc-design/try-omarchy-windows`. Check the archive root before setting `folder`: r31-g14 already contains `bin/` at its root. Mac still needs a verified `runtime_dir`. A missing architecture can be silently omitted by the generator, so verify every expected target.
+Use `--macos-runtime TAG` once a verified `gamer-runtime-darwin-arm64.tar.gz` release exists. Until then use the pinned Mac `runtime_dir`. Verify that the selected archive puts `bin/` at the root. Verify all expected architectures because image releases can be partial. The generator rejects requested runtimes without a matching image or published digest.

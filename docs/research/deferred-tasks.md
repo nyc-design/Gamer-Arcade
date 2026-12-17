@@ -24,15 +24,11 @@ The guest's figures are compared with the display mode's limit of 165 frames a s
 
 ### 2. Reproducible Mac runtime build
 
-The two patches in `docs/research/patches/omacvm-runtime/` are applied by hand in a kept build tree on the Mac. Write a script under `scripts/research/mac-guest/` that runs OmacVM's pinned `build-qemu-gpu-runtime.sh`, applies both patches, rebuilds, fixes the library references and signs the result. The commands are in that folder's README and in the checkpoint document. Then rerun OmacVM's own virgl video regression tests (`app/runtime/Tests/virgl/`) on the patched build and record the result. Branch: `runtime/guest-image`.
-
-### 3. One source for the Windows renderer patches
-
-`docs/research/patches/winq-virglrenderer/` holds copies of patches 0010–0015, while the fork `nyc-design/try-omarchy-windows` (branch `gamer/venus-map-fix`) holds 0010–0017 and is what gets built. Remove the copies and leave a README that points to the fork, so the two cannot drift apart. Branch: `docs/mac-vm-runtime`.
+The host recipes and Windows patch set are on `build/consolidate-runtimes`. Keep promotion blocked until the mandatory upstream threaded decode test passes. See [B2](../gaps.md).
 
 ### 4. Old releases
 
-Only these prereleases are in use: `gamer-renderer-r31-g12` and `gamer-runtime-r31-g13` on the fork, and the newest `gamer-mesa-*` and `gamer-image-draft-*` on `nyc-design/Gamer`. List the older ones (`gamer-renderer-r31-g1` to `g6`, `gamer-probe-*`, `gamer-pf-probe-1`, earlier image drafts, `gamer-mesa-26.3.2-g1`), check that no script or document names them, and ask the user before deleting them.
+Preserve the rollback releases listed in the [current status](../arcade-status.md) and any whose consumers have not been checked. List the older ones (`gamer-renderer-r31-g1` to `g6`, `gamer-probe-*`, `gamer-pf-probe-1`, earlier image drafts, `gamer-mesa-26.3.2-g1`), check that no script or document names them, and ask the user before deleting them.
 
 ### 5. Stale documents
 
@@ -64,7 +60,7 @@ The cache procedure stores any archive by SHA-256 and the launch procedure runs 
 
 ### A3. The Linux arcade path
 
-`boot.py` on Linux only checks that Punktfunk runs and writes a descriptor with `transport = local`. The agent's local transport has run only against a fake. First run `testing/session/run.py` inside the image started as a privileged systemd container (no GPU is needed for everything except `stream`). Then, when the GCP GPU quota exists, write one script that creates a GPU VM, runs the image, runs the session test with `--probe`, and deletes the VM. Show the user the script and its cost before running it.
+The [Linux Spot prerequisite check](../test-matrix.md#linux-spot-prerequisites) provisions and deletes a GPU VM. It does not boot a desktop. After reviewing B3, test `testing/session/run.py` inside an isolated systemd environment. Linux `boot.py` checks an existing Punktfunk service and returns no `stream_address`, so the VM probe path needs a verified local endpoint. Show the user the script and its cost before any paid run.
 
 ### A4. Second Windows machine and another GPU vendor
 

@@ -1,0 +1,117 @@
+"""Preview or run the Linux P01 prerequisite check. Never called by the ordinary matrix profiles."""
+
+import argparse
+import json
+import os
+import re
+import shlex
+import signal
+import subprocess
+import tempfile
+import time
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import run
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--project', required=True)
+parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
+parser.add_argument('--execute', action='store_true', help='Create one billable Spot VM after reserving the full run cost.')
+parser.add_argument('--remaining-cents', type=int, help='Unreserved shared testing budget after checking all agents and other costs.')
+options = parser.parse_args()
+if not re.fullmatch('[a-z][a-z0-9-]{4,28}[a-z0-9]', options.project):
+    parser.error('Specify the authorized project ID.')
+
+# Image 21 uses the same amd64 root filesystem as the Windows VM, not its kernel or launcher.
+image = run.TARGETS['windows-x86_64']['image']
+root, = (entry for entry in image['files'] if entry['name'] == 'rootfs.qcow2')
+part, = root['parts']
+if (image['version'] != 'gamer-image-21' or not re.fullmatch('[0-9a-f]{64}', part['sha256']) or
+        part['url'] != 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-amd64-rootfs.qcow2.part00'):
+    parser.error('Review the Linux probe before changing the candidate.')
+startup = Path(__file__).with_name('linux-spot.sh').read_text().replace('IMAGE_URL', part['url']).replace('IMAGE_SHA256', part['sha256'])
+name = 'arcade-p01-' + uuid.uuid4().hex[:16]
+compute = ['gcloud', 'compute', '--quiet', '--project=' + options.project]
+zone = '--zone=' + options.zone
+create = [*compute, 'instances', 'create', name, zone, '--machine-type=n1-standard-2',
+          '--accelerator=type=nvidia-tesla-t4,count=1', '--provisioning-model=SPOT', '--maintenance-policy=TERMINATE',
+          '--max-run-duration=2h', '--instance-termination-action=DELETE', '--no-restart-on-failure',
+          '--boot-disk-auto-delete', '--boot-disk-size=20GB', '--boot-disk-type=pd-standard',
+          '--image-project=ubuntu-os-cloud', '--image-family=ubuntu-2404-lts-amd64',
+          '--no-service-account', '--no-scopes', '--metadata=block-project-ssh-keys=TRUE', '--labels=purpose=gamer-p01']
+print(shlex.join(create), '--metadata-from-file=startup-script=<rendered linux-spot.sh>', flush=True)
+print('Reserve 75 US cents for up to two hours. Recheck Spot, disk, IP and transfer rates before execution.', flush=True)
+if not options.execute:
+    raise SystemExit(0)
+if options.remaining_cents is None or not 75 <= options.remaining_cents < 200:
+    parser.error('Confirm at least 75 unreserved cents within the shared sub-$2 limit.')
+
+# Each attempted launch consumes one reservation, even if interrupted. There is no automatic reset or retry.
+import fcntl  # The paid coordinator runs in the Linux workspace, not on the desktop hosts.
+
+directory = run.BUILD / 'matrix-results' / 'linux-spot'
+directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+with (directory / 'reservations').open('a+') as ledger, tempfile.TemporaryDirectory() as temporary:
+    fcntl.flock(ledger, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    ledger.seek(0)
+    if len(ledger.readlines()) >= 2:
+        parser.error('Both reservations are consumed. Reconcile costs and obtain a new budget before further launches.')
+    script = Path(temporary) / 'startup.sh'
+    script.write_text(startup)
+    subprocess.run(['bash', '-n', script], check=True)
+    ledger.write(f'{int(time.time())} {options.project} {options.zone} {name} 75\n')
+    ledger.flush()
+    os.fsync(ledger.fileno())
+    evidence = directory / (name + '.log')
+    started = time.monotonic()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        subprocess.run([*create, '--metadata-from-file=startup-script=' + str(script)], check=True, timeout=240, stdout=subprocess.DEVNULL)
+        # Retain only test markers. Boot messages can precede a marker on the same serial line.
+        while time.monotonic() - started < 1200:
+            time.sleep(15)
+            serial = subprocess.run([*compute, 'instances', 'get-serial-port-output', name, zone],
+                                    check=True, capture_output=True, timeout=45)
+            rows = re.findall(r'GAMER_P01 (?:kernel=|hardware=|native |gamer |finished=)[^\r\n]*', serial.stdout.decode(errors='replace'))
+            if rows:
+                evidence.write_text('\n'.join(rows) + '\n')
+            if any(row.startswith('GAMER_P01 finished=') for row in rows):
+                print(*rows, sep='\n')
+                if 'GAMER_P01 finished=0 stage=complete' not in rows:
+                    raise SystemExit('Linux setup or probe failed. Do not score this run.')
+                if not all(any(row.startswith(f'GAMER_P01 {lane} {tool}') for row in rows)
+                           for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo')):
+                    raise SystemExit('Incomplete Linux probe evidence. Do not score this run.')
+                break
+        else:
+            raise SystemExit('Linux probe exceeded the 20-minute deadline.')
+    finally:
+        # A preempted instance may already be gone. Verify both inventories rather than trusting the delete response.
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        try:
+            subprocess.run([*compute, 'instances', 'delete', name, zone, '--delete-disks=all'], timeout=180, capture_output=True)
+        except subprocess.TimeoutExpired:
+            print('Deletion timed out. Checking the instance and disk directly.')
+        for resource in ('instances', 'disks'):
+            listing = subprocess.check_output([*compute, resource, 'list', '--filter=name=' + name, '--format=json(name)'], timeout=45)
+            if json.loads(listing):
+                raise SystemExit(f'Check {resource} for {name} immediately. Cleanup is incomplete.')
+        print(f'No VM or disk remains for {name}. Host total: {time.monotonic() - started:.1f} s.')
+
+# A device listing is not an application presentation, stream or performance sample.
+blocked = False
+for lane in ('native', 'gamer'):
+    for api, field in [('vulkan', 'deviceName'), ('opengl', 'OpenGL core profile renderer')]:
+        detected = any(re.fullmatch(rf'GAMER_P01 {lane} {field}\s*[:=]\s*(NVIDIA )?Tesla T4(/.*)?', row) for row in rows)
+        blocked |= not detected
+        run.report(dict(candidate=run.CANDIDATE, date_utc=datetime.now(timezone.utc).date().isoformat(),
+                        pair_id=f'{run.CANDIDATE}-linux-spot-{api}', host_id=name, host_os='Linux', host_arch='x86_64',
+                        workload_id='P01', fixture_id='control', mode='local', lane=lane, requested_api=api,
+                        renderer='Tesla T4' if detected else '', sample=1, seconds=0, evidence_id=name,
+                        status='UNMATCHED' if detected else 'BLOCKED', gap_id='' if detected else 'B3',
+                        notes='T4 enumerated only; no rendering or stream sample' if detected else 'T4 not identified by the graphics probe'),
+                   evidence.with_suffix('.csv'))
+raise SystemExit(int(blocked))

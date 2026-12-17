@@ -11,8 +11,11 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Require vendor-neutral hardware encode without CPU copies. No AMF or Punktfunk changes. VMs use Venus for Vulkan. Select Zink or virgl by the boot probe, never by GPU name. `gamer.opengl=virgl` is diagnostic only.
 - Read [session tooling](docs/session-tooling.md) before changing tools. Use the user's own [tailnet](docs/networking.md) without a custom relay or routing logic.
 - On prepared hosts start with `python -B testing/matrix/run.py check --lane gamer`. Use the runner's checkout for the mock and procedures, not `baseline-21/source`. Check the runner with `python -B -m unittest discover -s testing/matrix`.
-- Test VM disk changes with `python testing/storage/verify_vm.py` on the prepared test hosts. Measure allocated bytes, not virtual size or QEMU discard acknowledgments.
+- The host build recipes remain on `build/consolidate-runtimes` pending the Mac decode regression check. Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
+- Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
+- Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
+- Before any paid test, read the shared project budget and reservation memories. Use the [Linux Spot check](docs/test-matrix.md#linux-spot-prerequisites) only from the designated workspace. Never reset its ledger or assume each agent has a separate budget.
 
 ## When changing a component after review
 

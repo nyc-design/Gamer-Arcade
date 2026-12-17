@@ -23,11 +23,17 @@ subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/build.py'
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
     check.bind(('0.0.0.0', 9777))
 
+default_runtime = base / 'runtime'
+if windows:
+    manifest = json.loads((repository / 'testing/21-storage2.json').read_text())
+    default_runtime = base.parent / 'runtimes' / manifest['targets']['windows-x86_64']['runtime']['version']
+runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', default_runtime)).resolve(strict=True)
+
 # Keep the test state for inspection if boot or shutdown fails. Never point this script at a live state folder.
 state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
 print('Private test state:', state.name, flush=True)
 parameters = state / 'parameters.json'
-parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(base / 'runtime'), 'data_disk_gb': 8}))
+parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime), 'data_disk_gb': 8}))
 environment = dict(os.environ, GAMER_STATE_DIR=str(state), GAMER_PARAMETERS=str(parameters), PYTHONUTF8='1')
 descriptor = state / 'environment.json'
 snapshots = state / 'vm/snapshots'
@@ -122,6 +128,17 @@ for cycle in range(3):
         guest('mountpoint -q /var/lib/gamer && test ! -e /tmp/volatile-test && touch /tmp/volatile-test')
         if cycle == 0:
             guest('echo persistent > /var/lib/gamer/keep-test; sync')
+            # A newly formatted ext4 volume can still allocate metadata during the first write test.
+            deadline = time.monotonic() + 30
+            previous = allocated()
+            while time.monotonic() < deadline:
+                time.sleep(3)
+                current = allocated()
+                if abs(current - previous) < 2**20:
+                    break
+                previous = current
+            else:
+                sys.exit('Initial disk allocation did not settle before the sample')
         else:
             guest('grep -qx persistent /var/lib/gamer/keep-test')
         before = allocated()
@@ -146,7 +163,7 @@ for cycle in range(3):
             assert not list(snapshots.glob('vl.*')), 'snapshot still present'
     after = allocated()
     print('cycle', cycle, 'allocated before, written, after:', before, written, after, flush=True)
-    if not windows:
+    if not crashed:
         assert written - after > 96 * 2**20, 'trim did not reclaim the test allocation'
 
 if windows:

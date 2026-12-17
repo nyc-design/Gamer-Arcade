@@ -1,14 +1,20 @@
-"""Writes the image part of a release manifest (docs/release-manifest.md) from an image release
-of this repository, using the checksums the image workflow published.
+"""Build a release manifest from verified Gamer-Arcade release assets.
 
-    python3 scripts/make-manifest.py gamer-image-2 > arcade-manifest.json
+    python3 scripts/make-manifest.py gamer-image-21 --windows-runtime gamer-runtime-windows-fec7df5
 """
 
+import argparse
 import json
+import re
 import subprocess
 import sys
 
-release = sys.argv[1]
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('image')
+parser.add_argument('--windows-runtime')
+parser.add_argument('--macos-runtime')
+options = parser.parse_args()
+release = options.image
 repository = "nyc-design/Gamer-Arcade"
 base = f"https://github.com/{repository}/releases/download/{release}"
 targets = {}
@@ -29,4 +35,21 @@ for architecture, names in (("amd64", ["windows-x86_64", "linux-x86_64"]), ("arm
     }
     for name in names:
         targets[name] = {"image": image}
-json.dump({"targets": targets}, sys.stdout, indent=1)
+for target, tag, archive in (
+    ('windows-x86_64', options.windows_runtime, 'winq-emu-alpha10-portable.zip'),
+    ('darwin-arm64', options.macos_runtime, 'gamer-runtime-darwin-arm64.tar.gz'),
+):
+    if tag is None:
+        continue
+    if target not in targets or not re.fullmatch(r'gamer-runtime-[A-Za-z0-9._-]+', tag):
+        parser.error(f'Missing image or invalid runtime tag for {target}')
+    assets = json.loads(subprocess.check_output(['gh', 'release', 'view', tag, '-R', repository, '--json', 'assets']))['assets']
+    hashes = [asset['digest'] for asset in assets if asset['name'] == archive and asset['state'] == 'uploaded']
+    if len(hashes) != 1 or not re.fullmatch('sha256:[a-f0-9]{64}', hashes[0] or ''):
+        parser.error(f'Expected one verified {archive} in {tag}')
+    targets[target]['runtime'] = {'version': tag, 'files': [{
+        'name': 'runtime.zip' if target == 'windows-x86_64' else 'runtime.tar.gz',
+        'url': f'https://github.com/{repository}/releases/download/{tag}/{archive}',
+        'sha256': hashes[0].split(':')[1], 'extract': True,
+    }]}
+json.dump({'targets': targets}, sys.stdout, indent=1)
