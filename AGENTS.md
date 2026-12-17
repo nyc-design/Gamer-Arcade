@@ -15,7 +15,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - If the image and cached `build-virtio-gpu` stages installed different kernel releases, rebuild the stale stage with `docker buildx build --no-cache-filter build-virtio-gpu ...` when the module is older. Keep the kernel equality check.
 - Test image driver selection with `python3 -B -m unittest discover -s testing/image -b`. Use `--native` only in an isolated Linux environment with a writable `/run/gamer` and one selected render node. VM login uses the default probe.
 - Check shared runtime dependencies by loading the versioned library as `gamer` in the final image. A package name alone does not guarantee the version a session application needs.
-- Guest crashes leave journal reports rather than core files. Check the guest journal even when an AppImage launcher exits zero.
+- Guest crashes leave journal reports rather than core files. Check the guest journal even when an AppImage launcher exits zero. For a fatal Venus ring, find the first refused command in the host's `qemu.log` or `vkr.log`.
 - Check the application's `/proc/<pid>/maps` after graphics startup. A sharun AppImage can load its own Mesa even when the system Zink probe passes. Never use `/usr` as `SHARUN_MESA_PATH` because it also overrides unrelated libraries.
 - Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Check coordinates after disconnect because a window can be on the right workspace but outside the visible output.
 - Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the upstream probe's `--pad-soak` to check streamed input.

@@ -2,6 +2,12 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Zink query result storage, 2026-12-17
+
+On the M4, four Eden OpenGL launches ended at the boot animation. Two used the launch procedure from `360ef7e`. The launcher returned zero, but the guest journal recorded an abort inside Venus. In all four host logs the renderer rejected `vkCmdCopyQueryPoolResults` with an eight-byte stride and a destination offset of 128 in a 128-byte buffer. The next pool held 32 queries. This happened with both the bundled driver and image Mesa.
+
+The `g10` candidate grows the result storage without changing host bounds checks. A local sanitizer test of the patched `update_qbo` with simulated buffers checked one, two and four streams, allocation failure, preserved results, growth beyond 512 starts and timestamp reuse. The seven image tests passed. The OpenGL sample-count and texel-view checks passed on local llvmpipe. That verifies the tests, not the new driver. Both guests still need hardware checks.
+
 ## Eden on Vulkan, 2026-12-17
 
 The matrix now checks the SHA-256 of the standard GCC AppImages from Eden nightly `3726c5790d`. The original v0.2.1 exports remain separate. Both hosts used the `a943c8f` disks with the `3a1e430` pad rule in fresh guests. No CPU setting or controller mapping was added to the image.
@@ -17,6 +23,10 @@ The M4 OpenGL trial ended at the boot animation. The process mapped bundled Mesa
 On Windows with renderer `52fe127`, v0.2.1 reached appearance selection on Vulkan. The nightly accepted input at the name prompt. A fixed-delay confirmation missed that prompt and no save was collected. The decoder reported a duplicate picture order count. One retry remained in appearance selection and another lost the probe 14 seconds into the sample. Two nightly OpenGL attempts ended in a dialog. The second identified an OpenGL error and loaded `libgallium-26.3.1-arch1.3.so`. The system Zink probe alone does not establish which driver an application uses.
 
 A third Windows OpenGL boot used the same Mesa-only prefix test as on the M4. Eden kept its bundled EGL and GLX loaders. Its process maps showed the system GLX Mesa driver, Gallium 26.3.2 and Venus. The stream reached language selection and accepted text at the name prompt without the OpenGL error. This is not gameplay or evidence that the override is safe for other applications. The 32 local matrix tests passed.
+
+A later Windows Vulkan run waited for the name dialog before sending input. The stream showed the station, movement and dialogue. The game wrote a 3,093,124-byte save. A fresh VM and profile restored the save over WebDAV using the launch procedure and Mesa provider from `360ef7e` on `a943c8f`. The stream showed the character back at the station. The save digest matched before and after the reload. Neither run was a matched performance test.
+
+With the same save on Windows OpenGL, the shorter probe showed a loading tip. The 322-second probe reached station dialogue and camera prompts, but the 3D scene was black. The save digest was unchanged. The host `vkr.log` contained no refused commands or fatal errors. This is not a successful gameplay result.
 
 ## Shared application libraries, 2026-12-17
 
