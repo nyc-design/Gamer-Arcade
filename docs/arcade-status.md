@@ -10,6 +10,8 @@ The Windows guest resolved the Steam desktop bootstrap's direct libraries with t
 
 A separate Windows test took 182.3 s across two session IDs and two boots on a disposable disk. The real Azahar executable and 2 GiB Pokémon X ROM matched their digests on both boots. The mock WebDAV storage log recorded 1 emulator and 32 ROM requests initially, then zero for both. A synthetic marker uploaded and was read back through the synced mount. Both VMs exited and mock listeners closed. No game ran. See [S4](gaps.md#host-storage).
 
+At `da95687`, `fast --only steam-libs` passed the Windows dependency check in 46.0 s with the same three missing graphics paths. Mac preflight blocked x86 execution. Both native 2609b smoke runs logged 59.86 application fps for both requested APIs. Windows took 47.8 s. Mac took 42.7 s after six pre-launch GPU readings of 0–1%. The two earlier Mac runs (45.9 s during desktop use and 42.8 s after closing windows with an initial 17% GPU reading) remain archived. The idle-start Mac p95 frame intervals were 16.692 ms for requested Vulkan and 16.964 ms for requested OpenGL. These capped samples are unmatched. They do not verify the active renderer, replay, native shaders or streaming.
+
 ## Storage and build consolidation, 2026-12-17
 
 The [host recipes](../hosts/README.md) now live here. The first Windows release is a verified copy of run `49933978971`, with corresponding source and all 54 patch hashes checked. Both Windows I/O modes reclaimed 16 MiB from an 18 MiB sparse test file. Adjacent data and file length were unchanged. Nonsparse files and disabled discard retained their allocation.
