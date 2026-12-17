@@ -27,7 +27,8 @@ with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
 state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
 print('Private test state:', state.name, flush=True)
 parameters = state / 'parameters.json'
-parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(base / 'runtime'), 'data_disk_gb': 8}))
+runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', base / 'runtime')).resolve(strict=True)
+parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime), 'data_disk_gb': 8}))
 environment = dict(os.environ, GAMER_STATE_DIR=str(state), GAMER_PARAMETERS=str(parameters), PYTHONUTF8='1')
 descriptor = state / 'environment.json'
 snapshots = state / 'vm/snapshots'
@@ -146,7 +147,7 @@ for cycle in range(3):
             assert not list(snapshots.glob('vl.*')), 'snapshot still present'
     after = allocated()
     print('cycle', cycle, 'allocated before, written, after:', before, written, after, flush=True)
-    if not windows:
+    if not crashed:
         assert written - after > 96 * 2**20, 'trim did not reclaim the test allocation'
 
 if windows:

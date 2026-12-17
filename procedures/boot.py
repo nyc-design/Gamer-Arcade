@@ -319,14 +319,12 @@ kernel_arguments = (
     "root=LABEL=gamer-root rw net.ifnames=0 loglevel=4 "
     f"systemd.set_credential_binary=ssh.authorized_keys.root:{public_key} systemd.set_credential_binary=ssh.authorized_keys.gamer:{public_key}"
 )
-# The Windows raw backend accepts discard requests without releasing any host blocks.
-data_options = ",discard=unmap" if host_os == "Darwin" else ""
 common = [
     "-smp", str(cpus), "-m", f"{memory_mb}M",
     "-kernel", image / "vmlinuz", "-initrd", image / "initramfs.img",
     # snapshot=on discards changes to the system disk at shutdown, so every boot is the published image.
     "-drive", f"if=virtio,file={image / 'rootfs.qcow2'},format=qcow2,snapshot=on",
-    "-drive", f"if=none,id=data,file={data_disk},format=raw{data_options}", "-device", "virtio-blk-pci,drive=data,serial=gamer-data",
+    "-drive", f"if=none,id=data,file={data_disk},format=raw,discard=unmap", "-device", "virtio-blk-pci,drive=data,serial=gamer-data",
     "-netdev", f"user,id=net0,hostfwd=tcp:127.0.0.1:{ssh_port}-:22,hostfwd=udp:{address}:9777-:9777",
     "-no-reboot", "-monitor", "none", "-serial", f"file:{vm / 'serial.log'}",
     # The guest hands memory back to the host when a program frees it, so the memory size above is

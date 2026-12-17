@@ -77,6 +77,17 @@ class LifecycleTests(unittest.TestCase):
             self.assertFalse(self.descriptor.exists())
             self.assertEqual(self.disk.read_bytes(), b'cache and saves')
 
+    def test_windows_trims_only_after_verified_unmount(self):
+        for mounts in ('', 'gamer-rclone-busy.service'):
+            self.write_descriptor()
+            self.enterContext(patch.dict(os.environ, {'GAMER_PARAMETERS': str(self.state / 'options.json')}))
+            (self.state / 'options.json').write_text('{"force": true}')
+            replies = ['45673', mounts] + ([] if mounts else ['trimmed']) + ['', '']
+            with patch('platform.system', return_value='Windows'), patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], 0, reply) for reply in replies]) as commands:
+                runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+            self.assertEqual(sum('fstrim /var/lib/gamer' in str(call) for call in commands.call_args_list), int(not mounts))
+            self.assertFalse(self.descriptor.exists())
+
     def write_descriptor(self):
         self.descriptor.write_text(json.dumps(dict(transport='ssh', pid=45673, user='gamer', host='localhost', port=2022, identity_file='test')))
 
