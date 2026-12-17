@@ -2,6 +2,18 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Local movie controls, 2026-12-17
+
+Dolphin 2609b used the same verified disc and recorded controller polls on both hosts. The first movie omitted the configuration block. Native macOS reported 426.77 application fps and the Windows guest reported 203.89 fps, but the opposite lanes stopped at a `GetDirectoryForRegion` assertion before writing a render log. A separate region setting did not resolve the startup warning. These are invalid pairs. No warning was dismissed.
+
+The second movie includes the Vulkan configuration and the appropriate JIT for each architecture. The controller data did not change. Each guest verified the movie digest through the mount and mapped a 640×480 Vulkan window. The private runner used the `a943c8f` image, the geometry settings from PR #45 and a fresh profile. The local 1× uncapped sample excludes 30 seconds of warm-up and measures 60 seconds. The input overlay was requested in the Movie section on both lanes.
+
+On the M4 on battery, the guest reported 399.03 fps (median 2.493 ms, p95 2.637 ms). Native Dolphin reported 433.01 fps (2.299 and 2.375 ms). The single observation is 92.2% of native. OmacVM loaded the renderer from `5ee65b7`. Native Dolphin loaded MoltenVK and opened Vulkan shader caches. The native drawable size was not verified.
+
+On Windows, the guest with `52fe127` reported 207.35 fps (4.522 and 6.882 ms). The native window reported 640×480, JIT64 and Vulkan. The native reader failed while collecting the profile. Reading the retained render log separately gave 286.94 fps (3.443 and 3.820 ms). Keep the native row invalid. The desktop compositor and system copy engine also showed activity in both runs.
+
+Dolphin's emulated video intervals offer a second check independent of the render log. After both lanes warmed up, the M4 took 46.11 seconds natively and 50.12 seconds in the guest for intervals 14,001–34,000. Windows took 27.97 and 38.71 seconds for intervals 10,001–18,000. These are not counts of distinct pictures. All four profiles produced the same initial memory-card file size and digest prefix. The scripted presses ended before the measured intervals. These checks do not show active gameplay, a save with progress or a reload. Neither pair qualifies for acceptance.
+
 ## Windows input replay, 2026-12-17
 
 Two private Dolphin 2609b input movies used the same verified game file and fresh profiles. The Windows guest verified the movie digest through the session mount before launch. It used the `a943c8f` disk and the `52fe127` renderer, not a rebuilt image. In the first 2400×1504 HEVC Main capture, the sampled title frames still asked for Start. In the second, repeated Start and A inputs reached the memory-card creation message at received frame 1,440 and then the Story Mode menu. The guest identified a Vulkan window on screen 0. The client's 4,517 frames include startup and do not measure unique pictures. The diagnostic input overlay was requested in the wrong configuration section, so its presence is unverified.
