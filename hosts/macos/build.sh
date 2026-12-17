@@ -24,6 +24,12 @@ cd "$work"
 # Use the pinned builder's own relocation, signing, license collection and regression tests.
 patch -F0 -p1 -f -i "$builder/patches/omacvm-build.patch"
 cd app/runtime
+# Register the driver diagnostic patch with both upstream manifest checks.
+guard_patch=mesa-kosmickrisp-guard-label.patch
+guard_sha=86f28eee48434a4a5aaf50aeb8e5ec46765e28ae31ce737c62d499e2a77f4b8f
+cp "$builder/patches/$guard_patch" patches/
+printf '%s  %s\n' "$guard_sha" "$guard_patch" >> patches/SHA256SUMS
+(cd patches && shasum -a 256 -c --quiet SHA256SUMS)
 export CC=cc CXX=c++ OBJC=cc OMACVM_FIRMWARE=qemu OMACVM_RUNTIME_KOSMICKRISP=1
 unset OMACVM_KOSMICKRISP_FROM OMACVM_RUNTIME_KEEP_WORK OMACVM_RUNTIME_KEEP_SCRATCH
 bash -n build-qemu-gpu-runtime.sh
