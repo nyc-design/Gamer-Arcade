@@ -336,14 +336,24 @@ def wait(command, timeout):
     raise InvalidRun('command deadline; inspect isolated state')
 
 
-def run(kind, parameters=None, timeout=90, **extra):
-    record = wait(queue(kind, parameters or {}, **extra), timeout)
-    if record['status'] != 'succeeded':
-        raise InvalidRun(kind + ' failed')
-    result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), None)
-    if result is None:
-        raise InvalidRun(kind + ' missing result')
-    return result
+def run(kind, parameters=None, timeout=90, *, phase=None, **extra):
+    # Only report known test operations, never a command payload, guest error or private log.
+    label = kind
+    if kind == 'action':
+        operation = phase or (parameters or {}).get('action')
+        if operation in ('list_windows', 'screenshot', 'shader_state', 'render_ready', 'render_log', 'pixel_format', 'steamcmd', 'steam-libs'):
+            label += ' ' + operation
+    started = time.monotonic()
+    try:
+        record = wait(queue(kind, parameters or {}, **extra), timeout)
+        if record['status'] != 'succeeded':
+            raise InvalidRun('failed')
+        result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), None)
+        if result is None:
+            raise InvalidRun('missing result')
+        return result
+    except RUN_ERRORS as error:
+        raise InvalidRun(f'{label} {diagnostic(error)} after {time.monotonic() - started:.1f} s') from None
 
 
 def stop_child(process):
@@ -481,6 +491,24 @@ print('::result:: {"status":"ready"}')
 '''
 
 
+RENDER_READY = '''
+import json
+from pathlib import Path
+log = Path(PROFILE) / 'Logs/render_times.txt'
+print('::result:: ' + json.dumps({'ready': log.is_file() and log.stat().st_size > 0}))
+'''
+
+# A core's source format is not the compositor or video encoder format.
+PIXEL_FORMAT = r'''
+import json, re
+from pathlib import Path
+log = Path(PROFILE) / 'retroarch.log'
+text = log.read_text(errors='replace') if log.is_file() else ''
+formats = set(re.findall(r'^(?:\[INFO\]\s*)?\[Environ\] SET_PIXEL_FORMAT: (XRGB8888|RGB565|0RGB1555)\.$', text, re.MULTILINE))
+print('::result:: ' + json.dumps({'format': formats.pop() if len(formats) == 1 else None}))
+'''
+
+
 # Report only whether the shader thread acknowledged this preset. Keep socket paths and logs private.
 SHADER_STATE = '''
 renderer, preset, enabled, work = EXPECTED_STATE
@@ -553,7 +581,7 @@ def run_case(case, session):
         packages = [dict(path='/Tools/Steam/' + filename, sha256=checksum, extract=True) for filename, checksum in tools.items()]
         run('cache', {'packages': packages}, timeout=150)
         script = STEAM_CHECK.read_text(encoding='utf8').replace('PACKAGE_HASHES', repr(list(tools.values())))
-        result = run('action', script=script.replace('CHECK_LINKAGE', repr(name == 'steam-libs')), timeout=160)
+        result = run('action', phase=name, script=script.replace('CHECK_LINKAGE', repr(name == 'steam-libs')), timeout=160)
         if name == 'steam-libs':
             if result['status'] != 'linked':
                 raise InvalidRun('Steam desktop bootstrap linkage incomplete')
@@ -579,6 +607,8 @@ def run_case(case, session):
         argv = ['{package:' + case['application_build'] + '}', *arguments, MOUNT + 'Games/' + paths['Games'].name]
     if name == 'dolphin':
         argv[1:1] = ['--user', profile]
+    elif name in CORES:
+        argv[1:1] = ['--verbose', '--log-file=' + profile + '/retroarch.log']
     settings = [profile, MOUNT, name, REQUIRED.get(name, []), config]
     run('configure', script=PREPARE.replace('PARAMETERS', repr(json.dumps(settings))), timeout=180)
     params = {'argv': argv, 'environment': {'HOME': profile, 'XDG_CONFIG_HOME': profile + '/.config', 'XDG_DATA_HOME': profile + '/.local/share', 'XDG_CACHE_HOME': profile + '/.cache'}}
@@ -593,7 +623,8 @@ def run_case(case, session):
             log = stack.enter_context(tempfile.TemporaryFile())
             # The probe clock includes display setup and launch time. Neither is part of the sample.
             startup = session['probe_allowance']
-            probe_seconds = startup + warmup + case['seconds']
+            # Leave the display connected for the shader query and screenshot after the sample.
+            probe_seconds = startup + warmup + case['seconds'] + (8 if case['preset'] == 'top-half' else 0)
             client = probe(stack, session, refresh, probe_seconds, log)
             probe_started = time.monotonic()
             case.update(resolution='2400x1504', codec='hevc')
@@ -613,12 +644,18 @@ def run_case(case, session):
         command = 'commands/' + launch
         try:
             # Wait for the requested renderer, correct display and gameplay evidence, ending early on a crash, setup dialog or deadline.
-            deadline = time.monotonic() + launch_timeout
-            # Without a connected display, the compositor can hide a running game from list_windows.
-            visible = not refresh and name == 'dolphin'
-            while not visible and time.monotonic() < deadline:
+            # Without a stream Dolphin can render without a visible window. Wait for the fresh profile's log as in the native lane.
+            local_dolphin = name == 'dolphin' and not refresh
+            deadline = time.monotonic() + (35 if local_dolphin else launch_timeout)
+            while time.monotonic() < deadline:
                 if call(command)['finished'] is not None:
-                    raise InvalidRun('launch ended before window')
+                    raise InvalidRun('launch ended before render log' if local_dolphin else 'launch ended before window')
+                if local_dolphin:
+                    ready = run('action', phase='render_ready', script=RENDER_READY.replace('PROFILE', repr(profile)), timeout=5)
+                    if ready['ready'] and time.monotonic() < deadline:
+                        break
+                    time.sleep(0.25)
+                    continue
                 windows = run('action', {'action': 'list_windows'})['windows']
                 if any(re.search('error|missing keys|setup wizard|failed', window['title'], re.I) for window in windows):
                     case.update(status='INVALID', notes='setup or error dialog')
@@ -627,7 +664,9 @@ def run_case(case, session):
                 if visible:
                     break
                 time.sleep(1)
-            if not visible:
+            else:
+                if local_dolphin:
+                    raise InvalidRun('no guest render log before deadline')
                 case.update(status='INVALID', notes='no window on selected display')
                 return
             if case['preset'] == 'disabled':
@@ -636,7 +675,9 @@ def run_case(case, session):
             sample_start = time.monotonic()
             if refresh and sample_start - probe_started > startup:
                 raise InvalidRun(f'startup {sample_start - probe_started:.1f} s exceeded probe allowance {startup} s; retry with --resume')
-            deadline = sample_start + warmup + case['seconds'] + (5 if not refresh else 0)
+            deadline = sample_start + warmup + case['seconds']
+            if not refresh:
+                deadline += 1 if local_dolphin else 5
             while time.monotonic() < deadline:
                 if refresh and client.poll() is not None:
                     raise InvalidRun(f'probe exit {client.returncode} before sample completed; startup {sample_start - probe_started:.1f} s; warmup and sample {time.monotonic() - sample_start:.1f} s')
@@ -648,13 +689,15 @@ def run_case(case, session):
             if case['preset'] != 'plain':
                 expected = (api, params['appearance']['preset'], case['preset'] != 'disabled', profile.rsplit('/', 1)[0])
                 library = (SOURCE / 'procedures/gamer_lib.py').read_text(encoding='utf8')
-                shader = run('action', script=library + '\n' + SHADER_STATE.replace('EXPECTED_STATE', repr(expected)))
+                shader = run('action', phase='shader_state', script=library + '\n' + SHADER_STATE.replace('EXPECTED_STATE', repr(expected)))
                 if shader['confirmed']:
                     case['present_api'] = api
                 else:
                     case['gap_id'] = 'G3'
             if refresh:
                 if case['preset'] == 'top-half':
+                    if client.poll() is not None:
+                        raise InvalidRun('probe exited before screenshot')
                     capture = run('action', {'action': 'screenshot'})['file']
                     case['evidence_id'] = Path(capture).stem
                 client.wait(timeout=max(0, probe_started + probe_seconds - time.monotonic()) + 10)
@@ -693,6 +736,9 @@ def run_case(case, session):
                     case['notes'] = case.get('notes', '') + ('shader state confirmed; verify gameplay' if case.get('present_api') else 'confirm gameplay and API')
         except RUN_ERRORS as error:
             case.update(status='INVALID', notes=diagnostic(error))
+            if refresh and case['notes'].startswith(('action ', 'probe exited before screenshot')):
+                state = 'running' if client.poll() is None else f'exit {client.returncode}'
+                case['notes'] += f'; probe {state} at {time.monotonic() - probe_started:.1f}/{probe_seconds} s'
         finally:
             # Always stop this test's application and verify cleanup before reusing the environment, including after a timeout or interruption.
             cleanup = []
@@ -724,11 +770,20 @@ def run_case(case, session):
                 case.update(status='INVALID', notes='; '.join([case.get('notes', 'interrupted'), *cleanup]))
         if name == 'dolphin' and case['status'] == 'UNMATCHED':
             reader = FRAME_READER.read_text(encoding='utf8').replace('sys.argv[1]', repr(profile)).replace('sys.argv[2:]', repr([warmup, case['seconds']]))
-            frames = run('action', script=reader)
+            frames = run('action', phase='render_log', script=reader)
             if frames.pop('status') == 'measured':
                 case.update(frames)
             else:
-                case.update(status='INVALID', notes='insufficient Dolphin frame log')
+                case.update(status='INVALID', notes=case['notes'] + '; insufficient Dolphin frame log')
+        # Check the negotiated core format after the application closes its private log.
+        if name in CORES and session['clean'] and case['status'] == 'UNMATCHED':
+            observed = run('action', phase='pixel_format', script=PIXEL_FORMAT.replace('PROFILE', repr(profile)))['format']
+            if observed in ('XRGB8888', 'RGB565', '0RGB1555'):
+                case['notes'] += '; core format ' + observed
+            else:
+                observed = None
+            if not observed or (name == 'retroarch32' and observed != 'XRGB8888'):
+                case.update(status='INVALID', gap_id='G3', notes=case['notes'] + '; expected core format not confirmed')
 
 
 # IMPLEMENTED: report

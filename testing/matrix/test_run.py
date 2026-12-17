@@ -321,6 +321,55 @@ class MatrixTests(unittest.TestCase):
                     self.assertEqual(frames['app_fps'], 100)
                     self.assertEqual(frames['frame_ms_p95'], 10)
 
+    def test_action_errors_only_expose_known_operations_and_duration(self):
+        for operation, label in [('screenshot', 'action screenshot'), ('list_windows', 'action list_windows'), ('private', 'action')]:
+            with (patch.object(run, 'queue', return_value='owned'),
+                  patch.object(run, 'wait', return_value={'status': 'failed', 'log_tail': 'private'}),
+                  patch.object(run.time, 'monotonic', side_effect=[1, 3.5])):
+                with self.assertRaises(run.InvalidRun) as error:
+                    run.run('action', {'action': operation})
+                self.assertEqual(str(error.exception), label + ' failed after 2.5 s')
+        with patch.object(run, 'queue', side_effect=OSError('private')):
+            with self.assertRaisesRegex(run.InvalidRun, '^action shader_state OSError after [0-9.]+ s$'):
+                run.run('action', phase='shader_state', script='private')
+
+    def test_retroarch_only_reports_unambiguous_environment_formats(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = run.PIXEL_FORMAT.replace('PROFILE', repr(directory))
+            for formats, expected in [([], None), (['XRGB8888'], 'XRGB8888'), (['RGB565'] * 2, 'RGB565'),
+                                      (['RGB565', 'XRGB8888'], None), (['private'], None)]:
+                text = 'private XRGB8888\n' + ''.join(f'[INFO] [Environ] SET_PIXEL_FORMAT: {value}.\n' for value in formats)
+                (Path(directory) / 'retroarch.log').write_text(text)
+                output = subprocess.check_output([sys.executable, '-c', script], text=True)
+                self.assertEqual(json.loads(output.removeprefix('::result:: ')), {'format': expected})
+
+    def test_local_dolphin_waits_for_a_nonempty_fresh_log(self):
+        with tempfile.TemporaryDirectory() as directory:
+            script = run.RENDER_READY.replace('PROFILE', repr(directory))
+            log = Path(directory) / 'Logs/render_times.txt'
+            log.parent.mkdir()
+            for content in ('', '16.6\n'):
+                log.write_text(content)
+                output = subprocess.check_output([sys.executable, '-c', script], text=True)
+                self.assertEqual(json.loads(output.removeprefix('::result:: ')), {'ready': bool(content)})
+
+    def test_local_dolphin_timeout_skips_sampling_and_stops_launch(self):
+        case = next(run.select_cases('fast', ['dolphin'], set(), 'both'))
+        case.update(lane='gamer')
+        session = {'inventory': {'dolphin': ({'Emulators': Path('package'), 'Games': Path('game')}, [])},
+                   'cached': {Path('package'): 'digest'}, 'clean': True}
+        ended = {'finished': {'reason': 'cancelled'}, 'markers': []}
+        with (patch.object(run, 'queue', return_value='owned'), patch.object(run, 'wait', return_value=ended),
+              patch.object(run, 'call', return_value={'finished': None}), patch.object(run.time, 'sleep'),
+              patch.object(run.time, 'monotonic', side_effect=[0, 1, 36]),
+              patch.object(run, 'run', side_effect=[{}, {'ready': False}, {}, {'windows': []}]) as procedure):
+            run.run_case(case, session)
+        self.assertEqual(procedure.call_args_list[1].kwargs['phase'], 'render_ready')
+        self.assertEqual(procedure.call_args_list[2].args[0], 'stop')
+        self.assertEqual(case['notes'], 'no guest render log before deadline')
+        self.assertEqual(case['status'], 'INVALID')
+        self.assertTrue(session['clean'])
+
     def test_cleanup_preserves_original_failure_and_drains_owned_launch(self):
         for failure in ('stop', 'cancel', 'wait', 'window', 'lost', 'none'):
             with self.subTest(failure=failure):
