@@ -2,6 +2,12 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Windows resource imports, 2026-12-17
+
+The separate `a943c8f` Mesa g8 diagnostic passed the production GBM/EGL boot probe with Zink GL 4.6 over AMD Vulkan 1.3 on the 5800H. VA-API listed HEVC Main and Main10. With the frozen `fec7df5` renderer, Xwayland lost its Venus worker. `glxinfo` and the pixel test hung. The worker logged `import resource missing fd`, then `bad fd count 251 for INIT`. The sender wrote a 24-byte request. The receiver read a four-byte header and a 16-byte body, missing four bytes of alignment before the size. Do not treat this boot as a desktop or application pass.
+
+The original worker failed a full import followed by resource destruction in an isolated C harness. With patch 0019 the same framing check, ownership cases and worker teardown passed under AddressSanitizer and UndefinedBehaviorSanitizer. The workspace's arm64 ThreadSanitizer stopped before the test with `unexpected memory mapping`, including on the original worker. The Linux CI job runs the unchanged ThreadSanitizer check. The native build, real desktop and applications still need verification.
+
 ## Native Linux image preflight, 2026-12-17
 
 At `35ca60b` both local Docker Desktop builds passed with the same image definition and Gamer Mesa `26.3.2-g7`. The Mac arm64 build needed a retry after a mirror timeout. On Windows amd64 two mirror failures were followed by an interrupted build. On resume, the final kernel check caught a cached 7.3.8 module beside a new 7.3.9 kernel. Rebuilding `build-virtio-gpu` with `--no-cache-filter build-virtio-gpu` restored a match. No pins or checks changed.

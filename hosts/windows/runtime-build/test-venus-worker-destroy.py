@@ -320,6 +320,25 @@ static void *mmap(void *addr, size_t size, int prot, int flags, int fd, long off
 '''
 harness += structs + r'''
 static struct server_thread_state *g_server_state;
+#define SRWLOCK pthread_mutex_t
+#define SRWLOCK_INIT PTHREAD_MUTEX_INITIALIZER
+#define AcquireSRWLockExclusive pthread_mutex_lock
+#define ReleaseSRWLockExclusive pthread_mutex_unlock
+#define SD_BOTH 2
+static void shutdown(SOCKET socket, int how)
+{
+    if (how != SD_BOTH || net[socket].closes) fail("shutdown after close");
+}
+static int duplicates, closed, retained;
+static int os_dupfd_cloexec(int fd)
+{
+    if (fd != 55) return -1;
+    return 250 + ++duplicates;
+}
+static void os_close_fd(int fd)
+{
+    if (fd != 251 || ++closed > 1) fail("closed the original or closed the duplicate twice");
+}
 ''' + transfers + find_retire + r'''
 static bool server_ensure_vkr_init(struct server_thread_state *state) { (void)state; return true; }
 
@@ -380,9 +399,24 @@ static bool vkr_renderer_create_resource(uint32_t ctx_id, uint32_t res_id, uint6
                                          uint32_t flags, enum virgl_resource_fd_type *type, int *fd,
                                          uint32_t *map_info, struct virgl_resource_vulkan_info *info)
 { (void)ctx_id; (void)res_id; (void)blob_id; (void)size; (void)flags; (void)type; (void)fd; (void)map_info; (void)info; return false; }
+static int imports, destroys;
+static bool refuse_import;
+static enum virgl_resource_fd_type expected_type;
 static bool vkr_renderer_import_resource(uint32_t ctx_id, uint32_t res_id, enum virgl_resource_fd_type type, int fd, uint64_t size)
-{ (void)ctx_id; (void)res_id; (void)type; (void)fd; (void)size; return true; }
-static void vkr_renderer_destroy_resource(uint32_t ctx_id, uint32_t res_id) { (void)ctx_id; (void)res_id; }
+{
+    if (ctx_id != 1 || res_id != 91 || fd != 251 || closed || type != expected_type || size != 0x200000009ULL)
+        fail("corrupt import");
+    imports++;
+    if (refuse_import) return false;
+    if (type != VIRGL_RESOURCE_FD_SHM) retained = fd;
+    return true;
+}
+static void vkr_renderer_destroy_resource(uint32_t ctx_id, uint32_t res_id)
+{
+    if (ctx_id != 1 || res_id != 91 || !imports) fail("corrupt command following import");
+    if (retained) os_close_fd(retained);
+    destroys++;
+}
 static void vkr_renderer_destroy_context(uint32_t ctx_id)
 {
     struct fake_queue *q = &queues[ctx_id];
@@ -501,6 +535,44 @@ int main(void)
     pthread_mutex_init(&state->renderer_mutex, NULL);
     list_inithead(&state->workers);
     g_server_state = state;
+
+    /* Send a full import and a destroy command together to detect any shift in the stream. */
+
+    struct render_context_op_import_resource_request request = {
+        .header.op = RENDER_CONTEXT_OP_IMPORT_RESOURCE, .res_id = 91,
+        .fd_type = VIRGL_RESOURCE_FD_DMABUF, .size = 0x200000009ULL,
+    };
+    struct render_context_op_destroy_resource_request release = {
+        .header.op = RENDER_CONTEXT_OP_DESTROY_RESOURCE, .res_id = 91,
+    };
+    const uint32_t counts[] = { 1, 1, 1, 0, UINT32_MAX };
+    for (size_t trial = 0; trial < sizeof(counts) / sizeof(counts[0]); trial++) {
+        fresh();
+        imports = destroys = duplicates = closed = retained = 0;
+        refuse_import = trial == 2;
+        expected_type = request.fd_type = trial == 1 ? VIRGL_RESOURCE_FD_SHM : VIRGL_RESOURCE_FD_DMABUF;
+        start(state, 1, RETIRE_NONE);
+        int ticket = proxy_server_queue_import(1, 55);
+        if (ticket < 0 || proxy_server_take_import(2, ticket) != -1) fail("import crossed contexts");
+        deliver(1, &request, sizeof(request));
+        deliver(1, &counts[trial], sizeof(counts[trial]));
+        if (counts[trial] == 1) deliver(1, &ticket, sizeof(ticket));
+        deliver(1, &release, sizeof(release));
+        hang_up(1);
+        while (!atomic_load(&unmapped)) nap();
+        destroy_context(state, 1);
+        proxy_server_take_import(1, -1);
+        if (imports != (counts[trial] == 1) || destroys != (trial < 2)) fail("import lost or stream out of alignment");
+        if (closed != 1 || pending_imports) fail("leaked import");
+    }
+
+    /* Exercise mapping, import refusal, cancellation and shutdown with an unread duplicate. */
+    duplicates = closed = 0;
+    if (proxy_server_queue_import(1, -1) >= 0) fail("invalid source duplicated");
+    int ticket = proxy_server_queue_import(1, 55);
+    os_close_fd(proxy_server_take_import(1, ticket));
+    if (proxy_server_take_import(1, ticket) != -1 || pending_imports) fail("cancelled import claimed");
+    puts("ok - Venus import framing, descriptor ownership, cancellation, malformed counts and refusal");
 
     /* DESTROY_CONTEXT while a queue thread retires a fence (#407). The fence
      * of the dying context is dropped; proxy_context_destroy has already

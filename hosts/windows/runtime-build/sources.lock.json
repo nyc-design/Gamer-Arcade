@@ -235,6 +235,10 @@
       {
         "file": "patches/virglrenderer/0018-give-set-vertex-input-a-real-address-for-an-empty-array.patch",
         "sha256": "c39c821672580f55404dcc0435646a33ce5b73f5abfa16a996b42121de2e7121"
+      },
+      {
+        "file": "patches/virglrenderer/0019-preserve-resource-import-framing-and-ownership.patch",
+        "sha256": "a3c44b8f87621a0dec1e3ec94e9feaa5106ff107f9317c53319e87e5d76e7ae6"
       }
     ]
   }
