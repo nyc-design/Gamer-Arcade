@@ -89,6 +89,10 @@ CASES = {
 FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
 SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan',
           'mupen64plus': 'opengl', 'desmume': 'opengl'}
+EDEN_HASHES = {
+    'aarch64': '39cf550de230dd9c5d3a3098e7d91cd62bb0b0b933dddfc30f83525f6cd16718',
+    'amd64': '8de81388d027f34e97f870639869a52d9b211fbd00827a5fa610d3f746e81650',
+}
 MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
     'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
@@ -119,7 +123,7 @@ PACKAGES = {
     'sameboy': 'SameBoy-1.0.5-1-anylinux-{arch}', 'mgba': 'mGBA-0.10.5-appimage-{short}',
     'dolphin': 'dolphin-2609b-arm64' if MAC else 'Dolphin_Emulator-2609b-anylinux-x86_64',
     'cemu': 'Cemu-2.6-4-anylinux-x86_64', 'melonds': 'melonDS-{arch}',
-    'azahar': 'Azahar-2127.1-anylinux-{arch}', 'eden': 'Eden-Linux-v0.2.1-{cpu}-gcc-standard',
+    'azahar': 'Azahar-2127.1-anylinux-{arch}', 'eden': 'Eden-Linux-3726c5790d-{cpu}-gcc-standard',
     'ryujinx': 'ryujinx-1.4.0-{short}', 'duckstation': 'DuckStation-{short}',
     'pcsx2': 'ARMSX2-nightly-20261214-2eb73a3455-Linux-arm64' if MAC else 'pcsx2-v2.8.2-linux-appimage-x64-Qt',
     'ppsspp': 'PPSSPP-v2.0-anylinux-{arch}', 'flycast': 'Flycast-2.7-anylinux-{arch}',
@@ -193,7 +197,8 @@ def preflight(host, cases):
         # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
         if game:
             unconfigured = {'vita3k': 'Vita3K-{arch}', 'rpcs3': 'rpcs3-v0.0.44-20769-33afa21f_linux_aarch64' if MAC else 'rpcs3-v0.0.44-20769-33afa21f_linux64'}
-            package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu='aarch64' if MAC else 'amd64')
+            cpu = 'aarch64' if host.endswith(('-arm64', '-aarch64')) else 'amd64'
+            package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu=cpu)
             fixture = AMD64_FIXTURES.get(name) if host == 'windows-x86_64' else None
             for folder, expected in [('Games', game), ('Emulators', fixture[0] if fixture else package + '.AppImage')]:
                 matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
@@ -206,6 +211,10 @@ def preflight(host, cases):
             if name == 'dolphin' and 'Emulators' in locations and host in DOLPHIN_HASHES:
                 if digest(locations['Emulators']) != DOLPHIN_HASHES[host]['gamer']:
                     problems.append('wrong Dolphin 2609b guest package')
+            if name == 'eden' and 'Emulators' in locations:
+                locations['sha256'] = EDEN_HASHES[cpu]
+                if digest(locations['Emulators']) != locations['sha256']:
+                    problems.append('wrong Eden nightly guest package')
             if name == 'cemu' and MAC:
                 problems.append('ARM recompiler build required')
             if fixture and 'Emulators' in locations and digest(locations['Emulators']) != fixture[1]:
@@ -611,7 +620,8 @@ def run_case(case, session):
         package = paths['Emulators']
         if package not in session['cached']:
             checksum = digest(package)
-            if name in AMD64_FIXTURES and checksum != AMD64_FIXTURES[name][1]:
+            expected = AMD64_FIXTURES[name][1] if name in AMD64_FIXTURES else paths.get('sha256')
+            if expected and checksum != expected:
                 raise InvalidRun('fixture changed after preflight')
             delivery = {'extract': True} if name == 'mupen64plus' else {'executable': True}
             run('cache', {'packages': [{'path': '/Emulators/' + package.name, 'sha256': checksum, **delivery}]}, timeout=600)

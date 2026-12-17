@@ -70,7 +70,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E07 | DeSmuME | Use the same DS scene and check both screens. |
 | E08 | Azahar | Check both 3DS screens during movement. |
 | E09 | Citra | Use the same 3DS scene. Do not count Azahar as Citra. |
-| E10 | Eden | Start Pokémon Legends Z-A and reach sustained controllable play. |
+| E10 | Eden | Use the SHA-256 pinned `3726c5790d` standard GCC AppImage for each guest architecture. Play Pokémon Legends Z-A, save and resume in a fresh session. Keep v0.2.1 measurements separate. |
 | E11 | Ryubing / Ryujinx | Use the same Switch scene. Track each available build separately. |
 | E12 | DuckStation | Play a PS1 scene with visible motion. |
 | E13 | PCSX2 / ARMSX2 | Use the same PS2 save. Separate the x86-64 and arm64 implementations. |

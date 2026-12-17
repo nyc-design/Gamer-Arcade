@@ -294,6 +294,29 @@ class MatrixTests(unittest.TestCase):
             with next(run.BUILD.rglob('*.csv')).open() as stream:
                 self.assertEqual({row['notes'] for row in csv.DictReader(stream) if row['preset'] == 'plain'}, {'unverified native Dolphin 2609b build'})
 
+    def test_eden_requires_the_pinned_nightly_for_each_guest_cpu(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            packages = run.ROOT / 'Emulators'
+            packages.mkdir()
+            for host, cpu in [('darwin-arm64', 'aarch64'), ('windows-x86_64', 'amd64')]:
+                with self.subTest(host=host):
+                    old = packages / f'Eden-Linux-v0.2.1-{cpu}-gcc-standard.AppImage'
+                    old.write_bytes(b'previous release')
+                    _, inventory = run.preflight(host, ['eden'])
+                    self.assertNotIn('Emulators', inventory['eden'][0])
+                    nightly = packages / f'Eden-Linux-3726c5790d-{cpu}-gcc-standard.AppImage'
+                    nightly.write_bytes(old.read_bytes())
+                    _, inventory = run.preflight(host, ['eden'])
+                    self.assertIn('wrong Eden nightly guest package', inventory['eden'][1])
+                    with patch.object(run, 'digest', return_value=run.EDEN_HASHES[cpu]):
+                        _, inventory = run.preflight(host, ['eden'])
+                    self.assertEqual(inventory['eden'][0]['Emulators'], nightly)
+                    self.assertNotIn('wrong Eden nightly guest package', inventory['eden'][1])
+                    case = next(run.select_cases('fast', ['eden'], set()))
+                    case.update(lane='gamer')
+                    with self.assertRaisesRegex(run.InvalidRun, 'fixture changed after preflight'):
+                        run.run_case(case, {'inventory': inventory, 'cached': {}})
+
     def test_amd64_opengl_fixtures_require_matching_package_and_host(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
             (run.ROOT / 'Emulators').mkdir()

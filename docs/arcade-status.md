@@ -2,6 +2,22 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Eden on Vulkan, 2026-12-17
+
+The matrix now checks the SHA-256 of the standard GCC AppImages from Eden nightly `3726c5790d`. The original v0.2.1 exports remain separate. Both hosts used the `a943c8f` disks with the `3a1e430` pad rule in fresh guests. No CPU setting or controller mapping was added to the image.
+
+On the M4 with renderer `5ee65b7`, v0.2.1 reached appearance selection with single-core Dynarmic. Single-core native code execution (NCE) stayed on the loading bar. On the nightly the application log confirmed multicore NCE. A test with timed input got stuck selecting hair colours. A second test used guest keyboard events for the confirmation menu and mapped the streamed pad to keys. The unshaded Pokémon Legends Z-A stream showed the train arriving at Lumiose Station. The game wrote a 3,093,124-byte autosave to the guest profile. The copy returned over WebDAV matched its SHA-256.
+
+A new VM and session used a fresh test account and only a copy of the game save. The guest checked the digest before launch. The stream showed the title, a loading tip, then the same character at the station rather than character creation. The character walked past passengers, triggered dialogue and turned towards the wall. The save digest did not change during this run. This verifies a reload, not another save or an automated production restore. Both logs still reported Vulkan feature and format errors. The Mac was shared, so neither trial counts for performance.
+
+A third M4 session restored another copy with no pad-to-key mapping. SDL reported one gamepad. The test profile bound its face buttons directly, using the device identifier from SDL. The streamed pad advanced the title to the station. The probe only alternates two buttons, so this does not verify analog movement or automatic controller setup.
+
+The M4 OpenGL trial ended at the boot animation. The process mapped bundled Mesa 26.3.1. Setting `SHARUN_MESA_PATH` to `/usr` prevented launch. A private directory containing only links to Mesa and Venus files loaded the system 26.3.2 drivers, but the stream still showed the boot animation and the log collector failed. Neither override belongs in the image on this evidence.
+
+On Windows with renderer `52fe127`, v0.2.1 reached appearance selection on Vulkan. The nightly accepted input at the name prompt. A fixed-delay confirmation missed that prompt and no save was collected. The decoder reported a duplicate picture order count. One retry remained in appearance selection and another lost the probe 14 seconds into the sample. Two nightly OpenGL attempts ended in a dialog. The second identified an OpenGL error and loaded `libgallium-26.3.1-arch1.3.so`. The system Zink probe alone does not establish which driver an application uses.
+
+A third Windows OpenGL boot used the same Mesa-only prefix test as on the M4. Eden kept its bundled EGL and GLX loaders. Its process maps showed the system GLX Mesa driver, Gallium 26.3.2 and Venus. The stream reached language selection and accepted text at the name prompt without the OpenGL error. This is not gameplay or evidence that the override is safe for other applications. The 32 local matrix tests passed.
+
 ## Shared application libraries, 2026-12-17
 
 Neither `a943c8f` image listed `glu` or `minizip` as installed. Loading `libGLU.so.1` as `gamer` failed on arm64. The [amd64 loader check](#application-library-checks-2026-12-17) had already found both missing libraries. The shared build now installs the distribution packages and loads both versioned libraries as `gamer` before it can succeed. The seven local image tests passed.
