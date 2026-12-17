@@ -22,6 +22,11 @@ hyprctl output create headless PF-0 >/dev/null
 sleep 1
 $screens watch >/tmp/gamer-screens-watch.log 2>&1 &
 watcher=$!
+# Wait for the socket subscription so the first openwindow event cannot be lost.
+for attempt in $(seq 1 50); do
+    grep -q '^watching ' /tmp/gamer-screens-watch.log && break
+    sleep 0.1
+done
 vkcube --wsi wayland >/dev/null 2>&1 &
 sleep 3
 check "a window that opens alone on a screen is fullscreen" "[(w['screen'], w['fullscreen']) for w in state['windows']]==[(0, True)]"
@@ -35,7 +40,7 @@ check "a second screen takes one spare window, fullscreen" "len(state['screens']
 
 first=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][0]['window'])")
 geometry() { hyprctl -j clients | python3 -c "import json,sys; w=[w for w in json.load(sys.stdin) if w['address']=='$first'][0]; print(w['monitor'], *w['at'], *w['size'])"; }
-monitor() { hyprctl -j monitors | python3 -c "import json,sys; m=sorted([m for m in json.load(sys.stdin) if m['name'].startswith('PF-')], key=lambda m: m['name'])[$1]; print(m['id'], m['x'], m['y'], round(m['width']/m['scale']), round(m['height']/m['scale']))"; }
+monitor() { hyprctl -j monitors | python3 -c "import json,sys; m=sorted([m for m in json.load(sys.stdin) if m['name'].startswith('PF-')], key=lambda m: m['id'])[$1]; print(m['id'], m['x'], m['y'], round(m['width']/m['scale']), round(m['height']/m['scale']))"; }
 expect() { # expect <description> <screen number> <layout>
     $screens place --window "$first" --screen "$2" --layout "$3" >/dev/null; sleep 1
     set -- "$1" "$3" $(monitor "$2") $(geometry)
@@ -66,6 +71,21 @@ second=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)
 $screens place --window "$first" --screen 0 >/dev/null; $screens place --window "$second" --screen 1 >/dev/null
 hyprctl output remove PF-1 >/dev/null; sleep 2
 check "after a device disconnects, its window is shown beside the other on screen 0" "len(state['screens'])==1 and [w['screen'] for w in state['windows']]==[0,0] and not any(w['fullscreen'] for w in state['windows'])"
+if hyprctl -j clients | python3 -c '
+import json, sys
+monitor, x, y, width, height = map(int, sys.argv[1:])
+tiles = sorted((*window["at"], *window["size"]) for window in json.load(sys.stdin)
+               if window["monitor"] == monitor and window["mapped"] and not window["hidden"])
+(left, top, first_width, first_height), second = tiles
+horizontal = first_height == height and second == (x + first_width, y, width - first_width, height)
+vertical = first_width == width and second == (x, y + first_height, width, height - first_height)
+if (left, top) != (x, y) or not (horizontal or vertical):
+    sys.exit(f"Unexpected tiles: {tiles}")
+' $(monitor 0); then
+    echo "PASS the two game windows fill the output without gaps or overlap"
+else
+    echo "FAIL the two game windows do not tile the output exactly"; failed=1
+fi
 hyprctl output create headless PF-1 >/dev/null; sleep 2
 check "when a device connects again, one window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
 

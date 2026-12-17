@@ -16,6 +16,8 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - The Mac recipe on `build/consolidate-runtimes` needs the [tested overlay](docs/research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch) instead of its old fence patch. Verify the loaded library, upstream threaded decode and encode checks, then a hardware stream with the same renderer.
 - If the image and cached `build-virtio-gpu` stages installed different kernel releases, rebuild the stale stage with `docker buildx build --no-cache-filter build-virtio-gpu ...` when the module is older. Keep the kernel equality check.
 - Test image driver selection with `python3 -B -m unittest discover -s testing/image -b`. Use `--native` only in an isolated Linux environment with a writable `/run/gamer` and one selected render node. VM login uses the default probe.
+- Guest crashes leave journal reports rather than core files. Check the guest journal even when an AppImage launcher exits zero.
+- Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Check coordinates after disconnect because a window can be on the right workspace but outside the visible output.
 - Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.

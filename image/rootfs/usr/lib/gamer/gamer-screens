@@ -169,6 +169,10 @@ def fill_empty_screens(preferred_address: str | None) -> None:
         for window in spare:
             dispatch(f"window.move({{workspace='{all_screens[0]['activeWorkspace']['id']}', follow=false, window='address:{window['address']}'}})")
             print(f"moved {window['class']!r} {window['title']!r}, which no screen showed, to screen 0", flush=True)
+        # A former half-screen window can keep coordinates on the disconnected output even after moving to the visible workspace.
+        for window in on_screen[0] + spare:
+            if window["floating"]:
+                dispatch(f"window.float({{action='unset', window='address:{window['address']}'}})")
 
 
 def watch() -> None:
