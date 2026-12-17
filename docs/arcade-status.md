@@ -74,6 +74,12 @@ The paired Mac core checks at `a55d6ad` started after six GPU readings of 0–1%
 
 All 31 matrix unit tests passed on Linux. Mac and Windows passed 29 each with two Linux-only tests skipped. The arm64 workspace preflight blocked all 92 rows in under 0.1 s. No further cloud test ran. Neither host had a `.dtm`, `.gci`, `.sav`, `.srm` or `.bsv` fixture in the staged Games tree.
 
+## Headless Linux graphics checks, 2026-12-17
+
+The first T4 test used device nodes alone. The next probe adds only matching NVIDIA graphics libraries and manifests inside the read-only image. In the arm64 workspace the OpenGL test verified the point footprint, alpha, shader writes and both views after buffer replacement. The Vulkan test read back 1,024 correct pixels. Both used software drivers and must not count as GPU passes. The Vulkan executable also cross-compiled for amd64 with a maximum glibc requirement of 2.34. The workspace cannot launch the full namespace because its network namespace setup is denied.
+
+All 11 image and 31 matrix tests passed after correcting a mocked file read. They check package ownership, version and path mismatches, device selection, software-renderer rejection and cleanup after failure. `--prepare` compiled the payload and validated the startup script without launching a VM.
+
 ## Linux graphics prerequisites, 2026-12-17
 
 The [Spot check](test-matrix.md#linux-spot-prerequisites) ran on one amd64 T4 with Ubuntu 24.04, kernel `7.0.0-1021-gcp` and driver `580.196.07`. A Spot `n1-standard-2` started without a quota change. The coordinator took 286.3 s including setup and cleanup. The VM had a two-hour deletion limit. The project had zero VMs and disks after deletion. The original serial log supplied the four private P01 rows through an offline replay of the exporter, not another launch.

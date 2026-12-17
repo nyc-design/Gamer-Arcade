@@ -1,6 +1,9 @@
 """Preview or run the Linux P01 prerequisite check. Never called by the ordinary matrix profiles."""
 
 import argparse
+import base64
+import gzip
+import hashlib
 import json
 import os
 import re
@@ -15,10 +18,38 @@ from pathlib import Path
 
 import run
 
+# IMPLEMENTED: prepare_startup
+def prepare_startup(template, directory):
+    """Render the startup template with the driver adapter and local probe builds in directory."""
+    # Cross-compile the headless Vulkan test for the same amd64 userspace in both lanes.
+    repository = Path(__file__).resolve().parents[2]
+    tests = repository / 'testing/image'
+    executable = directory / 'vulkan-pixels'
+    subprocess.run(['x86_64-linux-gnu-gcc', '-Os', '-s', '-Wall', '-Wextra', '-Werror', '-idirafter', '/usr/include',
+                    str(tests / 'vulkan_pixels.c'), '-ldl', '-o', str(executable)], check=True)
+
+    # Embed only the driver adapter and the two pixel tests, with checksums for the transferred bytes.
+    for identifier, path in [('ADAPTER', repository / 'hosts/linux/nvidia.py'),
+                             ('TEXEL', tests / 'texel_views.py'), ('PIXELS', executable)]:
+        data = path.read_bytes()
+        encoded = base64.b64encode(gzip.compress(data, mtime=0)).decode('ascii')
+        template = template.replace(identifier + '_DATA', encoded).replace(identifier + '_SHA256', hashlib.sha256(data).hexdigest())
+
+    # Validate the generated shell before charging the shared reservation.
+    if len(template.encode()) > 256 * 1024:
+        raise ValueError('Linux probe exceeds the startup metadata limit')
+    script = directory / 'startup.sh'
+    script.write_text(template)
+    subprocess.run(['bash', '-n', script], check=True)
+    return script
+
+
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--project', required=True)
 parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
-parser.add_argument('--execute', action='store_true', help='Create one billable Spot VM after reserving the full run cost.')
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument('--prepare', action='store_true', help='Build and validate the startup payload without using Google Cloud.')
+mode.add_argument('--execute', action='store_true', help='Create one billable Spot VM after reserving the full run cost.')
 parser.add_argument('--remaining-cents', type=int, help='Unreserved shared testing budget after checking all agents and other costs.')
 options = parser.parse_args()
 if not re.fullmatch('[a-z][a-z0-9-]{4,28}[a-z0-9]', options.project):
@@ -43,6 +74,10 @@ create = [*compute, 'instances', 'create', name, zone, '--machine-type=n1-standa
           '--no-service-account', '--no-scopes', '--metadata=block-project-ssh-keys=TRUE', '--labels=purpose=gamer-p01']
 print(shlex.join(create), '--metadata-from-file=startup-script=<rendered linux-spot.sh>', flush=True)
 print('Reserve 75 US cents for up to two hours. Recheck Spot, disk, IP and transfer rates before execution.', flush=True)
+if options.prepare:
+    with tempfile.TemporaryDirectory() as temporary:
+        prepared = prepare_startup(startup, Path(temporary))
+        print(f'Validated {prepared.stat().st_size} bytes of startup metadata. No VM requested.')
 if not options.execute:
     raise SystemExit(0)
 if options.remaining_cents is None or not 75 <= options.remaining_cents < 200:
@@ -58,9 +93,7 @@ with (directory / 'reservations').open('a+') as ledger, tempfile.TemporaryDirect
     ledger.seek(0)
     if len(ledger.readlines()) >= 2:
         parser.error('Both reservations are consumed. Reconcile costs and obtain a new budget before further launches.')
-    script = Path(temporary) / 'startup.sh'
-    script.write_text(startup)
-    subprocess.run(['bash', '-n', script], check=True)
+    script = prepare_startup(startup, Path(temporary))
     ledger.write(f'{int(time.time())} {options.project} {options.zone} {name} 75\n')
     ledger.flush()
     os.fsync(ledger.fileno())
@@ -82,7 +115,7 @@ with (directory / 'reservations').open('a+') as ledger, tempfile.TemporaryDirect
                 if 'GAMER_P01 finished=0 stage=complete' not in rows:
                     raise SystemExit('Linux setup or probe failed. Do not score this run.')
                 if not all(any(row.startswith(f'GAMER_P01 {lane} {tool}') for row in rows)
-                           for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo')):
+                           for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo', 'texel', 'pixels')):
                     raise SystemExit('Incomplete Linux probe evidence. Do not score this run.')
                 break
         else:
@@ -101,17 +134,20 @@ with (directory / 'reservations').open('a+') as ledger, tempfile.TemporaryDirect
                 raise SystemExit(f'Check {resource} for {name} immediately. Cleanup is incomplete.')
         print(f'No VM or disk remains for {name}. Host total: {time.monotonic() - started:.1f} s.')
 
-# A device listing is not an application presentation, stream or performance sample.
+# Pixel readback does not measure presentation, encoding or stream throughput.
 blocked = False
 for lane in ('native', 'gamer'):
-    for api, field in [('vulkan', 'deviceName'), ('opengl', 'OpenGL core profile renderer')]:
-        detected = any(re.fullmatch(rf'GAMER_P01 {lane} {field}\s*[:=]\s*(NVIDIA )?Tesla T4(/.*)?', row) for row in rows)
+    for api, proof in [('vulkan', r'vulkan-pixels=pass vendor=0x10de type=2 device=(?:NVIDIA )?Tesla T4'),
+                       ('opengl', r'texel-views=pass renderer=(?:NVIDIA )?Tesla T4(?:/.*)?')]:
+        probe = 'pixels' if api == 'vulkan' else 'texel'
+        detected = (f'GAMER_P01 {lane} {probe} exit=0' in rows and
+                    any(re.fullmatch(f'GAMER_P01 {lane} {proof}', row) for row in rows))
         blocked |= not detected
         run.report(dict(candidate=run.CANDIDATE, date_utc=datetime.now(timezone.utc).date().isoformat(),
                         pair_id=f'{run.CANDIDATE}-linux-spot-{api}', host_id=name, host_os='Linux', host_arch='x86_64',
                         workload_id='P01', fixture_id='control', mode='local', lane=lane, requested_api=api,
                         renderer='Tesla T4' if detected else '', sample=1, seconds=0, evidence_id=name,
                         status='UNMATCHED' if detected else 'BLOCKED', gap_id='' if detected else 'B3',
-                        notes='T4 enumerated only; no rendering or stream sample' if detected else 'T4 not identified by the graphics probe'),
+                        notes='T4 offscreen pixel readback only' if detected else 'T4 pixel readback not verified'),
                    evidence.with_suffix('.csv'))
 raise SystemExit(int(blocked))

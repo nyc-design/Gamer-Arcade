@@ -20,13 +20,24 @@ nvidia-smi --query-gpu=name,driver_version --format=csv,noheader | tee /tmp/gpu
 if ! grep -q 'T4,' /tmp/gpu; then exit 1; fi
 echo "GAMER_P01 hardware=$(head -1 /tmp/gpu)" >&3
 
-# Expose only GPU devices, not the host driver libraries or its Vulkan driver manifests.
-devices=()
-for node in /dev/dri /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-modeset /dev/nvidia-uvm; do
-    if [[ -e $node ]]; then devices+=(--dev-bind "$node" "$node"); fi
-done
+stage=payload
+payload=$(mktemp -d)
+cd "$payload"
+printf '%s' 'ADAPTER_DATA' | base64 -d | gzip -d > nvidia.py
+printf '%s' 'TEXEL_DATA' | base64 -d | gzip -d > texel_views.py
+printf '%s' 'PIXELS_DATA' | base64 -d | gzip -d > vulkan-pixels
+sha256sum -c <<'HASHES'
+ADAPTER_SHA256  nvidia.py
+TEXEL_SHA256  texel_views.py
+PIXELS_SHA256  vulkan-pixels
+HASHES
+chmod 755 vulkan-pixels
 for lane in native gamer; do
     root=/
+    devices=(--setenv __EGL_VENDOR_LIBRARY_FILENAMES /usr/share/glvnd/egl_vendor.d/10_nvidia.json)
+    for node in /dev/dri /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-modeset /dev/nvidia-uvm; do
+        if [[ -e $node ]]; then devices+=(--dev-bind "$node" "$node"); fi
+    done
     if [[ $lane == gamer ]]; then
         stage=image
         curl --fail --silent --show-error --location --max-time 300 'IMAGE_URL' -o /tmp/root.qcow2
@@ -37,15 +48,32 @@ for lane in native gamer; do
         root=/mnt
         mount -t ext4 -o ro,noload /dev/nbd0 "$root"
         grep -Fx gamer-image-21 "$root/etc/gamer-image-version"
+        stage=adapter
+        python3 -I nvidia.py > options 2> reason || { echo "GAMER_P01 gamer $(tail -1 reason)" >&3; exit 1; }
+        mapfile -d '' -t devices < options
+        test "${#devices[@]}" -gt 0
     fi
     stage=$lane
     # Use the same kernel and read-only filesystem policy in both lanes. Neither lane has a network or display.
-    timeout 90 bwrap --unshare-all --die-with-parent --ro-bind "$root" / --proc /proc --ro-bind /sys /sys \
-        --dev /dev "${devices[@]}" --tmpfs /run --tmpfs /tmp --chdir /tmp --clearenv \
+    timeout 150 bwrap --unshare-all --die-with-parent --ro-bind "$root" / --proc /proc --ro-bind /sys /sys \
+        --dev /dev --tmpfs /run --tmpfs /tmp --chdir /tmp --clearenv "${devices[@]}" \
+        --ro-bind "$payload/texel_views.py" /run/texel_views.py --ro-bind "$payload/vulkan-pixels" /run/vulkan-pixels \
         --setenv PATH /usr/bin:/bin --setenv HOME /tmp --setenv XDG_RUNTIME_DIR /run/test \
         /bin/bash -s -- "$lane" <<'CHECK' | while read -r result; do echo "GAMER_P01 $lane $result" >&3; done
 set -eu
 mkdir -m 700 /run/test
+for probe in texel pixels; do
+    status=0
+    command=(python3 -I /run/texel_views.py --device)
+    if [[ $probe == pixels ]]; then command=(/run/vulkan-pixels); fi
+    timeout 25 "${command[@]}" >/tmp/result 2>&1 || status=$?
+    echo "$probe exit=$status"
+    tail -6 /tmp/result
+    if [[ $status != 0 ]]; then
+        LD_DEBUG=libs timeout 8 "${command[@]}" >/tmp/loader 2>&1 || true
+        grep -E 'find library=.*(nvidia|cuda)|error:|not found' /tmp/loader | tail -8 || true
+    fi
+done
 for tool in vulkaninfo eglinfo vainfo; do
     if ! command -v "$tool" >/dev/null; then echo "$tool=missing"; continue; fi
     case $tool in

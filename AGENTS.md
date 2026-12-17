@@ -18,6 +18,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
+- Use `--prepare` on the Linux Spot coordinator to validate the exact test payload without launching a VM. The headless NVIDIA adapter is not a desktop launcher.
 - Before any paid test, read the shared project budget and reservation memories. Use the [Linux Spot check](docs/test-matrix.md#linux-spot-prerequisites) only from the designated workspace. Never reset its ledger or assume each agent has a separate budget.
 
 ## When changing a component after review
