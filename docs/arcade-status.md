@@ -4,17 +4,35 @@
 
 ## Full diagnostic round, 2026-12-17
 
-Both hosts used `03dd2f7` and `full --lane both` with private agent state. Each first-run export should contain 130 cases per lane. The four runnable native cases are local Dolphin only. A control pass checks a window and stream, not gameplay. An unmatched row may still show a dialog. Keep retries separate from these counts.
+Both hosts used `03dd2f7` and `full --lane both` with private agent state. Each first-run export contained all 130 expected cases per lane exactly once. The four runnable native cases are local Dolphin only. A control pass checks a window and stream, not gameplay. An unmatched row may still show a dialog. Keep retries separate from these counts.
 
 | Host | Total time | Controls passed | Unmatched | Invalid | Blocked (native / guest) |
 |---|---:|---:|---:|---:|---:|
 | Mac M4 | 3,138.7 s | 2 | 66 | 13 | 126 / 53 |
+| Windows 5800H | 4,656.8 s | 2 | 68 | 17 | 126 / 47 |
 
-Mac covered all 260 expected rows once. Both tint and scanline state were confirmed for 18 emulator/API combinations. Eden exited in six cases. Four DuckStation and two mGBA shader cases lacked a confirmed shader. One Dolphin Vulkan 165 Hz sample had insufficient render data. The VM and mock listeners stopped before system sleep.
+Both runners exited 1 because the matrix was incomplete. Both VMs and their mock listeners stopped. The blocked guest rows cover missing fixtures, unverified backend choices and PC games. Linux remains blocked. See [coverage gaps](gaps.md).
+
+The uncapped local Dolphin samples below are application frame rates, not stream delivery rates. Each is a single run with the requested API. No synchronized replay, independent plain-API verification or matched native stream was available. Do not score these as parity tests.
+
+| Host | Requested API | Native fps | Guest fps |
+|---|---|---:|---:|
+| Mac | Vulkan | 339.70 | 325.67 |
+| Mac | OpenGL | 273.12 | 310.82 |
+| Windows | Vulkan | 234.06 | 182.42 |
+| Windows | OpenGL | 235.80 | 169.43 |
+
+Windows had 17 emulator/API combinations with both shader observations complete. Invalid rows affected Eden (6), DuckStation (4), Cemu (3), Ryujinx (2), Dolphin (1) and Flycast (1). Four Vulkan tint rows reported an action failure. Cemu and Flycast had already confirmed the shader. The original exports do not identify the failed action.
+
+Mac confirmed both tint and scanline state for 18 emulator/API combinations. Eden exited in six cases. Four DuckStation and two mGBA shader cases lacked a confirmed shader. One Dolphin Vulkan 165 Hz sample had insufficient render data. The VM and mock listeners stopped before system sleep.
 
 A separate 310.0 s Mac diagnostic repeated six cases with identical package hashes. Dolphin returned a complete render log with the longer retry allowance. Eden Vulkan plain survived this sample, so its earlier exit is not consistent. The mGBA OpenGL and DuckStation Vulkan tint failures repeated. The exit codes recorded during cleanup do not establish when an application failed.
 
 The Mac DuckStation captures showed a data directory error, not gameplay. Moving `settings.ini` to the test's `XDG_CONFIG_HOME/duckstation` exposed a desktop-shortcut prompt (263.6 s across six cases). Declining that prompt in the fixture with `NoDesktopFile = true` confirmed both shaders on both APIs (246.4 s across six cases). Tint candidates covered 80.8% of the upper half and 0% of the lower half for each API. No package, runtime or extraction setting changed. All three diagnostic VMs shut down and released their mock listeners.
+
+Windows repeated all six DuckStation cases at `cedc4ab` in 359.8 s with the corrected fixture. Both APIs acknowledged both shaders. The OpenGL tint check measured 80.8% above and 0% below the midpoint. The Vulkan screenshot was entirely black, so shader acknowledgement alone cannot establish a visible picture. The VM exited and released the mock listeners.
+
+A separate Windows diagnostic at `cedc4ab` repeated eight invalid cases in 680.7 s. The binaries matched the original run. With a 53 s startup allowance, Eden Vulkan plain completed after 22.3 s of startup. All four Vulkan tint actions completed. Eden, Cemu and Flycast confirmed shader state and upper-half tint. Ryujinx did not confirm the shader. Eden OpenGL showed an error window and the Cemu OpenGL capture was uniformly off-white. The local Dolphin render log was still incomplete. The VM and mocks stopped, with zero private snapshots remaining.
 
 ## Matrix preparation, 2026-12-17
 
