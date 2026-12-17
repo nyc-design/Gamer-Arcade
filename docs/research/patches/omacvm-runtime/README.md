@@ -2,7 +2,7 @@
 
 `virgl-gamer-encode-fence-ring.patch` applies on top of OmacVM 3.7.0's patched virglrenderer 1.3.0, which is the tree that `app/runtime/build-qemu-gpu-runtime.sh` in the OmacVM source produces. It shares the dedicated encode queue design of Windows patch `0016`, but the Mac must also wait for asynchronous decoded pictures.
 
-A context fence alone does not identify an encode. The [B2 comparison](../../../arcade-status.md#mac-decode-synchronization-2026-12-17) showed why the original shortcut was unsafe. The candidate checks that the submission ends with `END_FRAME` and advances the encoder sequence. A decode or rendering fence takes the normal GL and video waits. Subsequent fences on that mixed ring stay on the normal path to preserve ordering. `vrend_renderer_poll` checks both encode and decode completion before retiring a dedicated encode fence.
+A context fence alone does not identify an encode. The [B2 comparison](../../../arcade-status.md#mac-decode-synchronization-2026-12-17) showed why the original shortcut was unsafe. The candidate checks that the submission ends with `END_FRAME` and advances the encoder sequence. The first fence selects the queue for that ring. A ring that starts with decode or rendering stays on the normal path. A ring that starts with encode stays on the polling path so a later fence cannot overtake an earlier one. Both paths wait for GL, encode and decode completion. Shared fences still wait for encodes without a dedicated fence.
 
 The patch needs guest Mesa patch `0005-virgl-video-encode-fence.patch`, which makes the guest's VA-API driver create that ring fence. Mesa `0005` without this host patch is already correct, but slower.
 
