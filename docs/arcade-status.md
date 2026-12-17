@@ -2,6 +2,18 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Windows movie reader retry, 2026-12-17
+
+The [configured Dolphin movie](#local-movie-controls-2026-12-17) ran again with a private reader that collected render and vblank intervals without copying the open native profile. Both Vulkan windows measured 640×480. The local, uncapped 1× test used the `a943c8f` guest disk and `52fe127` renderer, with 30 seconds of warm-up and 60 seconds of sampling. Native reported 281.35 fps (median 3.482 ms, p95 3.998 ms). The guest reported 204.60 fps (4.586 and 6.931 ms). Emulated intervals 10,001–18,000 took 28.637 s and 38.997 s respectively.
+
+Discard this pair for performance comparisons. Desktop composition used the GPU throughout the native sample. The guest observation included WebView2, system copies and a desktop composition peak of 29.4%. The reader worked, but there are no uncontaminated pairs from which to calculate a ratio or spread.
+
+## Windows in-game save and restore, 2026-12-17
+
+Pokémon Blue on RetroArch with Gambatte completed the [Mac save exercise](#streamed-save-and-restore-2026-12-17) on Windows with a separate new game. Both fresh boots used the `a7c477f` disk, `52fe127` renderer and the image's own broker rule. The unshaded launch requested Vulkan. Streamed input moved the player from the console to the plant and selected Save. The received video showed the game saving. The first session uploaded a 32,768-byte battery save through mock WebDAV.
+
+The next session used a new ID, a fresh profile and a copy of the upload. The guest verified the full SHA-256 of that copy through the mount before launch. The received video showed Continue and the player beside the plant. The original upload retained its digest after play. Only the first 8 KiB of the working copy changed, with 346 differing bytes. No emulator snapshot was used. Both runs had desktop GPU activity and are excluded from performance comparisons.
+
 ## Windows native picture comparison, 2026-12-17
 
 Two fresh boots of the [shared library build](#shared-application-libraries-2026-12-17) used the Windows renderer from `52fe127`. Both selected virgl. The Rice plugin showed coloured blocks in the first stream, as it had in the [earlier Zink trial](#windows-battle-control-2026-12-17). The second boot supplied a snapshot just before the versus transition.
