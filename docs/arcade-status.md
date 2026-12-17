@@ -22,6 +22,16 @@ The pinned amd64 Mupen64Plus 2.6.0 core failed the image loader check on `libmin
 
 A separate amd64 container downloaded the distribution's `lib32-mesa`, `lib32-vulkan-virtio`, `lib32-vulkan-icd-loader`, `lib32-libglvnd` and dependencies into a fresh cache (56 packages total). The initial check looked for a separate 32-bit manifest. The package supplies only the driver library. The existing virtio manifest names `libvulkan_virtio.so` without an absolute path. The extracted 32-bit loader resolved Vulkan, virtio, GL and Mesa EGL dependencies. These stock packages are not a 32-bit build of Gamer's patched Mesa. No GPU, Steam game or Proton test ran in this container.
 
+## Guest crash recovery, 2026-12-17
+
+Two fresh 5,120 MiB guests on the Windows 5800H used the same diagnostic disk (`a943c8f`), renderer (`52fe127`) and OpenGL workload. Both recorded a failed `vkMapMemory` followed by a segmentation fault at the same offset in bundled Gallium 26.1.1. Neither is a gameplay pass.
+
+With the default systemd policy, the kernel reported `CoreDumping: 1` at 28 checks spanning 85 seconds. The guest accumulated 1,144,191 additional major page faults during the observation. The runner missed its 25-second stop deadline. The command eventually reported `exited`.
+
+With `Storage=none` and `ProcessSizeMax=0` applied in the disposable guest, the journal still reported the crash but confirmed that no core was generated. No sample caught a dump in progress. The observer finished after 51 seconds rather than 156, with 135,394 additional major faults. The application had already exited before the probe finished, so the runner did not need to issue stop. The launcher returned zero despite the crash. These are two observations of different length, not a stop latency benchmark.
+
+The image now installs the [same policy](../image/rootfs/etc/systemd/coredump.conf.d/90-gamer.conf) for all guest processes. All seven image tests passed in the arm64 workspace. The Windows comparison used a runtime drop-in, not a rebuilt disk. A Mac VM crash and native Linux session remain untested with the new policy.
+
 ## Mac decode synchronization, 2026-12-17
 
 On the M4, two private copies of the retained OmacVM `e19d865` build used identical compile, archive and link commands. Only the [encode fence patch](research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch) from `7d341ac` differed. The first attempts could not load libepoxy. Both retries used the same runtime libraries and `DYLD_PRINT_LIBRARIES` confirmed each selected renderer.
