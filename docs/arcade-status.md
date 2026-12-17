@@ -19,6 +19,18 @@ The separate [session test](../testing/session/run.py) passed with image 21 and 
 
 A separate [test-only trace](research/patches/test-only/README.md) at `90f2a14` matched all 1,534 queued encodes to later completions by context, fence and sequence. There were no unexpected completions. The 15-second probe received 1,531 frames with zero mismatches. The probe and encoder cover different intervals. Both sessions shut down and released their listeners. The trace is not in the candidate. The full package build, additional machines and cross-host checks remain outstanding. No runtime was promoted.
 
+## Clean Mac package gate, 2026-12-17
+
+The [Mac builder](../hosts/macos/build.sh) uses OmacVM `e19d865`, the revised fence patch and KosmicKrisp from `liminavm/mesa` `544c046`. On M4, `--check` passed with LLVM 23.1.7. The first full build at `43623db` passed video but failed the KosmicKrisp image and command suites. The command harness treats any ` refused: ` on stderr as a rejected Venus command. The driver's periodic encoder counters used the same label, even when no command failed.
+
+At `5526dc4` only that counter label changed in the driver. The [patch](../hosts/macos/patches/mesa-kosmickrisp-guard-label.patch) passed the manifest check and applied without fuzz. The unmodified command suite passed on KosmicKrisp (507 cases, 4 upstream skips) and with libgmalloc (101 cases, 1 upstream skip). MoltenVK passed image limits and commands. The KosmicKrisp image suite still failed 4 of 128 cases. Both builds exited 1 and produced no package.
+
+`zink-linear`, `zink-query`, `zink-extended-modifier` and `devreq-zink` require refusal on KosmicKrisp. All four succeeded instead. OmacVM's tests protect against Metal aborting on a linear array texture. The pinned driver supports the LINEAR DRM modifier directly and keeps the base texture non-array. Its source still warns about input attachment reads. Ordinary linear tiling and the DRM modifier are distinct cases.
+
+A separate M4 probe used the retained driver (`f354431a104be923039c23b4c69aa72c33d40c0c3e1f4044617c725da0b6af75`) with Metal validation enabled. BGRA8 LINEAR modifier queries, creation, memory binding and 2D views passed for color, input and combined attachment usage, each with and without extended usage plus mutable format. For both combined cases, a second subpass read the first attachment and swapped red and blue. All 4,096 pixels matched in each readback. These were local device allocations, not imports across Venus. They do not establish external-memory safety, conformance on other hardware or permission to change an upstream expectation.
+
+**Review required before changing the gate.** Keep the refusal cases for drivers emulating the modifier. For a driver reporting native support, require the exact query and memory requirements to match creation. Exercise binding, view creation, subpass reads and external sharing through the renderer, including rejection of invalid array layouts. Verify both old and new drivers. No such change is in this builder. Do not promote a runtime while the pinned suite fails.
+
 ## Diagnostic closeout, 2026-12-17
 
 The [cross-host review](gaps.md#cross-host-decision-december-17-2026) reconciles the original 520 Mac and Windows observations, the Linux prerequisite checks and the separate retries. The review completed the initial diagnostic round. It did not establish matched native performance.
