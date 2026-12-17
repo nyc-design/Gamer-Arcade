@@ -80,6 +80,8 @@ The first T4 test used device nodes alone. The next probe adds only matching NVI
 
 All 11 image and 31 matrix tests passed after correcting a mocked file read. They check package ownership, version and path mismatches, device selection, software-renderer rejection and cleanup after failure. `--prepare` compiled the payload and validated the startup script without launching a VM.
 
+The `a4fa596` T4 request failed before VM creation with `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`. The adapter never ran on hardware. The coordinator checked for the VM and disk after the failed request. An independent inventory at 09:54 UTC found zero instances, disks, addresses, snapshots and forwarding rules. No test resource was left billing. This is not a reconciliation of earlier charges. Both attempt reservations are consumed. Do not repeat the request in another zone under the same authorization.
+
 ## Linux graphics prerequisites, 2026-12-17
 
 The [Spot check](test-matrix.md#linux-spot-prerequisites) ran on one amd64 T4 with Ubuntu 24.04, kernel `7.0.0-1021-gcp` and driver `580.196.07`. A Spot `n1-standard-2` started without a quota change. The coordinator took 286.3 s including setup and cleanup. The VM had a two-hour deletion limit. The project had zero VMs and disks after deletion. The original serial log supplied the four private P01 rows through an offline replay of the exporter, not another launch.
