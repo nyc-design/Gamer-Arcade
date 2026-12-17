@@ -2,6 +2,14 @@
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Windows Zink control, 2026-12-17
+
+The Radeon 5800H exposed Vulkan 1.3.260 with maintenance4 but not maintenance5, both natively and through Venus. The `35ca60b` guest selected virgl 4.3. Restricting Vulkan to the virtio manifest removed native driver warnings but did not fix Zink's `gbm_bo_create` failure.
+
+In a disposable guest, signed Arch Mesa 26.1.8 and LLVM 22.1.8 libraries with the same 26.3.2 Venus driver produced Zink OpenGL 4.6. GLX worked first. Mixing the older EGL with the image's `dri_gbm.so` crashed `eglInitialize`. Using the matching GBM backend too passed the production two-context pixel check (`gamer-opengl-driver --test`). The guest shut down. This control does not establish desktop, video, game or performance results. Do not ship the library overrides or downgrade Mesa.
+
+For `26.3.2-g8`, all eight patches applied to the upstream 26.3.2 sources without fuzz or offsets. A local C test of the allocation helper checked that the two handles share a memory type and meet both size and alignment requirements. The helper rejected disjoint memory types, mandatory dedicated allocation on either handle and a missing requirements query. All six image selection tests passed. These checks do not execute the patched driver.
+
 ## Native Linux image preflight, 2026-12-17
 
 At `35ca60b` both local Docker Desktop builds passed with the same image definition and Gamer Mesa `26.3.2-g7`. The Mac arm64 build needed a retry after a mirror timeout. On Windows amd64 two mirror failures were followed by an interrupted build. On resume, the final kernel check caught a cached 7.3.8 module beside a new 7.3.9 kernel. Rebuilding `build-virtio-gpu` with `--no-cache-filter build-virtio-gpu` restored a match. No pins or checks changed.
