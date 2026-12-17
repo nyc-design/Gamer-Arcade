@@ -29,8 +29,9 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# Image 21 plus the storage procedures merged at 28e551f. Never mix these rows with stock image 21.
-CANDIDATE = '21-storage1'
+# Keep runtime and procedure changes separate from the original image 21 smoke rows.
+CANDIDATE = '21-storage2'
+RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', BASE / 'runtime')).resolve()
 SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', '/Applications/Dolphin.app/Contents/MacOS/Dolphin' if MAC else
@@ -124,16 +125,16 @@ def preflight(host, cases):
             for entry in manifest['image']['files']}
         pins[AGENT] = ('c65614c87be03fa14d11f8e6df4fb4ad9ab93793621d1d4382daf9895441a332' if MAC else
                        '366e734e29cd220f8277b77db405b89cda14bf75b11b82b118d42b4992574ee4')
-        pins[BASE / 'runtime/bin' / ('OmacVM' if MAC else 'qemu-system-x86_64.exe')] = (
+        pins[RUNTIME / 'bin' / ('OmacVM' if MAC else 'qemu-system-x86_64.exe')] = (
             'c5dcc24ee66b14d487de70f2064daa7b1f8f717870d5155b7cfaa6047f3b36df' if MAC else
-            'd18bc067963657b0594eacb8e439409ec369f4af29b21e139614646bdb115825')
+            'd94fcc25751236791212ffaec8fc38bfd1b68403e8728fb611dd1d73f93822d3')
         for path, expected in pins.items():
             if not present(path) or digest(path) != expected:
                 shared.append('missing or wrong baseline ' + path.name)
         subprocess.run([sys.executable, '-X', 'utf8', SOURCE / 'procedures/build.py'], check=True, capture_output=True, timeout=15)
         scripts = sorted((SOURCE / 'procedures/dist').glob('*.py'))
         listing = ''.join(hashlib.sha256(path.read_text(encoding='utf8').encode()).hexdigest() + '  ' + path.name + '\n' for path in scripts)
-        if hashlib.sha256(listing.encode()).hexdigest() != '3cae10789ae2a69c1f0aab5fcfccd4c43e929544a8cbb256e0def59813212490':
+        if hashlib.sha256(listing.encode()).hexdigest() != '6e456a28b6f41e19c70b7c27ee9e20c16ca2280811e1c4793daa056bcaefa6da':
             shared.append('wrong procedure set; rebuild baseline with UTF-8')
         if not all(present(path) for path in [UV, SOURCE / 'testing/mock_backend/server.py', SOURCE / 'testing/mock_webdav/server.py']):
             shared.append('missing uv or mocks')
@@ -347,7 +348,7 @@ def connect(stack, environment):
         time.sleep(0.5)
     else:
         raise InvalidRun('isolated agent offline')
-    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(BASE / 'runtime')}, timeout=300)
+    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(RUNTIME)}, timeout=300)
     stack.callback(run, 'shutdown', timeout=120)
     run('mount', {'webdav_url': 'http://10.0.2.2:18791', 'synced_folders': ['/outputs/captures']}, secrets={'webdav_token': 'test-token'})
     stack.callback(run, 'unmount')

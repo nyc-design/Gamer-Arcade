@@ -123,6 +123,17 @@ for cycle in range(3):
         guest('mountpoint -q /var/lib/gamer && test ! -e /tmp/volatile-test && touch /tmp/volatile-test')
         if cycle == 0:
             guest('echo persistent > /var/lib/gamer/keep-test; sync')
+            # A newly formatted ext4 volume can still allocate metadata during the first write test.
+            deadline = time.monotonic() + 30
+            previous = allocated()
+            while time.monotonic() < deadline:
+                time.sleep(3)
+                current = allocated()
+                if abs(current - previous) < 2**20:
+                    break
+                previous = current
+            else:
+                sys.exit('Initial disk allocation did not settle before the sample')
         else:
             guest('grep -qx persistent /var/lib/gamer/keep-test')
         before = allocated()
