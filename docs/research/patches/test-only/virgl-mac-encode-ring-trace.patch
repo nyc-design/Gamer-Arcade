@@ -1,0 +1,14 @@
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -9826,4 +9826,5 @@
+       if (!fence_video_ready(fence) || !do_wait(fence, false))
+          break;
++      virgl_info("ring-retired %d %" PRIu64 " %" PRIu64 "\n", fence->ctx->ctx_id, fence->fence_id, fence->video_seq);
+       fence->ctx->fence_retire(fence->fence_id, fence->ctx->fence_retire_data);
+       free_fence_locked(fence);
+@@ -16204,4 +16205,5 @@
+             video_ring_seq = submitted_encode;
++            virgl_info("ring-encoded %d %" PRIu64 " %" PRIu64 "\n", ctx->ctx_id, fence_id, submitted_encode);
+          }
+          list_addtail(&fence->fences, &video_ring_fences);
+          return 0;
