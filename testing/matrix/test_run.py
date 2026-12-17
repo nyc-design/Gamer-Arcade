@@ -294,6 +294,42 @@ class MatrixTests(unittest.TestCase):
             with next(run.BUILD.rglob('*.csv')).open() as stream:
                 self.assertEqual({row['notes'] for row in csv.DictReader(stream) if row['preset'] == 'plain'}, {'unverified native Dolphin 2609b build'})
 
+    def test_amd64_opengl_fixtures_require_matching_package_and_host(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Emulators').mkdir()
+            (run.ROOT / 'Games').mkdir()
+            for name, (filename, checksum) in run.AMD64_FIXTURES.items():
+                (run.ROOT / 'Emulators' / filename).write_bytes(b'unverified')
+                (run.ROOT / 'Games' / run.CASES[name][1]).write_bytes(b'game')
+                self.assertEqual(run.SINGLE[name], 'opengl')
+                _, inventory = run.preflight('windows-x86_64', [name])
+                self.assertIn('wrong amd64 fixture package', inventory[name][1])
+                with patch.object(run, 'digest', return_value=checksum):
+                    _, inventory = run.preflight('windows-x86_64', [name])
+                    self.assertEqual(inventory[name][1], [])
+                    _, inventory = run.preflight('darwin-arm64', [name])
+                    self.assertIn('validated launch recipe required', inventory[name][1])
+
+    def test_mupen_uses_extracted_core_and_rice_plugin_without_installation(self):
+        name = 'mupen64plus'
+        filename, checksum = run.AMD64_FIXTURES[name]
+        case = next(row for row in run.select_cases('fast', [name], set()) if row['requested_api'] == 'opengl')
+        case.update(lane='gamer', refresh_hz='')
+        paths = {'Emulators': Path(filename), 'Games': Path('fixture.z64')}
+        session = {'inventory': {name: (paths, [])}, 'cached': {}, 'clean': True}
+        exited = {'finished': {'reason': 'exited'}, 'markers': []}
+        with (patch.object(run, 'digest', return_value=checksum), patch.object(run, 'queue', return_value='owned') as queue,
+              patch.object(run, 'wait', return_value=exited), patch.object(run, 'call', return_value=exited),
+              patch.object(run, 'run', side_effect=[{}, {}, {'windows': []}]) as procedure):
+            run.run_case(case, session)
+        self.assertTrue(procedure.call_args_list[0].args[1]['packages'][0]['extract'])
+        argv = queue.call_args.args[1]['argv']
+        bundle = '{package:' + checksum + '}/' + run.MUPEN_BUNDLE
+        self.assertEqual(argv[0], bundle + '/mupen64plus')
+        self.assertEqual(argv[argv.index('--gfx') + 1], bundle + '/mupen64plus-video-rice.so')
+        self.assertEqual(argv[-1], run.MOUNT + 'Games/fixture.z64')
+        self.assertEqual(run.recipe('desmume', 'opengl', 'normal')[0], ['--3d-render=GL'])
+
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
             (run.ROOT / 'Emulators').mkdir()

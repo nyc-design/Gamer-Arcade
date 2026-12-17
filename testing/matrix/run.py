@@ -87,7 +87,13 @@ CASES = {
     'steam': ('G01', ''), 'repack': ('G02', ''), 'control': ('P01', ''),
 }
 FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
-SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan'}
+SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan',
+          'mupen64plus': 'opengl', 'desmume': 'opengl'}
+MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
+AMD64_FIXTURES = {
+    'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
+    'desmume': ('DeSmuME-0.9.13-2-anylinux-x86_64.AppImage', '87f91fac1701706a010b7e961c27da316e968a0b0e333ff99998e64464712149'),
+}
 CORES = {'retroarch': 'Cores/gambatte_libretro.so', 'retroarch32': 'Cores/sameboy-1.0.5_libretro.so'}
 RETROARCH_HASHES = {
     'darwin-arm64': {
@@ -188,7 +194,8 @@ def preflight(host, cases):
         if game:
             unconfigured = {'vita3k': 'Vita3K-{arch}', 'rpcs3': 'rpcs3-v0.0.44-20769-33afa21f_linux_aarch64' if MAC else 'rpcs3-v0.0.44-20769-33afa21f_linux64'}
             package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu='aarch64' if MAC else 'amd64')
-            for folder, expected in [('Games', game), ('Emulators', package + '.AppImage')]:
+            fixture = AMD64_FIXTURES.get(name) if host == 'windows-x86_64' else None
+            for folder, expected in [('Games', game), ('Emulators', fixture[0] if fixture else package + '.AppImage')]:
                 matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
                 if '/' in expected and present(ROOT / folder / expected):
                     matches = [ROOT / folder / expected]
@@ -201,7 +208,9 @@ def preflight(host, cases):
                     problems.append('wrong Dolphin 2609b guest package')
             if name == 'cemu' and MAC:
                 problems.append('ARM recompiler build required')
-            if name not in PACKAGES:
+            if fixture and 'Emulators' in locations and digest(locations['Emulators']) != fixture[1]:
+                problems.append('wrong amd64 fixture package')
+            if name not in PACKAGES and not fixture:
                 problems.append('validated launch recipe required')
         for relative in REQUIRED.get(name, []):
             if not present(ROOT / relative):
@@ -444,7 +453,7 @@ def recipe(name, api, speed):
                     '-C', 'Dolphin.Core.EmulationSpeed=' + ('0' if speed == 'uncapped' else '1'), '-C', 'Graphics.Settings.LogRenderTimeToFile=True', '-e'],
         'duckstation': ['-batch', '-fullscreen'], 'ppsspp': ['--fullscreen'], 'cemu': ['-f', '-g'], 'eden': ['-f', '-g'],
         'ryujinx': ['--fullscreen'], 'ares': ['--system', 'Nintendo 64', '--fullscreen', '--no-file-prompt'],
-        'pcsx2': ['-fullscreen', '-batch', '--'],
+        'pcsx2': ['-fullscreen', '-batch', '--'], 'desmume': ['--3d-render=GL'],
     }
     if name in CORES:
         return ['-f', '-L', MOUNT + CORES[name]], configs['retroarch']
@@ -601,10 +610,19 @@ def run_case(case, session):
         package = paths['Emulators']
         if package not in session['cached']:
             checksum = digest(package)
-            run('cache', {'packages': [{'path': '/Emulators/' + package.name, 'sha256': checksum, 'executable': True}]}, timeout=600)
+            if name in AMD64_FIXTURES and checksum != AMD64_FIXTURES[name][1]:
+                raise InvalidRun('fixture changed after preflight')
+            delivery = {'extract': True} if name == 'mupen64plus' else {'executable': True}
+            run('cache', {'packages': [{'path': '/Emulators/' + package.name, 'sha256': checksum, **delivery}]}, timeout=600)
             session['cached'][package] = checksum
         case['application_build'] = session['cached'][package]
-        argv = ['{package:' + case['application_build'] + '}', *arguments, MOUNT + 'Games/' + paths['Games'].name]
+        executable = '{package:' + case['application_build'] + '}'
+        if name == 'mupen64plus':
+            bundle = executable + '/' + MUPEN_BUNDLE
+            executable = bundle + '/mupen64plus'
+            arguments = ['--corelib', bundle + '/libmupen64plus.so.2', '--datadir', bundle, '--plugindir', bundle,
+                         '--gfx', bundle + '/mupen64plus-video-rice.so', '--fullscreen']
+        argv = [executable, *arguments, MOUNT + 'Games/' + paths['Games'].name]
     if name == 'dolphin':
         argv[1:1] = ['--user', profile]
     elif name in CORES:
@@ -768,6 +786,8 @@ def run_case(case, session):
                     cleanup.append('verify: ' + diagnostic(error))
             if cleanup:
                 case.update(status='INVALID', notes='; '.join([case.get('notes', 'interrupted'), *cleanup]))
+            if name == 'mupen64plus':
+                case['notes'] = case.get('notes', '') + '; requested Rice video plugin'
         if name == 'dolphin' and case['status'] == 'UNMATCHED':
             reader = FRAME_READER.read_text(encoding='utf8').replace('sys.argv[1]', repr(profile)).replace('sys.argv[2:]', repr([warmup, case['seconds']]))
             frames = run('action', phase='render_log', script=reader)
