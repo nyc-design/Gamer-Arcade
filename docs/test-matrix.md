@@ -4,7 +4,7 @@ Use [the central tracker](gaps.md) for current gaps and block ownership. This do
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
-The runner labels the new mount procedure `21-storage3`. The image and runtime still come from `testing/21-storage2.json`. To replay `21-storage2`, run the frozen checkout at `6d8b33e` in a separate worktree. Each runner verifies its own procedure digest and writes separate results.
+The runner labels the loopback boot procedure `21-loopback1`. The image and runtime still come from `testing/21-storage2.json`. To replay `21-storage3` or `21-storage2`, use separate worktrees at `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
 
 ## Reuse verification
 
@@ -34,7 +34,7 @@ Confirm the selected application renderer, the VM's actual encoder input, hardwa
 
 ## Run the harness
 
-Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
+Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state and loopback mocks on 18780 and 18791. The local probe connects to UDP `127.0.0.1:9777` so QEMU does not need inbound LAN access. It does not replace an installed agent.
 
 ```sh
 python -B testing/matrix/run.py check --lane gamer
