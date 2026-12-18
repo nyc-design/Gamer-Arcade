@@ -32,6 +32,18 @@ The `57ff2d7` Windows guest used `52fe127`, Eden `3726c5790d`, the same station 
 
 Six guest captures showed 0–3.98% visibility in the [central region](#station-gameplay-comparison-2026-12-18). Three bounded traces recorded 350 framebuffer transitions each. In one span two offscreen passes each submitted 184 draws with 487,620 vertices or indices. A third submitted 247 draws with 778,563. These counts establish that substantial geometry reached the OpenGL entry points, not that fragments survived or that the correct image reached the final composite. The first trace did not read attachment contents.
 
+The attachment observer sampled the same Windows stack. The launcher granted 4,096 MiB on its first boot. At tick 130 the guest had no available memory or free swap. The kernel reported killing Eden before the readback window. The requested 5,120 MiB is a ceiling, not a guarantee. This run supplies no picture evidence.
+
+With 5,120 MiB the observer read the central 60% of the middle row of large attachments. The 247-draw pass produced varying depth and nonzero color in three outputs. A later 1920×1080 floating-point image had 1,114 of 1,152 samples above 0.047 in at least one RGB channel. After a 1×1 pass and a 32×32 pass, a three-vertex draw to an eight-bit RGBA target produced zero RGB across the sampled span. The later overlay target also had a black center. This localizes the search to a late stage rather than absent geometry or encoding. It does not yet identify the input views of the three-vertex draw.
+
+This run did not establish continued game progress. All six guest captures had a black center and the same overall visible fraction. The rendering trace stopped growing and a guest CPU thread stayed busy. The restore and export matched the original save. Keep the earlier changing-overlay recording as the uninstrumented reference.
+
+A separate metadata capture matched the actual texture views by their underlying storage. The three-vertex composite bound a view of the floating-point image and a view of a layered 32×32×32 `RGB10_A2` texture. A 96-vertex draw produced that texture without an active geometry shader. The output mask enabled all four channels. The later readback trigger missed the draw because submissions had stopped. Moving the trigger earlier sampled a different sequence of draws. Neither run proves the contents of the sampled three-dimensional view. Both preserved the save.
+
+An independent OpenGL control drew 96 vertices to generate a 32³ `RGB10_A2` gradient. A second draw sampled each slice into a 32×32 RGBA output. Each case ran in a fresh process without a warm-up clear. The hardware path returned 1,024 incorrect output pixels. Both the direct storage and two-view cases retained all 32,768 uploaded marker values. The uninitialized case read back zeros throughout. On the same guest, separate llvmpipe controls matched all 32,768 gradient values and 1,024 output pixels in each case. The software controls check the test, not the platform.
+
+No layer showed a successful write. The result is consistent with the [fresh draw failure](#direct-windows-vulkan-draw-2026-12-18), not proof of a layer selection failure or of Eden’s cause. The hardware path remains required.
+
 ## Station gameplay comparison, 2026-12-18
 
 On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.
@@ -114,6 +126,21 @@ Two Windows boots of `57ff2d7` with renderer `52fe127` reproduced the [missing f
 Host validation on the second boot reported `VUID-01446` in both cases. The renderer requested a `SYNC_FD` export fence for queue completion when the device reported `OPAQUE_WIN32`. Compare a valid internal fence against the original no-clear draw and query sequence. The shared error does not establish the cause of either the missing point or the black OpenGL scene. Both VMs shut down. Background GPU activity excludes timing conclusions.
 
 [PR #57](https://github.com/nyc-design/Gamer-Arcade/pull/57) at `378167a` keeps native descriptor exports but no longer requests them for translated Windows queue completion fences. Its regression failed on the previous allocator and passed all four combinations on the candidate. The lock validated 57 patches. The local sanitizer could not start on either revision. The [CI worker and renderer](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) passed. The original transfer failed. [The subsequent hardware comparison](#windows-queue-fence-validation-2026-12-18) used the same artifact.
+
+## Windows virtual CPU sampling, 2026-12-18
+
+The `57ff2d7` guest used renderer `52fe127`, 4,096 MiB and the configured Dolphin replay. Both trials verified the DLL hash and the loaded path. Each had one mapped Vulkan client on a 640×480 output. The second trial changed only the virtual CPU ceiling from eight to four in a private boot procedure. The guest confirmed the processor count. Neither run changed a production default.
+
+The observer sampled Linux thread scheduling counters every 250 ms. The table covers 54.75 seconds starting 30 seconds after observing the CPU thread. Queued time counts time runnable but waiting for CPU inside the guest. The CPU and video threads can run concurrently.
+
+| Virtual CPUs | CPU thread running | CPU thread queued | Video thread running | Video thread queued |
+|---|---:|---:|---:|---:|
+| 8 | 52.751 s | 0.892 s | 15.459 s | 1.559 s |
+| 4 | 52.919 s | 0.636 s | 14.484 s | 3.522 s |
+
+The host sampled QEMU thread states at a median interval of 31 ms. During the eight-CPU window, 1,733 samples fell between two runnable observations of the guest CPU thread on the same virtual processor. The corresponding WHPX thread appeared running in 1,696, waiting in 36 and on standby in one. None showed ready. The four-CPU run had 1,277 running observations out of 1,607. The guest CPU thread moved across all four processors, so equal endpoints do not establish continuous placement. These snapshots cannot measure short waits, hypervisor exits or useful guest work. Windows exposed the counter category for virtual processors but returned no guest runtime instance during the replay.
+
+No other GPU process appeared in the overlapping samples. Both complete logs contained desktop or system GPU activity outside that overlap, so neither trial qualifies for performance scoring. The game reported 188.18 and 198.35 frames per second respectively, but the 95th percentile frame interval went from 6.796 to 6.858 ms. These were single, unmatched local runs without synchronized native or stream endpoints. Do not infer a speedup. Four processors increased the video thread’s queued time. The evidence does not support changing the launcher or attributing the deficit to sustained host scheduler starvation.
 
 ## Windows rendering and delivery checkpoint, 2026-12-18
 
