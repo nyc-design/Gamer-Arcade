@@ -43,6 +43,7 @@ Every lead and subagent must read and follow the [delivery standard](docs/delive
 - Check the application's `/proc/<pid>/maps` after graphics startup. A sharun AppImage can load its own Mesa even when the system Zink probe passes. Never use `/usr` as `SHARUN_MESA_PATH` because it also overrides unrelated libraries.
 - Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Check coordinates after disconnect because a window can be on the right workspace but outside the visible output.
 - Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the upstream probe's `--pad-soak` to check streamed input.
+- For camera checks, bind the sticks from SDL's mapping and sample `EVIOCGABS` on the game-facing broker device alongside guest pictures. A face-button binding does not bind the sticks.
 - Recheck gamepad devices after stream connection. A display can be ready before the broker gamepad appears. Verify application input separately from broker events.
 - For [E05](docs/arcade-status.md#cemu-controller-profile-2026-12-18), use the full identifier from bundled SDL3 in the player profile. Do not apply another emulator’s identifier normalization.
 - Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.

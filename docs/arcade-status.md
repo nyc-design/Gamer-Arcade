@@ -18,7 +18,19 @@ At `6af00c9`, Zink marks Layer flat in the same fragment input switch as ViewInd
 
 Eden's OpenGL SPIR-V replay showed dialogue and movement instructions over broad bands of color, not the detailed Vulkan station. The last two guest samples had identical fingerprints. In the three later stream intervals, the center was entirely lit but had zero median change. The earlier Vulkan recording had 3.15% to 35.32% median change across those intervals. The recordings were not synchronized. Face buttons registered in 97 observation windows, but the observer did not check analog axes. The restored and exported save matched. The guest flushed, unmounted and stopped. The matched collector omitted the guest journal, so a clean journal is unverified.
 
-Windows packaging of the corrected candidate remains pending. Before attributing the static picture to the renderer, compare the same controlled camera input on Vulkan and OpenGL SPIR-V from the same save. Verify guest axis values and frame changes outside the overlays. Neither the hardware probe nor the menu text establishes gameplay.
+### Matched station camera input, 2026-12-18
+
+On M4, the private replay at `b912256` used the same `ebfee51` package, `57ff2d7` image, corrected Mesa build, 4,608 MiB guest allocation and restored save on both APIs. The previous trial bound only face buttons. The new temporary profile bound both sticks using SDL's reported mapping. After the stream probe stopped sending pad snapshots, the guest replay neutralized the source pad and sent the same button sequence followed by two 14-second horizontal camera holds separated by eight seconds at rest. This tests guest input, not automatic profile setup or end-to-end streamed controls.
+
+Eden held the broker device during both holds. On each API `EVIOCGABS` reported a range of −32,768 to 32,767. Every interior sample read +27,000 during the right hold and −27,000 during the left hold. The other stick axes stayed neutral. Each run captured 141 time-stamped pictures from the guest stream output. The comparison used the middle 60% of the width and 20% to 56% of the height to exclude the prompts.
+
+On Vulkan (`backend=1`), the median fraction of center pixels changing by more than 20 grayscale levels was 63.31% and 65.76% during the holds, versus 0.08% to 1.17% at rest. Matching guest pictures to the decoded HEVC stream confirmed that the background reversed direction. All 194 tracked movements above 0.35 pixels went left during the right hold. All 216 went right during the left hold. No neutral interval crossed that threshold.
+
+On OpenGL SPIR-V (`backend=4`), all 124 guest pictures after 104 seconds were byte-identical in RGB, including the prompts. The last distinct sample preceded the 35-second capture, well before the camera sequence. The station remained banded. Missing guest stick events cannot explain this result. The pictures do not establish that Eden kept submitting frames or consumed the events on OpenGL.
+
+Both runs verified the loaded host and guest libraries. Neither host log showed a Venus refusal. The guest journal scans found no matching crash, device-loss or out-of-memory reports. The existing Vulkan feature and format errors and OpenGL filter warning remain. Both exports matched the restored save. Both guests flushed, unmounted and stopped. This was not a benchmark or a new save test.
+
+Windows packaging and hardware verification remain pending. On M4, check whether OpenGL draws and presents continue after the station first appears. If submission stops, identify the blocked operation. Otherwise compare the first static attachment with its producer before changing the driver.
 
 ## Cemu controller profile, 2026-12-18
 
