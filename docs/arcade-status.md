@@ -10,7 +10,7 @@ With Metal validation enabled, the retained M4 driver `f354431a` reported plain 
 
 Venus requested `MTLTEXTURE` for image queries and creation but `MTLHEAP` for allocation and export. The driver reported the handles as incompatible. Direct dedicated texture export failed with `VK_ERROR_INVALID_EXTERNAL_HANDLE` for modifier and optimal images, even without input attachments. Heap exports passed. These direct controls did not test Venus transfers. Keep the [package gate](#clean-mac-package-gate-2026-12-17) in force.
 
-The follow-up on `fix/mac-image-contract` made Venus use `MTLHEAP` consistently. Both drivers retained the guest DMA-BUF masks and rejected a two-layer LINEAR modifier image. The signed renderer loaded in a fresh M4 g9 guest. Zink passed cross-context pixel readback and the VM shut down. MoltenVK passed 128 unchanged image cases. KosmicKrisp still disagreed on the same four refusals, including two queries without external memory. No package was produced.
+The [follow-up at `0af0dc14`](https://github.com/nyc-design/Gamer-Arcade/commit/0af0dc1491d51093c6c038ff4cc7f2ec77192e97) made Venus use `MTLHEAP` consistently. Both drivers retained the guest DMA-BUF masks and rejected a two-layer LINEAR modifier image. The signed renderer loaded in a fresh M4 g9 guest. Zink passed cross-context pixel readback and the VM shut down. MoltenVK passed 128 unchanged image cases. KosmicKrisp still disagreed on the same four refusals, including two queries without external memory. No package was produced.
 
 ## Windows rendering and delivery checkpoint, 2026-12-18
 
@@ -18,7 +18,17 @@ The Windows comparison reused the recorded `g8` Vulkan replay and scheduler trac
 
 In render-log intervals 5,001–15,000 the guest averaged 4.884 ms per frame at 1× and 4.930 ms at 3×. Median QEMU 3D activity increased from 27.4% to 63.9%. That pattern warrants checking CPU execution and scheduling before GPU tuning. The intervals are not synchronized by scene. Desktop composition contaminated the native samples. The streamed probe included startup and did not cover the same interval as the application log. None of these numbers establishes a speed gain or a delivery ratio.
 
+## Windows 32-bit graphics, 2026-12-18
+
+Two boots used the existing amd64 `4210cf6` disk and the pinned `gamer-runtime-windows-fec7df5` without an override. The loaded renderer hash matched on both boots. Both ELF32 applications opened the render node and loaded the image's 32-bit graphics libraries. Only application windows were sampled.
+
+`glxgears32` used accelerated virgl on the Radeon. Two 640×480 samples showed red, green and blue gears at different positions. `vkgears32` loaded the Venus driver on the Radeon. The process was alive and its window was mapped, but both 34,240-pixel samples matched an all-black reference. Window readback alone does not distinguish rendering, presentation and capture failures. Check direct 32-bit Vulkan readback and a matched 64-bit presentation control on the same disk. Do not rebuild for these checks.
+
+GPU prechecks were clear. The Vulkan run included intermittent system copies. Neither run measured performance. Both VMs shut down and no QEMU process or mock listener remained.
+
 ## Integrated host checks, 2026-12-18
+
+[Run 50219134829](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50219134829) passed the worker and Windows renderer build on #54. Publication was skipped.
 
 The Windows recipe, attributes and workflow match the tested source at `52fe127` from [run 50084505156](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50084505156). Both renderer and worker jobs passed. See [resource imports](#windows-resource-imports-2026-12-17) and [stream controls](#plain-g8-streams-2026-12-17). The full distributable was not tested or published. The integrated source lock validated 56 patches. All 12 image and 32 matrix tests passed. The Linux `--prepare` check validated 17,078 bytes of startup metadata without requesting a VM. No Linux hardware result is implied.
 
