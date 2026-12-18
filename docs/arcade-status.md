@@ -30,7 +30,15 @@ On OpenGL SPIR-V (`backend=4`), all 124 guest pictures after 104 seconds were by
 
 Both runs verified the loaded host and guest libraries. Neither host log showed a Venus refusal. The guest journal scans found no matching crash, device-loss or out-of-memory reports. The existing Vulkan feature and format errors and OpenGL filter warning remain. Both exports matched the restored save. Both guests flushed, unmounted and stopped. This was not a benchmark or a new save test.
 
-Windows packaging and hardware verification remain pending. On M4, check whether OpenGL draws and presents continue after the station first appears. If submission stops, identify the blocked operation. Otherwise compare the first static attachment with its producer before changing the driver.
+### Station submission stall, 2026-12-18
+
+On M4 with `04de7bd`, the same corrected Mesa and the same package, image and save, a private OpenGL SPIR-V trial sampled draw calls, Gallium's hidden frame counter and thread stacks. The trial did not repeat the matched camera run. The last sampled composite had nonzero RGB in all 32 volume layers. The draw counter last advanced at about 27 seconds. Gallium emitted 28 updates and stopped. All 14 guest captures from 29 through 68 seconds were identical. The counters track submission, not completed host presents.
+
+At 40, 48 and 64 seconds the drawing thread waited in `pthread_mutex_lock` inside Eden, not in Mesa or a presentation call. `CPUCore_0` ran for 31.9 of the 32 seconds between two scheduler samples. Its stacks repeatedly showed the same interval traversal. Matching the stripped arm64 executable against Eden `3726c5790d` indicates that `RasterizerOpenGL::OnCPUWrite` holds the buffer cache lock while `BufferCache::IsRegionGpuModified` walks `RangeSet::ForEachInRange`. The GPU thread requested the same lock offset. This identifies the wait, not what caused the traversal to stop making progress or why the picture was already banded.
+
+A separate trial selected Eden's existing Dynarmic CPU backend instead of native code execution. All 36 pictures were identical and the GPU thread waited at a different call site. The control did not reach a moving station. Neither trial justifies a CPU default change or another Mesa patch. Both verified the loaded host and guest libraries, found no Venus refusals or matching journal faults, preserved the save, flushed, unmounted and stopped.
+
+Windows build `12900` finished with the corrected patch. The trial needed 6,950 MiB but only 3,207 MiB was available. No guest started. Package extraction, loaded renderer and driver verification, layered pixels and station gameplay remain unverified. Production is unchanged.
 
 ## Cemu controller profile, 2026-12-18
 
