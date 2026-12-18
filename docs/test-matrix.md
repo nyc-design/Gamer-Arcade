@@ -4,6 +4,14 @@ The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` a
 
 The runner labels the new mount procedure `21-storage3`. The image and runtime still come from `testing/21-storage2.json`. To replay `21-storage2`, run the frozen checkout at `6d8b33e` in a separate worktree. Each runner verifies its own procedure digest and writes separate results.
 
+## Reuse verification
+
+Before a run, name the decision the result will change. Compare the relevant files and inputs with the last [recorded run](arcade-status.md). For example, `git diff <tested-revision> HEAD -- image procedures testing` shows whether a documentation commit changed those inputs. Check the actual package, runtime, procedure digest, host and fixture identities where relevant. Reuse the matching evidence, including failures. Do not rebuild an unchanged image to reproduce a known failure after compaction.
+
+Use the existing component tests and the smallest applicable [matrix selection](#run-the-harness). Use `--resume` only for matching checkpoints. Run missing, affected or mandatory checks, including the required repetitions for scored results. Rerun contaminated samples rather than counting them. If no existing test answers a blocking question, identify the missing assertion first. Prefer extending a shared test over another private script. Keep one-off diagnostics bounded and stop once they distinguish the causes.
+
+Record what passed, failed or remains untested in the same PR while the evidence is available. Separate the change's merge requirements from [release scoring](#scoring-and-records). For example, a successful 32-bit loader check does not prove a 32-bit draw. Neither check establishes Steam gameplay or 95% streaming throughput.
+
 ## Run the harness
 
 Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.

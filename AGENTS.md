@@ -4,6 +4,14 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 
 **Implementation:** The December 17 cross-host review cleared shared platform fixes. Keep the original [paired matrix](docs/test-matrix.md) evidence private and separate from new candidates. Update [gaps](docs/gaps.md) and the status page after tests. Do not claim OS coverage without a second machine and GPU vendor.
 
+## Finish work before starting more
+
+- Start from `origin/main`, not the local `main` checkout. On resume, read the [verification record](docs/arcade-status.md), the relevant PR and its reviews. Identify the first unmet requirement before running anything.
+- Use the [existing suite](docs/test-matrix.md#reuse-verification) by default. Reuse valid results and built artifacts. A new chat, compaction, draft label or documentation edit does not invalidate a test.
+- Verify each change while working on it. Record the tested revision, affected inputs, results and remaining checks in the PR and status page. Keep private evidence off the public repo.
+- Merge each completed PR into `main` through GitHub as soon as its checks and reviews pass. Verify the merge on `origin/main`. Never wait for unrelated release criteria, bypass checks or push directly to `main`.
+- Finish or consolidate overlapping changes before opening another PR. Report newly working games, input, saves, reloads and matched performance against the prior baseline. Distinguish those results from builds and diagnostics.
+
 ## Platform rules
 
 - This repo is public. Commit only mock credentials and test keys. Never publish tokens, session URLs or user files.
