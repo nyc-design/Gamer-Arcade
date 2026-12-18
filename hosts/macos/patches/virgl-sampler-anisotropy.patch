@@ -1,0 +1,18 @@
+--- a/src/venus/vkr_image.c
++++ b/src/venus/vkr_image.c
+@@ -952,4 +952,15 @@
+       ycbcr ? vkr_sampler_ycbcr_conversion_from_handle(ycbcr->conversion) : NULL;
+    const uint8_t planes = conversion ? conversion->planes : 0;
++   /* A sampler must still be created for out-of-range guest anisotropy. Bound the
++    * decoded request before the driver rounds up to an invalid Metal descriptor. */
++   if (args->pCreateInfo->anisotropyEnable) {
++      const struct vkr_device *dev = vkr_device_from_handle(args->device);
++      const float maximum = dev->physical_device->properties.limits.maxSamplerAnisotropy;
++      VkSamplerCreateInfo *info = (VkSamplerCreateInfo *)args->pCreateInfo;
++      if (!(info->maxAnisotropy >= 1.0f)) /* Includes NaN. */
++         info->maxAnisotropy = 1.0f;
++      else if (info->maxAnisotropy > maximum)
++         info->maxAnisotropy = maximum;
++   }
+    struct vkr_sampler *sampler = vkr_sampler_create_and_add(dispatch->data, args);
+    if (sampler)

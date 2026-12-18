@@ -512,6 +512,31 @@ class MatrixTests(unittest.TestCase):
         self.assertIn('startup 11.0 s exceeded probe allowance 10 s', case['notes'])
         self.assertTrue(session['clean'])
 
+    def test_capture_evidence_keeps_earlier_fallbacks_and_omits_journal_text(self):
+        script = Path(__file__).with_name('stream_path.py')
+        for messages, paths, peak, cpu in [
+            ('', [], None, False),
+            ('direct wayland capture: the compositor fills our dmabufs', ['wayland-dmabuf'], None, False),
+            ('capture pipeline resolved: dmabuf-passthrough → amd-intel\ncapture wire-pts provenance cpu_fallbacks=0',
+             ['dmabuf-passthrough'], 0, False),
+            ('capture wire-pts provenance cpu_fallbacks=4\ncapture wire-pts provenance cpu_fallbacks=0', [], 4, False),
+            ('it falls back to the CPU capture path', ['cpu'], None, True),
+            ('capture pipeline resolved: cpu → software\ndirect wayland capture: the compositor fills our dmabufs',
+             ['cpu', 'wayland-dmabuf'], None, True),
+            ('capture pipeline resolved: private\nencode behind cadence capture=\x1b[31m"cpu"\x1b[0m',
+             ['cpu', 'unknown'], None, True),
+        ]:
+            journal = 'private native VAAPI encode session open\n' + messages
+            with (self.subTest(messages=messages), patch.object(subprocess, 'run', return_value=Mock(stdout=journal, returncode=0)),
+                  patch('sys.stdout', new_callable=io.StringIO) as output):
+                runpy.run_path(str(script))
+                self.assertNotIn('private', output.getvalue())
+                evidence = json.loads(output.getvalue().removeprefix('::result:: '))
+                self.assertEqual(evidence['capture_paths'], paths)
+                self.assertEqual(evidence['vaapi_opens'], 1)
+                self.assertEqual(evidence['cpu_fallbacks_peak'], peak)
+                self.assertEqual(evidence['cpu_path_reported'], cpu)
+
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
         summary = ('screen stream complete frames=1\nstream complete (capture latency; skew_corrected=true means valid) '

@@ -1,0 +1,84 @@
+--- a/app/runtime/Tests/virgl/test-venus-image-limits.c
++++ b/app/runtime/Tests/virgl/test-venus-image-limits.c
+@@ -45,6 +45,6 @@
+ /* what a case saw: the child's exit status */
+-enum { WORKS = 10, REFUSED = 11, FATAL = 12, SKIP = 13, BROKEN = 2 };
++enum { EXPECTED_REFUSAL = 14, WORKS = 10, REFUSED = 11, FATAL = 12, SKIP = 13, BROKEN = 2 };
+ /* what a case must see */
+ enum { E_WORKS, E_REFUSED, E_FATAL, E_NOT_WORKS, E_REFUSED_KK, E_WORKS_OR_SKIP, E_FATAL_OR_SKIP,
+-       E_REFUSED_OR_SKIP, E_WORKS_MVK, E_FATAL_ONLY };
++       E_REFUSED_OR_SKIP, E_WORKS_MVK, E_FATAL_ONLY, E_MODIFIER };
+ /* the _OR_SKIP ones (a DISJOINT two-plane image) may skip on MoltenVK only, never on
+@@ -94,5 +94,5 @@
+    static const struct vkr_renderer_callbacks cbs = { .retire_fence = retire };
+-   if (!vkr_renderer_init(VKR_RENDERER_THREAD_SYNC | VKR_RENDERER_ASYNC_FENCE_CB, &cbs))
++   if (!ctx && !vkr_renderer_init(VKR_RENDERER_THREAD_SYNC | VKR_RENDERER_ASYNC_FENCE_CB, &cbs))
+       broken("vkr_renderer_init");
+-   ctx = vkr_context_create(1, retire, 4, "test");
++   ctx = vkr_context_create(ctx ? 2 : 1, retire, 4, "test");
+    if (!ctx)
+@@ -132,2 +132,3 @@
+       has_maintenance5 |= !strcmp(pdev->extensions[i].extensionName, maintenance5);
++   const char *extensions[] = { VK_EXT_IMAGE_DRM_FORMAT_MODIFIER_EXTENSION_NAME, maintenance5 };
+    VkDeviceCreateInfo dci = { .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+@@ -137,2 +138,6 @@
+                               .pEnabledFeatures = &features };
++   if (pdev->EXT_image_drm_format_modifier) {
++      dci.enabledExtensionCount++;
++      dci.ppEnabledExtensionNames = extensions;
++   }
+    VkDevice device_id = (VkDevice)(uintptr_t)3;
+@@ -885,4 +890,4 @@
+    /* the bug and the root cause (#598): Zink's linear render target */
+-   { "zink-linear", E_REFUSED_KK },
+-   { "zink-query", E_REFUSED_KK },
++   { "zink-linear", E_MODIFIER },
++   { "zink-query", E_MODIFIER },
+    /* the same with EXTENDED_USAGE (Mesa 26.3's Zink, X11 windows): KosmicKrisp's own query
+@@ -890,3 +895,3 @@
+    { "zink-extended", E_REFUSED_KK },
+-   { "zink-extended-modifier", E_REFUSED_KK },
++   { "zink-extended-modifier", E_MODIFIER },
+    { "zink-extended-query", E_REFUSED_KK },
+@@ -936,3 +941,3 @@
+    { "devreq-linear-d32", E_REFUSED },
+-   { "devreq-zink", E_REFUSED_KK },
++   { "devreq-zink", E_MODIFIER },
+    { "devreq-wsi", E_WORKS },
+@@ -1037,1 +1042,2 @@
++#include "venus-image-content.inc"
+ static int run_case(const char *name)
+@@ -1470,2 +1476,3 @@
+ {
++   if (status == EXPECTED_REFUSAL) return "refused (emulated modifier)";
+    switch (status) {
+@@ -1485,3 +1492,20 @@
+    if (argc == 2) {
+-      const int status = run_case(argv[1]);
++      int status = run_case(argv[1]);
++      for (size_t index = 0; index < sizeof(cases) / sizeof(cases[0]); index++) {
++         if (cases[index].expect != E_MODIFIER || strcmp(argv[1], cases[index].name))
++            continue;
++         if (pdev->EXT_image_drm_format_modifier) {
++            VkImageCreateFlags flags = !strcmp(argv[1], "zink-extended-modifier")
++               ? VK_IMAGE_CREATE_EXTENDED_USAGE_BIT | VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
++            status = status == WORKS ? shared_image_content(flags) : BROKEN;
++         } else {
++            VkFormatProperties plain = { 0 };
++            pdev->proc_table.GetPhysicalDeviceFormatProperties(pdev->base.handle.physical_device, BGRA, &plain);
++            bool allowed = (plain.linearTilingFeatures & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) != 0;
++            if (status != (allowed ? WORKS : REFUSED))
++               status = BROKEN;
++            else if (!allowed)
++               status = EXPECTED_REFUSAL;
++         }
++      }
+       fflush(stdout);
+@@ -1492,2 +1516,2 @@
+-   /* the driver first: KosmicKrisp must refuse Zink's image, MoltenVK may make it */
++   /* Identify the driver for unrelated legacy expectations. Modifier cases check capabilities in the child. */
+    int kk = -1, failures = 0;
+@@ -1545,2 +1569,3 @@
+       switch (c->expect) {
++      case E_MODIFIER: ok = got == WORKS || got == EXPECTED_REFUSAL; break;
+       case E_WORKS: ok = got == WORKS; break;
