@@ -1,0 +1,14 @@
+Keep the encoder guard statistics distinct from Venus's " refused: " diagnostic.
+The renderer's command tests use that diagnostic to identify rejected commands.
+
+--- a/src/kosmickrisp/vulkan/kk_cmd_buffer.c
++++ b/src/kosmickrisp/vulkan/kk_cmd_buffer.c
+@@ -502,7 +502,7 @@
+    mtl_encoder_guard_stats(&g);
+    fprintf(stderr,
+            "[LIMINA-KK-GUARD] periodic encoder guard: checks=%llu untracked=%llu | bad: "
+-           "null=%llu ended=%llu released=%llu | refused: handout=%llu close=%llu | "
++           "null=%llu ended=%llu released=%llu | guard-refusals: handout=%llu close=%llu | "
+            "encoders=%llu table=%u/%u | context: %s born-broken=%llu died=%llu swapped=%llu "
+            "alloc-mismatch=%llu skipped=%llu\n",
+            (unsigned long long)g.checks, (unsigned long long)g.untracked,
