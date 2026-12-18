@@ -13,6 +13,8 @@ The M4 loaded the same Eden station save in fresh VMs with the `57ff2d7` disk an
 
 Each completed load provided 98 samples at two-second intervals. With 6,656 MiB, the lowest available guest memory rose from 492,872 to 1,179,632 KiB. With 3,584 MiB and no read buffer, rclone stayed present through the last sample. All three completed loads reached dialogue over a black scene, preserved the restored save digest and shut down. These checks do not establish gameplay or remote read performance.
 
+The Windows 5800H booted the amd64 `57ff2d7` disk and ran the generated mount from `8173c23`. Two open handles sought to different offsets in a 384,256-byte fixture. Both ranges and a full reread matched. The guest uploaded a copy, flushed and unmounted. The SHA-256 digest matched on the server and through a new mount. The VM shut down cleanly. This was a local WebDAV test, not a network latency or upload failure test.
+
 Six storage and 32 matrix unit tests passed locally. The generated mount test failed before the change and passed afterward. Keep the frozen `21-storage2` procedure digest unchanged. Test new mounts separately from those results.
 
 ## Eden on Vulkan, 2026-12-17
