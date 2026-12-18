@@ -29,9 +29,9 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# The mount procedure changed, but the image and runtime files still match the storage2 manifest.
-CANDIDATE = '21-storage3'
-PROCEDURE_DIGEST = 'fb95182bd943104d8c4b9e0b06c19cf4a3e5bf203573b427fb5c451902a48895'
+# Only the procedure set changed. The image and runtime files still match the storage2 manifest.
+CANDIDATE = '21-loopback1'
+PROCEDURE_DIGEST = '8b2bcf5051d6977459457a7bafdd37985cb1e8fd9c2188def9ec95ea3eb697b6'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
@@ -186,7 +186,7 @@ def preflight(host, cases):
             shared.append('matrix state busy; inspect prior session')
         with socket.socket(type=socket.SOCK_DGRAM) as stream_port:
             try:
-                stream_port.bind(('', 9777))
+                stream_port.bind(('127.0.0.1', 9777))
             except OSError:
                 shared.append('stream port busy; check for an existing VM')
         if not BASE.exists() or shutil.disk_usage(BASE).free < 10 * 2**30:
@@ -425,7 +425,8 @@ def connect(stack, environment):
         time.sleep(0.5)
     else:
         raise InvalidRun('isolated agent offline')
-    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(RUNTIME)}, timeout=300)
+    boot = run('boot', {'image_dir': str(BASE / 'image'), 'runtime_dir': str(RUNTIME),
+                        'local_stream_only': True}, timeout=300)
     stack.callback(run, 'shutdown', timeout=120)
     run('mount', {'webdav_url': 'http://10.0.2.2:18791', 'synced_folders': ['/outputs/captures']}, secrets={'webdav_token': 'test-token'})
     stack.callback(run, 'unmount')

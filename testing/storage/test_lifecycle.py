@@ -34,6 +34,32 @@ class LifecycleTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {'GAMER_STATE_DIR': str(self.state), 'GAMER_PARAMETERS': ''}))
         self.enterContext(patch('sys.stdout', new_callable=io.StringIO))
 
+    def test_stream_forward_is_local_only_when_requested(self):
+        self.descriptor.unlink()
+        for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2', 'vm/key', 'vm/key.pub'):
+            (self.state / name).touch()
+        (self.state / 'bin').mkdir()
+        options = self.state / 'boot.json'
+        self.enterContext(patch.dict(os.environ, GAMER_PARAMETERS=str(options)))
+        self.enterContext(patch('platform.system', return_value='Darwin'))
+        self.enterContext(patch('platform.machine', return_value='arm64'))
+        host = self.enterContext(patch('subprocess.run'))
+        host.side_effect = [subprocess.CompletedProcess([], 0, str(value)) for value in (16 * 2**30, 8, 60) * 2]
+        self.enterContext(patch('shutil.disk_usage')).return_value.free = 12 * 2**30
+        launch = self.enterContext(patch('subprocess.Popen', side_effect=InterruptedError))
+        socket = self.enterContext(patch('socket.socket'))
+        socket.return_value.getsockname.return_value = ('192.0.2.10', 0)
+        socket.return_value.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 2222)
+        for extra, address in [({'local_stream_only': True}, '127.0.0.1'), ({}, '192.0.2.10')]:
+            with self.subTest(address=address):
+                options.write_text(json.dumps(dict(runtime_dir=str(self.state), image_dir=str(self.state), **extra)))
+                with self.assertRaises(InterruptedError):
+                    runpy.run_path(str(SCRIPTS / 'boot.py'))
+                self.assertIn(f'user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=udp:{address}:9777-:9777',
+                              launch.call_args.args[0])
+                if extra:
+                    socket.return_value.connect.assert_not_called()
+
     def test_cleanup_is_scoped_and_repeatable(self):
         keep = [self.state / 'vl.abc123', self.snapshots / 'notes', self.snapshots / 'vl.abc123.log']
         for path in keep:

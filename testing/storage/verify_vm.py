@@ -21,7 +21,7 @@ repository = Path(__file__).resolve().parents[2]
 windows = os.name == 'nt'
 subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/build.py'], check=True, capture_output=True)
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
-    check.bind(('0.0.0.0', 9777))
+    check.bind(('127.0.0.1', 9777))
 
 default_runtime = base / 'runtime'
 if windows:
@@ -33,7 +33,8 @@ runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', default_runtime)).resolv
 state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
 print('Private test state:', state.name, flush=True)
 parameters = state / 'parameters.json'
-parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime), 'data_disk_gb': 8}))
+parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime),
+                                  'data_disk_gb': 8, 'local_stream_only': True}))
 environment = dict(os.environ, GAMER_STATE_DIR=str(state), GAMER_PARAMETERS=str(parameters), PYTHONUTF8='1')
 descriptor = state / 'environment.json'
 snapshots = state / 'vm/snapshots'
@@ -122,6 +123,7 @@ for cycle in range(3):
     details = json.loads(descriptor.read_text())
     crashed = False
     try:
+        assert details['stream_address'] == '127.0.0.1', 'storage test exposed the stream to the network'
         if windows:
             active = list(snapshots.glob('vl.*'))
             assert len(active) == 1 and active[0].stat().st_size > 0, 'snapshot not isolated'

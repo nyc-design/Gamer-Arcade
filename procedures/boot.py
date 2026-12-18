@@ -12,7 +12,8 @@ docs/release-manifest.md); boot downloads the image and the VM runtime it lists 
 checks every SHA-256, and keeps them in the agent's state folder. `runtime_dir` (the VM runtime;
 its `bin` holds QEMU) and `image_dir` (vmlinuz, initramfs.img, rootfs.qcow2) name folders that are
 already on the machine and take the place of the manifest's entry. Optional: `maximum_memory_mb` (default: no limit beyond what the machine can give), `data_disk_gb`
-(default 64), `show_window`.
+(default 64), `show_window`. Set `local_stream_only` to true for a client on the host itself.
+This binds the stream forward to loopback instead of the default network adapter.
 """
 
 import base64
@@ -286,7 +287,7 @@ if "maximum_memory_mb" in values:
 if memory_mb < 3072:
     fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. {facts.get('memory_advice') or 'Close other programs, or end another session on this arcade.'}")
 cpus = min(8, facts["cpus"])  # the guest gains nothing beyond 8 today
-address = stream_address()
+address = "127.0.0.1" if values.get("local_stream_only") else stream_address()
 if address is None:
     fail("This machine has no network connection with a default route.")
 

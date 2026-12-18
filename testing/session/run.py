@@ -177,6 +177,7 @@ try:
     step("the arcade is online once the agent subscribed", online)
 
     boot_parameters = {name: value for name, value in (("runtime_dir", options.runtime_dir), ("image_dir", options.image_dir)) if value}
+    boot_parameters['local_stream_only'] = True
     if options.manifest:
         manifest = Path(options.manifest).resolve()
         boot_parameters.update(manifest_url=manifest.as_uri(), manifest_sha256=hashlib.sha256(manifest.read_bytes()).hexdigest())
