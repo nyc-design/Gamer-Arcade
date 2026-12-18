@@ -34,6 +34,7 @@ Read the [platform goal](docs/runtime-architecture.md), then the [central tracke
 - Check the application's `/proc/<pid>/maps` after graphics startup. A sharun AppImage can load its own Mesa even when the system Zink probe passes. Never use `/usr` as `SHARUN_MESA_PATH` because it also overrides unrelated libraries.
 - Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Check coordinates after disconnect because a window can be on the right workspace but outside the visible output.
 - Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the upstream probe's `--pad-soak` to check streamed input.
+- Recheck gamepad devices after stream connection. A display can be ready before the broker gamepad appears. Verify application input separately from broker events.
 - Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
 - A changed procedure set needs a new `CANDIDATE` and `PROCEDURE_DIGEST` in `testing/matrix/run.py`. Never relabel an earlier result or accept two digests under one ID.
 - Compare mount memory at the same guest RAM size. Set `maximum_memory_mb` for the trial and check the actual allocation because the launcher can give less.
