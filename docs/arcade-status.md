@@ -40,9 +40,15 @@ This run did not establish continued game progress. All six guest captures had a
 
 A separate metadata capture matched the actual texture views by their underlying storage. The three-vertex composite bound a view of the floating-point image and a view of a layered 32×32×32 `RGB10_A2` texture. A 96-vertex draw produced that texture without an active geometry shader. The output mask enabled all four channels. The later readback trigger missed the draw because submissions had stopped. Moving the trigger earlier sampled a different sequence of draws. Neither run proves the contents of the sampled three-dimensional view. Both preserved the save.
 
+Triggering on the 96-vertex layered draw itself captured the texture and its sampled view. Both contained zero RGB across all 32,768 texels and exactly 1,024 nonzero alpha values. The alpha count does not establish which slices received writes. The floating-point source was also dark along the three sampled rows in that invocation, so it cannot explain the earlier loss of a lit source. Six guest captures showed 0–4.53% central visibility. The source, restored and exported saves matched.
+
 An independent OpenGL control drew 96 vertices to generate a 32³ `RGB10_A2` gradient. A second draw sampled each slice into a 32×32 RGBA output. Each case ran in a fresh process without a warm-up clear. The hardware path returned 1,024 incorrect output pixels. Both the direct storage and two-view cases retained all 32,768 uploaded marker values. The uninitialized case read back zeros throughout. On the same guest, separate llvmpipe controls matched all 32,768 gradient values and 1,024 output pixels in each case. The software controls check the test, not the platform.
 
-No layer showed a successful write. The result is consistent with the [fresh draw failure](#direct-windows-vulkan-draw-2026-12-18), not proof of a layer selection failure or of Eden’s cause. The hardware path remains required.
+In two more fresh hardware processes the same shader wrote zero of 1,024 expected values for slice zero. This happened both with a single-slice attachment and with a layered attachment. The remaining 31,744 uploaded values were preserved in both. The software controls passed.
+
+A separate preservation test required a red background on the right half of each slice and a gradient on the left. The test cleared the actual attachment to red and restricted the draw to the left half. With and without views, both renderers preserved 16,384 red texels, drew all 16,384 gradient texels and returned the correct 1,024 composite pixels. This control does not replace the failing fresh draws. The contrast is consistent with the [fresh draw failure](#direct-windows-vulkan-draw-2026-12-18), not proof of a layer selection failure or of Eden’s cause. No clear was added to the platform.
+
+These Windows trials reused one private test disk. After shutdown the filesystem was clean, sessions were empty and both cached packages matched the original fixtures. The harness preserved the mock identity and verified recovery before reclaiming 1,754,726,400 allocated bytes.
 
 ## Station gameplay comparison, 2026-12-18
 
