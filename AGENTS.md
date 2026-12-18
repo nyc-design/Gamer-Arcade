@@ -4,6 +4,14 @@ Read the [platform goal](docs/runtime-architecture.md), then the [central tracke
 
 **Implementation:** The December 17 cross-host review cleared shared platform fixes. Keep the original [paired matrix](docs/test-matrix.md) evidence private and separate from new candidates. Update [gaps](docs/gaps.md) and the status page after tests. Do not claim OS coverage without a second machine and GPU vendor.
 
+## Deliver working games, not investigations
+
+Every lead and subagent must read and follow the [delivery standard](docs/delivery-standard.md) before starting or resuming work. The lead must include the standard in every assignment because subagents do not inherit project memory.
+
+- The lead personally tackles the largest actionable blocker. Give each parallel assignment a user-visible outcome and a test that proves the fix.
+- Run a diagnostic only to decide what to implement. Do not switch blockers just because a diagnostic ended. Include evidence with the substantive change instead of opening evidence-only PRs.
+- Compare against the December 15–16, 2026 baseline and the last report. Say what newly works, what changed in production and what remains broken. If nothing newly works, say so first.
+
 ## Finish work before starting more
 
 - Start from `origin/main`, not local `main`. Follow the [block and handoff rules](docs/gaps.md#rules-for-every-block). Before any agent starts, tell the user the exact IDs, owner, scope, impact and stop condition.

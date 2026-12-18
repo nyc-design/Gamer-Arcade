@@ -23,6 +23,8 @@ The approved B2 content tests distinguish native and emulated behavior by demons
 
 ### Rules for every block
 
+Every lead and subagent must follow the [delivery standard](delivery-standard.md). Before starting, name the failing user action and the test that will show it works. At each checkpoint compare the outcome with the December 15–16, 2026 baseline and the last report. Reaching a later startup screen does not prove that the game is playable. Record diagnostics with the fix, not in separate evidence-only PRs.
+
 1. Choose the largest actionable blocker. Before anyone starts, tell the user the IDs, owner, precise task, expected impact and stop condition. Assign one major gap or two to three related smaller ones. Reserve each host, file set and experiment for one owner. Use at most two default-model subagents. Do not start follow-up work without another announcement.
 2. Read the row, linked evidence and relevant diff first. Use the [existing suite and matching checkpoints](test-matrix.md#reuse-verification). Do not rebuild or rerun for a new chat, a draft label or an unchanged input. Name the unanswered question before any new diagnostic. Prefer adding a reusable assertion to the suite. Preserve negative results and invalidate only affected comparisons.
 3. Keep one active integration PR at most. Verify while implementing. Merge completed work through the normal PR workflow immediately after required checks and reviews. Verify `origin/main`. Close inactive PRs without merging or deleting their branches. Record the unresolved ID, revision and next test here. Do not merge a failed change to empty the queue.
