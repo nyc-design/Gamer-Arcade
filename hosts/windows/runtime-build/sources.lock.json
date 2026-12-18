@@ -243,6 +243,10 @@
       {
         "file": "patches/virglrenderer/0020-select-time-domains-per-physical-device.patch",
         "sha256": "5cc85c840d28e866156bb3ad1e4f2f3e104c8f6541c58f73e155299a139b6087"
+      },
+      {
+        "file": "patches/virglrenderer/0021-avoid-synthetic-fd-exports-for-queue-fences.patch",
+        "sha256": "be9b2b70e68f729eee4ccf268c0b008cf5a5b66b39194a059b87fc7e2a5d040a"
       }
     ]
   }
