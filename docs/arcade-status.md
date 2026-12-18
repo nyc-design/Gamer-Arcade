@@ -4,6 +4,18 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Mac mGBA context selection, 2026-12-18
+
+Three instrumented M4 sessions used runner `62382ff`, package `ebfee51`, image `57ff2d7`, 4,096 MiB and the official [mGBA 0.10.5 ARM64 AppImage](https://github.com/mgba-emu/mgba/releases/tag/0.10.5). The release download and the staged file matched byte length and SHA-256. The two library configurations failed at different stages.
+
+With the bundled GLES library, EGL reported ES 3.2 on hardware Zink over Venus. The bundled frontend returned an empty version with the same context current on the same thread. A window surface became current and the observer recorded 61 successful buffer swaps before its logging limit. The guest HEVC recording yielded 69 samples at 30-frame intervals. None of the last 20 center crops had a channel above 16. The final 15 showed no pixel changes above 20. The application exited on stop, but the game area stayed black.
+
+With the guest graphics libraries in a diagnostic profile, the earlier EGL trace showed a successful window surface and a current surfaceless context. A separate probe of the running `mgba-qt` executable recorded successful Qt context creation, a request for ES 2.0, a returned format of ES 3.2 and a false return from [DisplayGL::supportsFormat](https://github.com/mgba-emu/mgba/blob/0.10.5/src/platform/qt/DisplayGL.cpp). [Display::create](https://github.com/mgba-emu/mgba/blob/0.10.5/src/platform/qt/Display.cpp) rejected the renderer before gameplay. The stream showed a setup or error dialog. The stop request still reported `running`, so this is not a clean application exit. The follow-up journal collection failed after the decision trace was saved.
+
+The first observer expected the process name to match the executable. The actual process name was `AppRun`. The next probe verified the executable digest but could not register the version probes. Only the final diagnostic supplied the version comparison. The graphics controls and package path and hash checks passed. All three VMs flushed, unmounted and stopped. Guarded recovery preserved the identities and reclaimed the disposable disks. No library replacement, version override or performance result follows from these observations.
+
+Runner `4c60b72` checks the official ARM64 package digest before delivery. All 35 matrix tests passed on Linux. On the Mac, 33 passed and two Linux-only tests were skipped. The E02 check admitted OpenGL and blocked the unsupported Vulkan recipe. The new pin does not change the image or procedures. Interactive play and shader placement remain open.
+
 ## Cemu streamed input, 2026-12-18
 
 Two private M4 sessions used runner `f86473d`, package `ebfee51`, image `57ff2d7`, 4,608 MiB and the [pinned ARM64 nightly](#cemu-recompiler-selection-2026-12-18) with Pokkén v64. Each used a fresh OpenGL profile without a controller configuration. The upstream client sent alternating face buttons and moving axes. The first observer enumerated devices only at launch and found no gamepad. That observation cannot establish missing input.

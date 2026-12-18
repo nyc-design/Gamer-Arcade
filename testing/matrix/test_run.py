@@ -346,7 +346,7 @@ class MatrixTests(unittest.TestCase):
             old.rename(nightly)
             _, inventory = run.preflight('darwin-arm64', ['cemu'])
             self.assertIn('wrong aarch64 fixture package', inventory['cemu'][1])
-            with patch.object(run, 'digest', return_value=run.CEMU_ARM64[1]):
+            with patch.object(run, 'digest', return_value=run.ARM64_FIXTURES['cemu'][1]):
                 _, inventory = run.preflight('darwin-arm64', ['cemu'])
             self.assertEqual(inventory['cemu'][1], [])
             self.assertEqual(inventory['cemu'][0]['Emulators'], nightly)
@@ -357,6 +357,23 @@ class MatrixTests(unittest.TestCase):
             _, inventory = run.preflight('windows-x86_64', ['cemu'])
             self.assertEqual(inventory['cemu'][1], [])
             self.assertEqual(inventory['cemu'][0]['Emulators'], windows)
+
+    def test_mgba_requires_the_official_arm64_appimage_before_delivery(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Emulators').mkdir()
+            (run.ROOT / 'Games').mkdir()
+            (run.ROOT / 'Games' / run.CASES['mgba'][1]).write_bytes(b'game')
+            package = run.ROOT / 'Emulators' / 'mGBA-0.10.5-appimage-arm64.appimage'
+            package.write_bytes(b'different build')
+            _, inventory = run.preflight('darwin-arm64', ['mgba'])
+            self.assertIn('wrong aarch64 fixture package', inventory['mgba'][1])
+            with patch.object(run, 'digest', return_value=run.ARM64_FIXTURES['mgba'][1]):
+                _, inventory = run.preflight('darwin-arm64', ['mgba'])
+            self.assertEqual(inventory['mgba'][1], [])
+            case = next(run.select_cases('full', inventory, set()))
+            case.update(lane='gamer')
+            with self.assertRaisesRegex(run.InvalidRun, 'fixture changed after preflight'):
+                run.run_case(case, {'inventory': inventory, 'cached': {}})
 
     def test_amd64_opengl_fixtures_require_matching_package_and_host(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
