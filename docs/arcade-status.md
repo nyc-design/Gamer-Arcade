@@ -4,6 +4,16 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Mac package and stream, 2026-12-18
+
+The [Mac builder](../hosts/macos/build.sh) at `ebfee51` produced a clean Apple silicon package from OmacVM `e19d865` and KosmicKrisp `544c046`. The build includes the [#39 recipe](#clean-mac-package-gate-2026-12-17), the [heap and content changes](#mac-external-images-2026-12-18) and a separate sampler correction. Venus now bounds enabled anisotropy to the advertised range before the driver creates a Metal descriptor. Nine checks cover the boundaries, invalid inputs and disabled filtering. The original `sampler-aniso17` case still requires a working sampler.
+
+KosmicKrisp and MoltenVK each passed all 129 image cases with and without Metal validation. The clean build passed the KosmicKrisp command suite with 507 passes and four upstream skips. The threaded decode and encode regressions passed. Three encode checks reported zero early fences.
+
+On the M4, a fresh g9 guest used the packaged renderer and KosmicKrisp. Both loaded libraries matched the package hashes. The guest selected Zink and ran Wayland `vkcube` through Venus. Punktfunk reported direct Wayland DMA-BUF capture and delivered a first frame. The host opened the hardware-required VideoToolbox encoder. All 15 decoded HEVC samples at 2400×1504 were distinct. The VM shut down cleanly.
+
+The filtered logs showed encoder retrieval mode changes but no CPU-copy warning or explicit fallback count. The stream verifies the package, not game correctness, uninterrupted GPU transfers or matched performance. The Windows renderer is a separate fork. Its sampler behavior remains unverified.
+
 ## Mac external images, 2026-12-18
 
 With Metal validation enabled, the retained M4 driver `f354431a` reported plain linear features `0xd403` but LINEAR modifier features `0xdd83`. Two Vulkan devices shared a Metal heap. The importer read all 4,096 pixels correctly for ordinary and mutable input-only cases. Both padded combined attachment cases matched all 3,904 pixels. Predicted and actual requirements agreed at 16,384 bytes with alignment 16 and type mask 1.
@@ -14,13 +24,29 @@ The [follow-up at `0af0dc14`](https://github.com/nyc-design/Gamer-Arcade/commit/
 
 The M4 direct-driver control also tested a 61×64 padded image with Metal validation enabled. Two logical devices shared the same heap. All 3,904 pixels matched in both ordinary and mutable cases. The mutable case used an sRGB view and returned 55 for a channel stored as 128. Deliberately clearing the imported image produced 3,904 mismatches and a nonzero exit. This proves the comparison detects content loss in the direct control, not that Venus preserves those pixels.
 
-The original and corrected renderers loaded the same KosmicKrisp build. The handle change adds no staging, conversion, synchronization or readback operations. That source comparison does not establish identical runtime cost. The remaining check is the same content test through two independent Venus contexts on both renderers. Keep hardware selection, shared storage, invalid-array rejection, plain-linear and emulated refusals mandatory. No matched performance comparison has run.
+The [content controls at `3341ea0`](https://github.com/nyc-design/Gamer-Arcade/commit/3341ea0e8daa6cf5698669d69b842c7f4dac96e2) tested both the original and heap-corrected renderer with the same KosmicKrisp build. Both passed 128 normal cases on each of KosmicKrisp and MoltenVK and preserved seven targeted legacy refusals. In each of the four disputed cases, two independent Venus contexts used the hardware device and shared the padded image. All 3,904 pixels matched, including the mutable sRGB interpretation where applicable. Both contexts refused an invalid two-layer image. Deliberately corrupting the importer failed all four cases on each revision with 3,904 mismatches per case.
+
+Both revisions preserved the tested content. The heap correction aligns handle contracts, not a demonstrated visual or speed improvement. The production change adds no staging, conversion, synchronization or readback operations. The content test does read pixels back. No matched timing comparison has run.
+
+Metal validation separately exposed a crash in `sampler-aniso17` on both renderers and on the unmodified upstream test. The device advertised a maximum anisotropy of 16. A request for 17 reached Metal as 32. This is not one of the four disputed modifier cases.
+
+## Windows game capture, 2026-12-18
+
+Two fresh g10 sessions used `57ff2d7`, renderer `52fe127` and the same Eden Vulkan restore. The first recording showed 34 changes in 95 samples. The private harness reused the capture script variable for its boot check, so the first run has no guest capture report.
+
+With the scripts separated, the unchanged [matrix action](../testing/matrix/stream_path.py) at `0f72655` read the guest journal after disconnect. It reported direct Wayland DMA-BUF capture, one native VA-API session, no reported CPU route and no PipeWire fallback counter. The counter does not cover direct capture. The guest used the system Venus library. QEMU loaded the verified renderer DLL and used `WGL_NV_DX_interop2` with matching GL and D3D11 adapter IDs. Media Foundation encoded 2400×1504 HEVC with video engine activity and no GPU input errors.
+
+The client recording showed 40 changes in 89 samples. The motion check compares every 73rd decoded picture. A change requires more than one percent of the central region to change after rounding, across at least six tiles. The restored save matched the file after shutdown in both sessions. No new save was made. Neither VM nor either mock listener remained. Other GPU activity and the lack of a matched native run exclude performance claims. The capture and encoder results do not rule out CPU copies between those stages.
+
+The 33 matrix tests passed, including retention of early fallback reports and exclusion of private journal text. See the [capture protocol](test-matrix.md#capture-and-encoder-evidence).
 
 ## Windows decoded Vulkan draw, 2026-12-18
 
 Two Windows boots of `57ff2d7` with renderer `52fe127` reproduced the [missing first draw](#windows-draw-under-vulkan-tracing-2026-12-18). The failing draw returned zero samples and left all 25 pixels blue. The diagnostic control returned one sample and changed one pixel to white. Host Vulkan received the target, pipeline, viewport, scissor, write mask and draw. Both queue submissions succeeded. The vertex and fragment shaders matched after excluding only `OpName` debug strings.
 
 Host validation on the second boot reported `VUID-01446` in both cases. The renderer requested a `SYNC_FD` export fence for queue completion when the device reported `OPAQUE_WIN32`. Compare a valid internal fence against the original no-clear draw and query sequence. The shared error does not establish the cause of either the missing point or the black OpenGL scene. Both VMs shut down. Background GPU activity excludes timing conclusions.
+
+[PR #57](https://github.com/nyc-design/Gamer-Arcade/pull/57) at `378167a` keeps native descriptor exports but no longer requests them for translated Windows queue completion fences. Its regression failed on the previous allocator and passed all four combinations on the candidate. The lock validated 57 patches. The local sanitizer could not start on either revision. The [CI worker and renderer](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) passed. The verified artifact could not be transferred to the PC. Hardware validation, the unchanged first draw, the untouched background and query counts through 513 and reuse remain unverified. The branch is preserved, not merged.
 
 ## Windows rendering and delivery checkpoint, 2026-12-18
 

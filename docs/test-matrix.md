@@ -20,6 +20,16 @@ For G2, run `python3 -B testing/image/query_results.py` in a fresh process with 
 
 Use `--device` on the Python probes only in an isolated environment with one EGL device. A software renderer can verify the control but never satisfies hardware acceptance. Reuse matching results in [the log](arcade-status.md#shared-graphics-controls-2026-12-18).
 
+### Capture and encoder evidence
+
+For R2, use a fresh VM with a single stream. After the client disconnects and before shutdown, run [stream_path.py](../testing/matrix/stream_path.py) as the guest test action. The script reads the current boot's Punktfunk user journal. Save the result alongside the private client recording and host GPU logs. Do not export journal text. The script never issues a hardware pass.
+
+Punktfunk 0.49.0 can feed CPU-staged pictures to its VA-API encoder. Check `capture_paths`, every reported CPU route and `cpu_fallbacks_peak` as well as encoder startup. The counter comes from PipeWire, not direct Wayland capture. A null peak means no counter was reported. A nonzero count needs investigation because the same counter includes rejected or dropped frames.
+
+Direct Wayland capture uses DMA-BUF with the CPU path disabled. If an import fails, capture can restart. Keep evidence from the full boot because a later return to direct capture must not erase an earlier fallback. Missing logs, an unknown route or conflicting signals cannot establish GPU-only capture.
+
+Confirm the selected application renderer, the VM's actual encoder input, hardware encode activity and motion in decoded client pictures for that same run. A GPU conversion or GPU copy is not CPU staging. A hardware encoder alone does not rule out an earlier CPU upload. Neither the route nor a whole-connection frame count measures matched throughput.
+
 ## Run the harness
 
 Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state, loopback mocks on 18780 and 18791, and UDP 9777 for the guest. It does not replace an installed agent.
