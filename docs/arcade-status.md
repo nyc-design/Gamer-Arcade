@@ -4,6 +4,16 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## OpenGL SPIR-V fragment Layer, 2026-12-18
+
+On Windows, 6,955 MiB available admitted the [previously blocked comparison](#mac-station-shader-installation-2026-12-18). Vertex program 60 failed to link. Binding it raised `GL_INVALID_OPERATION`, and program 58 remained active at the first volume draw. Shader ID reuse prevents attributing the M4 compiler message to Windows. Four late captures were identical and 97.86% black. The runtime library and save matched.
+
+Eden `3726c5790d` also supports OpenGL SPIR-V. This is distinct from both OpenGL GLSL and Vulkan. On M4 with `ebfee51` and `57ff2d7`, the captured OpenGL vertex and fragment modules passed `spirv-val --target-env opengl4.5`. Venus rejected Zink's Vulkan module because `BuiltIn Layer` lacked a required capability. The first sample ended early and was invalid. The second aborted. Neither establishes gameplay.
+
+Mesa 26.3.2 translates a fragment SPIR-V Layer input to `SYSTEM_VALUE_LAYER_ID`. Zink checked only the varying before declaring the capability. The [candidate](../testing/image/candidate-zink-fragment-layer.patch) checks both representations and keeps the existing device-dependent selection. The arm64 builds used the `g9` and `g10` series separately. Only `g10` matches the station image. The image still uses the published packages, not the candidate.
+
+The [two-layer regression](../testing/image/spirv_layer.py) at `eee3562` returned red then green on llvmpipe. This checks the test, not the driver fix. Run `python3 -B testing/image/spirv_layer.py` in the hardware session with `texel_views.py`, `glslangValidator` and `spirv-val` available. Verify the loaded Mesa libraries and host log independently. The M4 safety checks stopped the candidate before boot. The Windows build had not finished. Both hardware checks, the station comparison and save recovery remain open.
+
 ## Cemu controller profile, 2026-12-18
 
 The M4 OpenGL test advanced past the title with a normal player-one Wii U GamePad profile in a fresh session. Runner `f8e2575` used the same `ebfee51` package, `57ff2d7` image, 4,608 MiB, pinned ARM64 nightly and Pokkén v64 as the [unconfigured control](#cemu-streamed-input-2026-12-18). The image and runtime hashes matched. No emulator or platform code changed.
