@@ -4,6 +4,25 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Windows queue fence validation, 2026-12-18
+
+The Windows Radeon host booted the same `57ff2d7` guest with [the renderer from #57](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) at `378167a`. The archive, source lock and renderer checksums matched. QEMU loaded the expected DLL from a copy of the pinned runtime. The [previous renderer](#windows-decoded-vulkan-draw-2026-12-18) requested an unsupported `SYNC_FD` export for an internal queue fence. The queue waits on that fence directly and recycles it. The correction leaves guest-requested exports and native descriptor support unchanged.
+
+With core and synchronization validation active, none of the four processes reported `VUID-01446` or another validation error. Both query runs reported ten unused fragment output warnings each. All four processes reported a deprecated validation setting.
+
+| Windows hardware check | Host draws | Result |
+|---|---:|---|
+| Fresh point without a clear | 1 | The query returned zero. All 25 pixels stayed blue instead of just the 24 neighbours. |
+| Unchanged `query_results.py` | 15 | The first 15 passes returned zero samples. The test stopped before the remaining counts, timestamps and reuse. |
+| Diagnostic point after an unrelated framebuffer clear | 1 | One sample passed. The center was white and all 24 neighbours stayed blue. |
+| Diagnostic query with a clear | 658 | Counts 15, 16, 17, 31, 32, 33, 513 and reuse at 1 passed, including timestamps. |
+
+The fence correction removed the validation error but did not recover the missing draw. The diagnostic clear is not a remedy. The cause of the lost point is still unknown. These tests did not run Eden or link its black scene to the missing point. QEMU and both mock listeners stopped. Other GPU activity excludes timing comparisons. The renderer artifact is not a packaged runtime.
+
+## Mac station preflight, 2026-12-18
+
+The M4 package and both library hashes matched [the verified build](#mac-package-and-stream-2026-12-18). Both Eden fixtures passed preflight. The host had 12.7 GiB of free disk and 8.9 GiB of swap in use. The previous trial occupied 1.9 GiB, leaving only 0.8 GiB above the launcher's 10 GiB minimum if the new trial used the same space. The agent stopped before boot to avoid additional pressure on the shared Mac. No new picture, save or performance result was obtained.
+
 ## Mac package and stream, 2026-12-18
 
 The [Mac builder](../hosts/macos/build.sh) at `ebfee51` produced a clean Apple silicon package from OmacVM `e19d865` and KosmicKrisp `544c046`. The build includes the [#39 recipe](#clean-mac-package-gate-2026-12-17), the [heap and content changes](#mac-external-images-2026-12-18) and a separate sampler correction. Venus now bounds enabled anisotropy to the advertised range before the driver creates a Metal descriptor. Nine checks cover the boundaries, invalid inputs and disabled filtering. The original `sampler-aniso17` case still requires a working sampler.
@@ -46,7 +65,7 @@ Two Windows boots of `57ff2d7` with renderer `52fe127` reproduced the [missing f
 
 Host validation on the second boot reported `VUID-01446` in both cases. The renderer requested a `SYNC_FD` export fence for queue completion when the device reported `OPAQUE_WIN32`. Compare a valid internal fence against the original no-clear draw and query sequence. The shared error does not establish the cause of either the missing point or the black OpenGL scene. Both VMs shut down. Background GPU activity excludes timing conclusions.
 
-[PR #57](https://github.com/nyc-design/Gamer-Arcade/pull/57) at `378167a` keeps native descriptor exports but no longer requests them for translated Windows queue completion fences. Its regression failed on the previous allocator and passed all four combinations on the candidate. The lock validated 57 patches. The local sanitizer could not start on either revision. The [CI worker and renderer](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) passed. The verified artifact could not be transferred to the PC. Hardware validation, the unchanged first draw, the untouched background and query counts through 513 and reuse remain unverified. The branch is preserved, not merged.
+[PR #57](https://github.com/nyc-design/Gamer-Arcade/pull/57) at `378167a` keeps native descriptor exports but no longer requests them for translated Windows queue completion fences. Its regression failed on the previous allocator and passed all four combinations on the candidate. The lock validated 57 patches. The local sanitizer could not start on either revision. The [CI worker and renderer](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) passed. The original transfer failed. [The subsequent hardware comparison](#windows-queue-fence-validation-2026-12-18) used the same artifact.
 
 ## Windows rendering and delivery checkpoint, 2026-12-18
 

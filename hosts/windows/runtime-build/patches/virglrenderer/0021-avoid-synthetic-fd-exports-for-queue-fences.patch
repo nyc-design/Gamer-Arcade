@@ -1,0 +1,20 @@
+The Win32 shim advertises KHR_external_fence_fd to the guest but only
+probes and enables opaque Win32 handles on the host. Queue completion
+waits on the fence directly, so it needs no export on the shim path.
+
+--- a/src/venus/vkr_queue.c
++++ b/src/venus/vkr_queue.c
+@@ -92,9 +92,12 @@ vkr_device_alloc_queue_sync(struct vkr_device *dev,
+          .sType = VK_STRUCTURE_TYPE_EXPORT_FENCE_CREATE_INFO,
+          .handleTypes = VK_EXTERNAL_FENCE_HANDLE_TYPE_SYNC_FD_BIT,
+       };
++      /* Only the native FD path checks SYNC_FD export support. */
++      const bool native_fence_fd = dev->physical_device->KHR_external_fence_fd &&
++                                   !dev->physical_device->host_external_fence_win32;
+       const struct VkFenceCreateInfo create_info = {
+          .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+-         .pNext = dev->physical_device->KHR_external_fence_fd ? &export_info : NULL,
++         .pNext = native_fence_fd ? &export_info : NULL,
+       };
+       VkResult result =
+          vk->CreateFence(dev->base.handle.device, &create_info, NULL, &sync->fence);
