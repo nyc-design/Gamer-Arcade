@@ -4,6 +4,34 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Cemu image request, 2026-12-18
+
+On the M4, one diagnostic boot used g9, the `5ee65b7` renderer with the mip logger, the arm64 Cemu nightly `2a7f632d2` and Pokkén v64. The guest reported the multi-core recompiler. The observer verified the mounted executable and bundled Vulkan loader and virtio driver. The host loaded the expected renderer and KosmicKrisp libraries.
+
+Guest image creations 33–36 succeeded at one mip level with dimensions 8×4, 1×8, 4×2 and 128×80. Call 37 requested 480×288×1 with ten mip levels. The host decoded the same extent and count. Both sides also agreed on format 122, type 1, usage `0x80017`, flags `0x8`, tiling 0, one layer and one sample. The guest received `VK_ERROR_FORMAT_NOT_SUPPORTED`.
+
+The largest dimension permits only nine levels. The excessive count was already present at the Vulkan API boundary before Venus. Do not change the host limit. This does not explain how Cemu chose the count or diagnose the separate recompiler failure. The guest shut down cleanly and the private harness preserved identity before reclaiming the trial disk.
+
+## Private trial storage, 2026-12-18
+
+The M4 diagnostic harness created a new persistent state directory for every output directory. The 40 data disks belonged to different test identities. Their combined allocation did not measure how much one installed agent retains after shutdown.
+
+Of those disks, 38 had clean filesystems, no open handles, local mock enrollment, empty sessions and no unknown files. Cached packages matched the source fixtures by SHA-256. The operator recovered and verified 535 identity and configuration files before removing the disposable disks. Free space rose from 15.51 to 81.23 GiB. One remaining disk was open and another contained a command record. Both were retained. The installed agent and its disk were untouched.
+
+The private harness now applies the same checks to its own trial after shutdown. Syntax checks and simulated success, failure and isolation cases passed. This is not a change to the production cache or evidence of eviction under a storage budget.
+
+## Packaged Mac station replay, 2026-12-18
+
+A fresh M4 boot used `ebfee51` with the `57ff2d7` image. Both loaded libraries matched the verified package. Eden reported OpenGL 4.6 over Zink and Vulkan 1.4. Its process mapped Gallium and the virtio driver. Guest graphics checks passed and the input monitor saw both buttons. Eden remained present in all 58 late memory samples. The original, restored and exported save digests matched.
+
+All 76 sampled pictures after the fade were entirely black. In this comparison the central scene stayed dark in the prior OpenGL recording too. The Vulkan reference showed movement and 96.03–97.79% of the sampled region was visible across four intervals. The packaged replay lacked even the earlier OpenGL overlays, so equal game progress is not established. This is not evidence that the package caused the failure. The guest flushed writes, unmounted and shut down. The private cleanup checks preserved identity and reclaimed the trial disk. No benchmark ran.
+
+## Windows station draw trace, 2026-12-18
+
+The `57ff2d7` Windows guest used `52fe127`, Eden `3726c5790d`, the same station restore and input sequence, and 5,120 MiB of memory. An initial observer stalled before a game window opened. The corrected observer preserved the loader’s caller on `RTLD_NEXT` lookups. Eden then mapped system Gallium and the Venus driver. The loaded renderer path and DLL hash matched the control. The restore and independent export matched the source save.
+
+Six guest captures showed 0–3.98% visibility in the [central region](#station-gameplay-comparison-2026-12-18). Three bounded traces recorded 350 framebuffer transitions each. In one span two offscreen passes each submitted 184 draws with 487,620 vertices or indices. A third submitted 247 draws with 778,563. These counts establish that substantial geometry reached the OpenGL entry points, not that fragments survived or that the correct image reached the final composite. The first trace did not read attachment contents.
+
 ## Station gameplay comparison, 2026-12-18
 
 On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.
