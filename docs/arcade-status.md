@@ -51,6 +51,14 @@ A separate M4 probe used the retained driver (`f354431a104be923039c23b4c69aa72c3
 
 **Review required before changing the gate.** Keep the refusal cases for drivers emulating the modifier. For a driver reporting native support, require the exact query and memory requirements to match creation. Exercise binding, view creation, subpass reads and external sharing through the renderer, including rejection of invalid array layouts. Verify both old and new drivers. No such change is in this builder. Do not promote a runtime while the pinned suite fails.
 
+### Mac external image handles, 2026-12-18
+
+The [Venus patch](../hosts/macos/patches/virgl-metal-image-heap.patch) on `76a75387` makes DMA-BUF image queries and creation request the Metal heap used for allocation, export and import. The retained KosmicKrisp driver advertised dedicated Metal texture export but returned `VK_ERROR_INVALID_EXTERNAL_HANDLE`. Heap export worked. With Metal validation enabled, a second Vulkan device imported the heap and read all 4,096 input-only pixels and all 3,904 pixels of a padded two-color attachment correctly, both with and without extended usage plus mutable format. These were direct driver checks.
+
+On the M4, only the two affected renderer objects were recompiled before relinking. Dispatch probes on KosmicKrisp and MoltenVK confirmed that both operations changed from texture to heap while the guest still saw DMA-BUF. Both drivers refused two layers for the single-layer LINEAR modifier. A fresh g9 guest with runner `6c7dec5` loaded renderer `4dfca55d712605fee726079799bb6d9d7087563f99815c1fabc007d7c439c1b8`, selected Zink and passed the cross-context pixel check in `gamer-opengl-driver --test`.
+
+MoltenVK passed all 128 unchanged image cases. KosmicKrisp still failed the same four refusal expectations. `zink-query` and `devreq-zink` do not request external memory. The native modifier decision above remains open. No full package build or hardware stream was run with this renderer.
+
 ## Diagnostic closeout, 2026-12-17
 
 The [cross-host review](gaps.md#cross-host-decision-december-17-2026) reconciles the original 520 Mac and Windows observations, the Linux prerequisite checks and the separate retries. The review completed the initial diagnostic round. It did not establish matched native performance.

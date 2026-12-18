@@ -9,6 +9,7 @@ output=${1:?usage: hosts/macos/build.sh OUTPUT_DIRECTORY [--check]}
 mkdir -p "$output"
 output=$(cd "$output" && pwd -P)
 builder=$(cd "$(dirname "$0")" && pwd -P)
+export GAMER_MAC_PATCHES="$builder/patches"
 export GAMER_PATCHES
 GAMER_PATCHES=$(cd "$builder/../../docs/research/patches/omacvm-runtime" && pwd -P)
 work=$(mktemp -d "$output/.omacvm.XXXXXXXX")
