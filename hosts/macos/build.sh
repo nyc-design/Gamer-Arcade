@@ -24,7 +24,11 @@ git -C "$source_tree" archive "$revision" app/runtime LICENSE | tar -xf - -C "$w
 cd "$work"
 # Use the pinned builder's own relocation, signing, license collection and regression tests.
 patch -F0 -p1 -f -i "$builder/patches/omacvm-build.patch"
+patch -F0 -p1 -f -i "$GAMER_MAC_PATCHES/venus-image-content.patch"
 cd app/runtime
+cp "$GAMER_MAC_PATCHES/venus-image-content.inc" Tests/virgl/
+glslangValidator -V "$GAMER_MAC_PATCHES/content.vert" --vn vertexCode -o Tests/virgl/content-vert.h
+glslangValidator -V "$GAMER_MAC_PATCHES/content.frag" --vn fragmentCode -o Tests/virgl/content-frag.h
 # Register the driver diagnostic patch with both upstream manifest checks.
 guard_patch=mesa-kosmickrisp-guard-label.patch
 guard_sha=86f28eee48434a4a5aaf50aeb8e5ec46765e28ae31ce737c62d499e2a77f4b8f
