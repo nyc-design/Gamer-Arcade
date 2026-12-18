@@ -12,6 +12,16 @@ Venus requested `MTLTEXTURE` for image queries and creation but `MTLHEAP` for al
 
 The [follow-up at `0af0dc14`](https://github.com/nyc-design/Gamer-Arcade/commit/0af0dc1491d51093c6c038ff4cc7f2ec77192e97) made Venus use `MTLHEAP` consistently. Both drivers retained the guest DMA-BUF masks and rejected a two-layer LINEAR modifier image. The signed renderer loaded in a fresh M4 g9 guest. Zink passed cross-context pixel readback and the VM shut down. MoltenVK passed 128 unchanged image cases. KosmicKrisp still disagreed on the same four refusals, including two queries without external memory. No package was produced.
 
+The M4 direct-driver control also tested a 61×64 padded image with Metal validation enabled. Two logical devices shared the same heap. All 3,904 pixels matched in both ordinary and mutable cases. The mutable case used an sRGB view and returned 55 for a channel stored as 128. Deliberately clearing the imported image produced 3,904 mismatches and a nonzero exit. This proves the comparison detects content loss in the direct control, not that Venus preserves those pixels.
+
+The original and corrected renderers loaded the same KosmicKrisp build. The handle change adds no staging, conversion, synchronization or readback operations. That source comparison does not establish identical runtime cost. The remaining check is the same content test through two independent Venus contexts on both renderers. Keep hardware selection, shared storage, invalid-array rejection, plain-linear and emulated refusals mandatory. No matched performance comparison has run.
+
+## Windows decoded Vulkan draw, 2026-12-18
+
+Two Windows boots of `57ff2d7` with renderer `52fe127` reproduced the [missing first draw](#windows-draw-under-vulkan-tracing-2026-12-18). The failing draw returned zero samples and left all 25 pixels blue. The diagnostic control returned one sample and changed one pixel to white. Host Vulkan received the target, pipeline, viewport, scissor, write mask and draw. Both queue submissions succeeded. The vertex and fragment shaders matched after excluding only `OpName` debug strings.
+
+Host validation on the second boot reported `VUID-01446` in both cases. The renderer requested a `SYNC_FD` export fence for queue completion when the device reported `OPAQUE_WIN32`. Compare a valid internal fence against the original no-clear draw and query sequence. The shared error does not establish the cause of either the missing point or the black OpenGL scene. Both VMs shut down. Background GPU activity excludes timing conclusions.
+
 ## Windows rendering and delivery checkpoint, 2026-12-18
 
 The Windows comparison reused the recorded `g8` Vulkan replay and scheduler traces. Both replay configurations select JIT64, dual-core emulation, DSP HLE, branch following and FMA. This checks the saved configuration, not the generated machine code. The guest CPU thread consumed 16.060 CPU seconds over 16.34 seconds. The video thread waited in 251 of 350 samples. The busiest native thread used 84.297 CPU seconds over 84.660 seconds.
@@ -25,6 +35,14 @@ Two boots used the existing amd64 `4210cf6` disk and the pinned `gamer-runtime-w
 `glxgears32` used accelerated virgl on the Radeon. Two 640×480 samples showed red, green and blue gears at different positions. `vkgears32` loaded the Venus driver on the Radeon. The process was alive and its window was mapped, but both 34,240-pixel samples matched an all-black reference. Window readback alone does not distinguish rendering, presentation and capture failures. Check direct 32-bit Vulkan readback and a matched 64-bit presentation control on the same disk. Do not rebuild for these checks.
 
 GPU prechecks were clear. The Vulkan run included intermittent system copies. Neither run measured performance. Both VMs shut down and no QEMU process or mock listener remained.
+
+### Matched Windows Vulkan output
+
+Two more boots used the same `4210cf6` disk, pinned runtime and `6c7dec5` matrix runner. The loaded renderer path and hash matched. On the first boot both `vkgears32` and `vkgears64` selected the integrated Radeon through Venus. Each process opened the render node and loaded the image's matching Vulkan libraries. Each XCB window was the only mapped application on a dedicated 640×480 guest output. Capturing that output with `grim` showed blue above, red below and green on the right for both. Between captures 19,667 pixels changed by more than 40 in at least one channel for ELF32 and 29,454 for ELF64. The earlier black X11 samples do not demonstrate missing presentation. No rendering workaround was applied.
+
+The [offscreen check](../testing/image/vulkan_pixels.c) initially returned `VK_INCOMPLETE` for both architectures. The probe assumes one device. On the second boot that assumption still failed even with only the virtio driver enabled. A diagnostic variant queried the device count first, listed every device and used the default first device. Each architecture reported the integrated Radeon followed by two Direct3D 12 devices, including the software Basic Render Driver. Both ran on the Radeon and matched all 1,024 expected RGBA pixels. The offscreen test verifies attachment clear and readback. The moving gears independently verify shader drawing and presentation.
+
+Both VMs shut down with no QEMU or mock listeners remaining. The GPU was clear before both runs but background activity during the runs rules out performance comparisons. This verifies the amd64 graphics component of [#48](https://github.com/nyc-design/Gamer-Arcade/pull/48), not streaming, Steam, Proton or ARM translation. The integration matches `4210cf6` under `image/` and the Mesa patch directory. The 12 image tests and 32 matrix tests passed.
 
 ## Integrated host checks, 2026-12-18
 

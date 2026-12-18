@@ -45,6 +45,8 @@ bash image/build-disk.sh gamer-image:dev out/
 
 Compiling Mesa takes about an hour, so the image build does not do it. `.github/workflows/gamer-mesa.yml` compiles the patched Mesa packages and publishes them as release `gamer-mesa-<MESA_BUILD>`, and the image build downloads them. When the Mesa version or the patch series changes, raise `MESA_BUILD` in the `Dockerfile` and let that workflow finish before building the image. To compile Mesa inside the image build instead, pass `--build-arg MESA_SOURCE=build`.
 
+The amd64 build takes `mesa` and `lib32-mesa` from the same Arch release tag and applies the same patches to both. The 32-bit loader checks the GL, EGL and Vulkan libraries as `gamer`. This checks linkage, not GPU access. The arm64 build does not install x86 libraries or provide x86 translation.
+
 ## Native Linux graphics preflight
 
 The same Mesa build supplies the virtio Vulkan driver for VMs and the Radeon, Intel and Nouveau Vulkan drivers for Linux. The image build checks their loader manifests and shared libraries. These packages do not include the proprietary NVIDIA userspace or an Intel VA-API driver.
