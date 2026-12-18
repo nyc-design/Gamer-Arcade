@@ -68,6 +68,22 @@ All sampled output RGB values were exactly zero. The guest capture at tick 158 h
 
 The loaded renderer path and DLL hash matched. Eden reported Zink over Venus. A separate inspection action failed, so this trial has no independent process library map. The sampler completed 320 observations. The original, restored and exported saves matched. The VM stopped cleanly. After verifying the sole cached package, empty sessions and identity recovery, the harness reclaimed 4,455,464,960 allocated bytes. This diagnostic is not a timing result.
 
+## Windows station volume replay, 2026-12-18
+
+Two more [station observations](#windows-station-composite-inputs-2026-12-18) identified the exact OpenGL draw on `57ff2d7` with renderer `52fe127`, Eden `3726c5790d` and 5,120 MiB. The earlier total of 96 vertices was **32 instances of one three-vertex triangle** starting at vertex zero. Neither tessellation nor geometry stages were bound. The captured vertex source used `gl_VertexID` but contained neither `gl_InstanceID` nor `gl_Layer`. The fragment source contained `gl_Layer`. Both composites again sampled a lit floating-point image and a black volume.
+
+After Eden stopped, separate processes replayed the second producer draw with the captured stage sources, uniform buffer ranges, raster state and two views of the layered texture. The control cases uploaded a red marker instead of the original contents. The last control also replaced the fragment output with constant magenta. No case added a clear. Each replay generated 32 primitives. The counts below are for the isolated replay, not the live game.
+
+| Initial volume and fragment shader | Zink over Venus: samples passed / texels changed | llvmpipe: samples passed / texels changed |
+|---|---:|---:|
+| Captured contents and original shader | 0 / 0 | 32,768 / 0 |
+| Red marker and original shader | 0 / 0 | 32,768 / 1,024 |
+| Red marker and constant magenta | 0 / 0 | 32,768 / 1,024 |
+
+The software controls changed only slice zero. The original shader wrote black there and the constant shader wrote magenta. With the captured contents both renderers returned the same black volume, despite the different sample counts. Restoring rasterization alone would not make this replay populate the other 31 slices. The software control is not a working gameplay reference. Compare how a working path selects the layer for each instance before attributing the scene loss to a driver or the application.
+
+The QEMU module path and DLL hash matched. Eden mapped system Gallium 26.3.2 and Venus. The sampler completed 322 observations, but five consecutive guest captures had the same central visibility. This run does not establish continued gameplay. The original, restored and exported saves matched. After shutdown, the cached fixture and identity recovery passed verification. The trial reclaimed 1,697,054,720 allocated bytes. Neither the Mac nor performance was tested.
+
 ## Station gameplay comparison, 2026-12-18
 
 On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.
