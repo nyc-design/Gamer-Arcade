@@ -50,6 +50,24 @@ A separate preservation test required a red background on the right half of each
 
 These Windows trials reused one private test disk. After shutdown the filesystem was clean, sessions were empty and both cached packages matched the original fixtures. The harness preserved the mock identity and verified recovery before reclaiming 1,754,726,400 allocated bytes.
 
+## Windows station composite inputs, 2026-12-18
+
+A private observer sampled three separate pairs of draws during the same station replay on Windows. The trial used the `57ff2d7` guest, renderer `52fe127`, Eden `3726c5790d` and 5,120 MiB. The observer resolved sampler uniforms and texture bindings at draw entry. It read the destination immediately after each draw returned. It did not substitute textures or clear any attachment.
+
+The 96-vertex draw used a complete layered framebuffer with a 32³ `RGB10_A2` texture. All 32,768 texels had zero RGB before and after every observed draw. Only slice zero had nonzero alpha, at all 1,024 positions. The observer found `gl_VertexID` but not `gl_Layer` in the vertex shader source strings it tracked. No geometry shader was bound. Those observations do not establish whether the draw wrote identical values or why the volume remained black.
+
+The next triangle sampled that same volume through a different view. A one-dimensional input also returned zero red. The two-dimensional floating-point input alternated between two storage objects. Each cell below counts pixels with at least one RGB component above 0.047 out of 1,920 pixels per row.
+
+| Draw pair | Floating-point input at 25%, 50% and 75% of image height | RGBA8 output at the same rows |
+|---|---|---|
+| First | 1,800 / 1,849 / 1,920 | 0 / 0 / 0 |
+| Second | 1,697 / 1,918 / 1,920 | 0 / 0 / 0 |
+| Third | 1,819 / 1,891 / 1,920 | 0 / 0 / 0 |
+
+All sampled output RGB values were exactly zero. The guest capture at tick 158 had 55.58% central visibility. The following five captures at ticks 180 through 255 had none. The loss is visible at the composite, before presentation or encoding. A working OpenGL comparison still needs to distinguish the volume producer, the other inputs and the composite state. This result does not identify the cause on the Mac or link the game to the separate fresh-draw failure.
+
+The loaded renderer path and DLL hash matched. Eden reported Zink over Venus. A separate inspection action failed, so this trial has no independent process library map. The sampler completed 320 observations. The original, restored and exported saves matched. The VM stopped cleanly. After verifying the sole cached package, empty sessions and identity recovery, the harness reclaimed 4,455,464,960 allocated bytes. This diagnostic is not a timing result.
+
 ## Station gameplay comparison, 2026-12-18
 
 On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.

@@ -29,6 +29,7 @@ Read the [platform goal](docs/runtime-architecture.md), then the [central tracke
 - Check shared runtime dependencies by loading the versioned library as `gamer` in the final image. A package name alone does not guarantee the version a session application needs.
 - For [VM Vulkan checks](docs/arcade-status.md#matched-windows-vulkan-output), capture the dedicated guest output, not just an X11 child. Venus can expose several devices. Record the one the application selected.
 - Guest crashes leave journal reports rather than core files. Check the guest journal even when an AppImage launcher exits zero.
+- For OpenGL scene loss, resolve active sampler units and texture views at draw entry. Compare the output immediately after the same draw because the source storage can alternate between frames.
 - Check the application's `/proc/<pid>/maps` after graphics startup. A sharun AppImage can load its own Mesa even when the system Zink probe passes. Never use `/usr` as `SHARUN_MESA_PATH` because it also overrides unrelated libraries.
 - Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Check coordinates after disconnect because a window can be on the right workspace but outside the visible output.
 - Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the upstream probe's `--pad-soak` to check streamed input.
