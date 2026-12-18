@@ -22,6 +22,8 @@ Use `--device` on the Python probes only in an isolated environment with one EGL
 
 ### Capture and encoder evidence
 
+For a suspected missing scene, use an identifiable save or replay. Compare several frames before and after a visible change such as advancing dialogue. Check the scene separately from menus and overlays. Compare the guest output with the decoded stream and a working reference where available. Keep a single dark frame inconclusive. Record whether inputs and frames are synchronized before attributing a change to a button press or measuring latency.
+
 For R2, use a fresh VM with a single stream. After the client disconnects and before shutdown, run [stream_path.py](../testing/matrix/stream_path.py) as the guest test action. The script reads the current boot's Punktfunk user journal. Save the result alongside the private client recording and host GPU logs. Do not export journal text. The script never issues a hardware pass.
 
 Punktfunk 0.49.0 can feed CPU-staged pictures to its VA-API encoder. Check `capture_paths`, every reported CPU route and `cpu_fallbacks_peak` as well as encoder startup. The counter comes from PipeWire, not direct Wayland capture. A null peak means no counter was reported. A nonzero count needs investigation because the same counter includes rejected or dropped frames.

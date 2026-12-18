@@ -4,6 +4,26 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Station gameplay comparison, 2026-12-18
+
+On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.
+
+For each recording, the comparison sampled every 73rd decoded picture at 160×100. It matched the three guest captures by the smallest mean absolute channel difference. Between the first and last matches, 0–4.5% of the central region was visible in 18 OpenGL samples versus 98.4–100% in 20 Vulkan samples. The region covered columns 32–127 and rows 23–56. A pixel counted if any RGB channel exceeded 12. These nearest matches are not synchronized frames.
+
+On the M4, the earlier g10 OpenGL recording and a Vulkan station reference each supplied 45 samples across four post-load intervals. The OpenGL region stayed at 2.14% visible with no median movement. Vulkan showed 97.88–98.71% visibility and motion. Both sessions restored and exported the same save. The controller sequences differed and the recordings lack individual input acknowledgements. The persistent picture difference rules out a single transition frame, not an application or driver cause. Memory pressure reached warning level before the new `ebfee51` test, so no new Mac guest started.
+
+A separate Windows replay disabled Zink command reordering for the application only. It used the same g10 image, 5,120 MiB guest, renderer DLL, save and input sequence. The loaded DLL matched `52fe127`. Eden mapped system Gallium 26.3.2 and Venus. The process environment showed `ZINK_DEBUG=noreorder` at all six captures.
+
+The early overlay matched but the scene did not return. Five guest captures between ticks 180 and 255 were black. The last 29 of 91 stream samples were also dark. Between ticks 180 and 300, `CPUCore_2` was the busiest thread with more than 90 CPU ticks per observation in 121 of 121 samples, versus zero observations meeting both conditions in either reference. The later dialogue did not match, so this run does not isolate the cause of the original failure. Do not change the default. The exported save matched the original. QEMU and both listeners stopped. The disposable disk was removed after verification. No performance comparison was made.
+
+## Direct Windows Vulkan draw, 2026-12-18
+
+A standalone Vulkan 1.3 hardware test used the vertex and fragment shaders captured from the [Windows guest point test](#windows-queue-fence-validation-2026-12-18). Each case started a fresh process on the same Radeon device without QEMU, Venus, Zink or OpenGL. The test uploaded 25 blue pixels, drew a white point with attachment load and store enabled and read back the whole image. It reproduced zero samples and an unchanged blue center. Disabling explicit validation also reproduced the failure. The validation runs reported no core or synchronization errors.
+
+A conventional render pass, dynamic rendering, two draws, a full memory barrier and separate submissions all failed to recover the point. Removing the query still left the image blue. A full-screen triangle also produced zero samples, both at 5×5 and 257×257. An empty pass on another image did not help. Clearing that other image through either a render pass or a transfer command restored the point and preserved all 24 neighbours. The triangle control covered all 25 pixels at 5×5.
+
+The missing draw can occur outside virtualization. This does not identify the driver as the cause or explain the cross-host Eden failure. The clear remains a diagnostic control only. No production workaround or timing change was made.
+
 ## Windows queue fence validation, 2026-12-18
 
 The Windows Radeon host booted the same `57ff2d7` guest with [the renderer from #57](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) at `378167a`. The archive, source lock and renderer checksums matched. QEMU loaded the expected DLL from a copy of the pinned runtime. The [previous renderer](#windows-decoded-vulkan-draw-2026-12-18) requested an unsupported `SYNC_FD` export for an internal queue fence. The queue waits on that fence directly and recycles it. The correction leaves guest-requested exports and native descriptor support unchanged.

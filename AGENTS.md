@@ -36,6 +36,8 @@ Read the [platform goal](docs/runtime-architecture.md), then the [central tracke
 - A changed procedure set needs a new `CANDIDATE` and `PROCEDURE_DIGEST` in `testing/matrix/run.py`. Never relabel an earlier result or accept two digests under one ID.
 - Compare mount memory at the same guest RAM size. Set `maximum_memory_mb` for the trial and check the actual allocation because the launcher can give less.
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
+- Keep trial output separate from persistent agent state. A new state directory creates another data disk. Never delete a disk without checking for identity and pending saves.
+- Check a suspected black scene across [multiple gameplay frames](docs/test-matrix.md#capture-and-encoder-evidence). A single intro or transition frame does not establish a rendering failure.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
 - Use `--prepare` on the Linux Spot coordinator to validate the exact test payload without launching a VM. The headless NVIDIA adapter is not a desktop launcher.
