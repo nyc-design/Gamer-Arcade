@@ -25,6 +25,7 @@ cd "$work"
 # Use the pinned builder's own relocation, signing, license collection and regression tests.
 patch -F0 -p1 -f -i "$builder/patches/omacvm-build.patch"
 patch -F0 -p1 -f -i "$GAMER_MAC_PATCHES/venus-image-content.patch"
+patch -F0 -p1 -f -i "$GAMER_MAC_PATCHES/venus-sampler-anisotropy.patch"
 cd app/runtime
 cp "$GAMER_MAC_PATCHES/venus-image-content.inc" Tests/virgl/
 glslangValidator -V "$GAMER_MAC_PATCHES/content.vert" --vn vertexCode -o Tests/virgl/content-vert.h
