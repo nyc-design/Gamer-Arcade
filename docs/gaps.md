@@ -12,7 +12,7 @@
 | 2. Linux isolation and GPU access (B3) | Native Ubuntu identified the T4. The read-only image root with the same device nodes did not. Linux boot currently checks an existing session rather than provisioning one. | Separate device access from driver library and loader discovery. Require an isolated session with hardware Vulkan, OpenGL and a real hardware-encoded stream. Do not repeat the device-only test. |
 | 3. Graphics and package compatibility (C1–C7, G1–G4) | Missing features, unconfirmed shaders and incomplete library sets are distinct symptoms. A dialog or a black frame does not identify a driver bug. | Compare native and guest capabilities and loaded libraries. Reproduce each divergence with the smallest shared workload before changing a common layer. Retest both APIs without package substitutions. |
 | 4. Rendering and delivery (P1–P5) | The [uncapped Dolphin samples](arcade-status.md#full-diagnostic-round-2026-12-17) put Windows at 77.9% of its native Vulkan reference and 71.9% on OpenGL. Mac gave 95.9% and 113.8%. These single, unsynchronized ratios are diagnostic only. | Prioritize Windows. Match the replay and active renderer, then compare application presentation, capture, encode and distinct received pictures separately. Keep normal speed and uncapped runs separate. |
-| 5. Session integrity (B1, B4–B8, S1–S5) | Storage reuse and synthetic marker uploads worked. Neither proves that a game restores progress. | Save in game, flush, shut down, and reload in a new authorized session. Check isolation and recovery after a failed upload or crash. |
+| 5. Session integrity (B1, B4–B8, S1–S6) | Storage reuse and synthetic marker uploads worked. Neither proves that a game restores progress. | Save in game, flush, shut down, and reload in a new authorized session. Check isolation and recovery after a failed upload or crash. |
 
 ### What the original campaigns covered
 
@@ -90,6 +90,8 @@ Boot must prove that graphics, capture and input work inside the boundary. Stop 
 - **S3 · Persistent allocation:** Windows r31-g14 acknowledged discard without releasing bytes. The [storage2 candidate](arcade-status.md) reclaimed the 16 MiB range on Windows and about 128 MiB per clean VM shutdown on both hosts. Confirm on additional filesystems and machines. Preserve cached packages, identity and pending saves.
 
 - **S4 · Repeat play:** [Two Windows boots](arcade-status.md) reused the emulator and ordinary ROM without another download. With `store_budget_gb=1` the cache evicted an older 1 MiB file but kept the entire active set (2,131 MiB). This is not a hard storage limit. Verify how Gamer passes `Arcade.cache_budget_gb` and handles a game larger than the budget. Cache hashed immutable files including firmware, never mutable saves or settings. Test a real Azahar save across authorized sessions, failed uploads, changed hashes and cross-account isolation. The test used mock orchestration. Gamer's `queue_start_commands` and `queue_shutdown_if_idle` were still stubs at PR 23 revision `63f5585`. Recheck the current backend before testing orchestration.
+
+- **S6 · WebDAV memory:** The M4 lost the session mount during a game load in a 3,584 MiB guest. The [same guest size with per-file read buffering disabled](arcade-status.md#webdav-read-buffers-2026-12-18) completed the load. Verify cold and repeated reads, seeking, upload recovery and save restoration on Windows. Check for stalls on a high-latency WebDAV connection before promotion.
 
 ## Round review
 

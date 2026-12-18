@@ -51,7 +51,8 @@ started = run(
     "-p", f"ExecStartPre=-/usr/bin/fusermount3 -uz {current.mount}",
     "-p", f"ExecStartPre=/usr/bin/rm -f {current.rclone_socket}",
     "rclone", "--config", current.rclone_config, "mount", "session:", current.mount,
-    "--vfs-cache-mode", "full", "--vfs-cache-max-age", "720h",
+    # Keep the disk cache, but avoid a separate RAM buffer for every open file during game loading.
+    "--vfs-cache-mode", "full", "--buffer-size", "0", "--vfs-cache-max-age", "720h",
     "--vfs-write-back", f"{values.get('write_back_seconds', 60)}s",
     "--dir-cache-time", "5m", "--cache-dir", current.cache,
     "--rc", "--rc-addr", f"unix://{current.rclone_socket}", "--rc-no-auth",

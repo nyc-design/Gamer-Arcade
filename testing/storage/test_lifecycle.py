@@ -56,6 +56,23 @@ class LifecycleTests(unittest.TestCase):
             self.snapshot_cleanup(self.state)
         self.assertTrue(unrelated.exists())
 
+    def test_mount_uses_disk_cache_without_per_file_read_buffers(self):
+        options = self.state / 'options.json'
+        options.write_text(json.dumps(dict(webdav_url='http://localhost', synced_folders=['/saves'], write_back_seconds=4)))
+        credentials = self.state / 'secrets.json'
+        credentials.write_text(json.dumps(dict(webdav_token='test-token')))
+        self.enterContext(patch.dict(os.environ, dict(GAMER_SESSION_ID='test', GAMER_PARAMETERS=str(options), GAMER_SECRETS=str(credentials))))
+        self.enterContext(patch('os.geteuid', return_value=1000, create=True))
+        inactive = subprocess.CompletedProcess([], 3, '')
+        success = subprocess.CompletedProcess([], 0, '')
+        with patch('subprocess.run', side_effect=[inactive, success, success]) as commands:
+            runpy.run_path(str(SCRIPTS / 'mount.py'))
+        command = commands.call_args.args[0]
+        self.assertIn('mount', command)
+        for flag, value in [('--buffer-size', '0'), ('--vfs-cache-mode', 'full'), ('--vfs-write-back', '4s')]:
+            self.assertEqual(command.count(flag), 1, flag)
+            self.assertEqual(command[command.index(flag) + 1], value)
+
     def test_pending_or_unreachable_mount_prevents_shutdown(self):
         for status, output in [(0, 'gamer-rclone-session.service'), (255, '')]:
             with patch('platform.system', return_value='Darwin'), patch('os.kill') as kill, patch('subprocess.run', return_value=subprocess.CompletedProcess([], status, output)) as ssh:
