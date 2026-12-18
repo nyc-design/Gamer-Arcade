@@ -91,7 +91,7 @@ Boot must prove that graphics, capture and input work inside the boundary. Stop 
 
 - **S4 · Repeat play:** [Two Windows boots](arcade-status.md) reused the emulator and ordinary ROM without another download. With `store_budget_gb=1` the cache evicted an older 1 MiB file but kept the entire active set (2,131 MiB). This is not a hard storage limit. Verify how Gamer passes `Arcade.cache_budget_gb` and handles a game larger than the budget. Cache hashed immutable files including firmware, never mutable saves or settings. Test a real Azahar save across authorized sessions, failed uploads, changed hashes and cross-account isolation. The test used mock orchestration. Gamer's `queue_start_commands` and `queue_shutdown_if_idle` were still stubs at PR 23 revision `63f5585`. Recheck the current backend before testing orchestration.
 
-- **S6 · WebDAV memory:** The M4 lost the session mount during a game load in a 3,584 MiB guest. The [same guest size with per-file read buffering disabled](arcade-status.md#webdav-read-buffers-2026-12-18) completed the load. Windows verified seeks, repeated reads and an upload across remounts. Check failed uploads and remote read stalls before promotion.
+- **S6 · WebDAV memory:** The M4 lost the session mount during a game load in a 3,584 MiB guest. The [same guest size with per-file read buffering disabled](arcade-status.md#webdav-read-buffers-2026-12-18) completed the load. Windows verified seeks, repeated reads and an upload across remounts. A delayed local mock rejected two uploads before a successful retry. Check for stalls with a large game on remote WebDAV.
 
 ## Round review
 

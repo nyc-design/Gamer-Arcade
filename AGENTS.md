@@ -20,6 +20,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Check coordinates after disconnect because a window can be on the right workspace but outside the visible output.
 - Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the upstream probe's `--pad-soak` to check streamed input.
 - Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
+- A changed procedure set needs a new `CANDIDATE` and `PROCEDURE_DIGEST` in `testing/matrix/run.py`. Never relabel an earlier result or accept two digests under one ID.
 - Compare mount memory at the same guest RAM size. Set `maximum_memory_mb` for the trial and check the actual allocation because the launcher can give less.
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
