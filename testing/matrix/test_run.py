@@ -330,6 +330,34 @@ class MatrixTests(unittest.TestCase):
                     with self.assertRaisesRegex(run.InvalidRun, 'fixture changed after preflight'):
                         run.run_case(case, {'inventory': inventory, 'cached': {}})
 
+    def test_cemu_requires_the_arm_recompiler_only_on_arm64(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            packages = run.ROOT / 'Emulators'
+            packages.mkdir()
+            (run.ROOT / 'Games').mkdir()
+            (run.ROOT / 'Games' / run.CASES['cemu'][1]).write_bytes(b'game')
+            windows = packages / 'Cemu-2.6-4-anylinux-x86_64.AppImage'
+            windows.write_bytes(b'windows guest')
+            old = packages / 'Cemu-2.6-4-anylinux-aarch64.AppImage'
+            old.write_bytes(b'old ARM package')
+            _, inventory = run.preflight('darwin-arm64', ['cemu'])
+            self.assertNotIn('Emulators', inventory['cemu'][0])
+            nightly = packages / 'Cemu_Nightly-2a7f632d2-anylinux-aarch64.AppImage'
+            old.rename(nightly)
+            _, inventory = run.preflight('darwin-arm64', ['cemu'])
+            self.assertIn('wrong aarch64 fixture package', inventory['cemu'][1])
+            with patch.object(run, 'digest', return_value=run.CEMU_ARM64[1]):
+                _, inventory = run.preflight('darwin-arm64', ['cemu'])
+            self.assertEqual(inventory['cemu'][1], [])
+            self.assertEqual(inventory['cemu'][0]['Emulators'], nightly)
+            case = next(run.select_cases('full', inventory, set()))
+            case.update(lane='gamer')
+            with self.assertRaisesRegex(run.InvalidRun, 'fixture changed after preflight'):
+                run.run_case(case, {'inventory': inventory, 'cached': {}})
+            _, inventory = run.preflight('windows-x86_64', ['cemu'])
+            self.assertEqual(inventory['cemu'][1], [])
+            self.assertEqual(inventory['cemu'][0]['Emulators'], windows)
+
     def test_amd64_opengl_fixtures_require_matching_package_and_host(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
             (run.ROOT / 'Emulators').mkdir()

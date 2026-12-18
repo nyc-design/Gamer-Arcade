@@ -97,7 +97,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E02 | mGBA | Play a GBA scene. Keep the official arm64 AppImage. |
 | E03 | Mupen64Plus | Move through a 3D scene. Record the video plugin. |
 | E04 | Dolphin | Replay the same Pokémon Colosseum battle. |
-| E05 | Cemu | Reach Wii U gameplay with the architecture-correct recompiler. |
+| E05 | Cemu | Use the SHA-256 pinned `2a7f632d2` nightly for the ARM64 guest and keep x86-64 `2.6-4` results separate. Verify the recompiler and reach moving Wii U gameplay on each API. |
 | E06 | melonDS | Verify both DS screens together and in separate windows. |
 | E07 | DeSmuME | Use the same DS scene and check both screens. |
 | E08 | Azahar | Check both 3DS screens during movement. |

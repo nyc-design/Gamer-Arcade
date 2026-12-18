@@ -41,6 +41,7 @@ Read the [platform goal](docs/runtime-architecture.md), then the [central tracke
 - Keep trial output separate from persistent agent state. A new state directory creates another data disk. Never delete a disk without checking for identity and pending saves.
 - Check a suspected black scene across [multiple gameplay frames](docs/test-matrix.md#capture-and-encoder-evidence). A single intro or transition frame does not establish a rendering failure.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
+- For E05, an AArch64 ELF header and the Cemu recompiler initialization message do not identify the code generator. Keep the ARM64 package pin and verify the selected CPU mode.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
 - Use `--prepare` on the Linux Spot coordinator to validate the exact test payload without launching a VM. The headless NVIDIA adapter is not a desktop launcher.
 - Before any paid test, read the shared project budget and reservation memories. Use the [Linux Spot check](docs/test-matrix.md#linux-spot-prerequisites) only from the designated workspace. Never reset its ledger or assume each agent has a separate budget.
