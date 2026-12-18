@@ -1,0 +1,157 @@
+name: Gamer Windows runtime
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-runtime.yml
+      - hosts/windows/runtime-build/**
+  workflow_dispatch:
+    inputs:
+      renderer_only:
+        description: Build only the renderer for diagnosis
+        type: boolean
+        default: false
+      publish:
+        description: Publish the verified full build and its source as a prerelease from main
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check the Windows worker with ThreadSanitizer
+        working-directory: hosts/windows/runtime-build
+        run: |
+          python3 validate-lock.py
+          python3 prepare-renderer.py "$RUNNER_TEMP/renderer"
+          python3 test-venus-worker-destroy.py "$RUNNER_TEMP/renderer"
+
+  build:
+    runs-on: windows-2025
+    env:
+      RENDERER_ONLY: ${{ github.event_name == 'pull_request' || inputs.renderer_only }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: hosts/windows
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Validate the source lock
+        run: python runtime-build/validate-lock.py
+      - uses: msys2/setup-msys2@66cd2cce69caa17b53920067426061ca1de3a884 # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            bison diffutils flex git
+            mingw-w64-ucrt-x86_64-ccache
+            mingw-w64-ucrt-x86_64-dtc
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-libepoxy
+            mingw-w64-ucrt-x86_64-libslirp
+            mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pixman
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-python-yaml
+            mingw-w64-ucrt-x86_64-vulkan-headers
+            mingw-w64-ucrt-x86_64-vulkan-loader
+            mingw-w64-ucrt-x86_64-zstd
+      - name: Install native SDL2
+        if: env.RENDERER_ONLY != 'true'
+        shell: msys2 {0}
+        run: bash runtime-build/install-sdl2.sh
+      - name: Fingerprint the toolchain
+        id: toolchain
+        shell: msys2 {0}
+        run: echo "hash=$(pacman -Q | LC_ALL=C sort | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ccache
+          key: windows-runtime-${{ env.RENDERER_ONLY }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('hosts/windows/runtime-build/**') }}
+          restore-keys: windows-runtime-${{ env.RENDERER_ONLY }}-${{ steps.toolchain.outputs.hash }}-
+      - name: Build the pinned host components
+        shell: msys2 {0}
+        env:
+          CCACHE_DIR: ${{ runner.temp }}/ccache
+          CCACHE_SLOPPINESS: time_macros,pch_defines,include_file_mtime,include_file_ctime
+          CCACHE_MAXSIZE: 1G
+          RUNTIME_BUILD_WORK_DIR: ${{ runner.temp }}/runtime-work
+        run: |
+          if [[ $RENDERER_ONLY == true ]]; then
+            bash runtime-build/build-renderer.sh renderer-output
+          else
+            runtime-build/build.sh runtime-output
+          fi
+      - name: Exercise the packaged runtime
+        if: env.RENDERER_ONLY != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          qemu=runtime-output/smoke/qemu-system-x86_64.exe
+          "$qemu" --version
+          "$qemu" -accel help | tr -d '\r' | grep -Fx whpx
+          "$qemu" -device help > runtime-output/smoke/devices.txt 2>&1
+          grep -F 'name "usb-host"' runtime-output/smoke/devices.txt
+          grep -F 'name "qemu-xhci"' runtime-output/smoke/devices.txt
+          "$qemu" -device usb-host,help 2>&1 | grep -F 'auto-reconnect'
+          for check in usb memory discard chardev-reconnect; do
+            python "runtime-build/smoke-$check.py" "$qemu"
+          done
+          python runtime-build/smoke-unicode-paths.py runtime-output/smoke
+          python runtime-build/test-win32-handles-native.py runtime-output/smoke/libvirglrenderer-1.dll
+      - name: Verify archives and source provenance
+        if: env.RENDERER_ONLY != 'true'
+        run: python runtime-build/verify.py runtime-output
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.RENDERER_ONLY != 'true'
+        with:
+          name: gamer-windows-runtime
+          path: |
+            hosts/windows/runtime-output/*.zip
+            hosts/windows/runtime-output/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: env.RENDERER_ONLY == 'true'
+        with:
+          name: venus-renderer-candidate
+          path: |
+            hosts/windows/renderer-output/*.zip
+            hosts/windows/renderer-output/SHA256SUMS
+            hosts/windows/renderer-output/COPYING
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: [worker, build]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.renderer_only && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5
+        with:
+          name: gamer-windows-runtime
+      - name: Publish the matching runtime and source together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS
+          tag="gamer-runtime-windows-$GITHUB_RUN_NUMBER"
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "$tag" --notes 'Windows x86-64 runtime, corresponding source and checksums.' \
+            winq-emu-alpha10-portable.zip winq-emu-alpha10-source.zip SHA256SUMS

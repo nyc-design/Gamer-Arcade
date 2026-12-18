@@ -1,0 +1,54 @@
+The Windows loader can return a KHR trampoline even for an EXT-only driver.
+Select the physical-device command after enumeration, not by a non-null
+instance lookup. The device timestamp command already uses enabled extensions.
+
+--- a/src/venus/vkr_physical_device.c
++++ b/src/venus/vkr_physical_device.c
+@@ -644,6 +644,27 @@
+       instance->base.handle.instance, instance->get_proc_addr, &physical_dev->proc_table);
+ }
+ 
++/* IMPLEMENTED: vkr_physical_device_init_time_domains */
++static void
++vkr_physical_device_init_time_domains(struct vkr_physical_device *physical_dev,
++                                      struct vkr_instance *instance)
++{
++   /* Choose the command advertised by this physical device because a loader address alone does not establish driver support. */
++   const VkExtensionProperties *extensions = physical_dev->extensions;
++   const uint32_t count = extensions ? physical_dev->extension_count : 0;
++   const char *name = NULL;
++   if (vkr_physical_device_has_extension(extensions, count, "VK_KHR_calibrated_timestamps"))
++      name = "vkGetPhysicalDeviceCalibrateableTimeDomainsKHR";
++   else if (vkr_physical_device_has_extension(extensions, count, "VK_EXT_calibrated_timestamps"))
++      name = "vkGetPhysicalDeviceCalibrateableTimeDomainsEXT";
++
++   /* Leave the command unavailable if neither extension is supported or the lookup fails. */
++   physical_dev->proc_table.GetPhysicalDeviceCalibrateableTimeDomainsKHR =
++      name ? (PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR)instance->get_proc_addr(
++                instance->base.handle.instance, name)
++           : NULL;
++}
++
+ static void
+ vkr_physical_device_init_queue_family_properties(struct vkr_physical_device *physical_dev)
+ {
+@@ -727,6 +748,7 @@
+       physical_dev->api_version =
+          MIN2(physical_dev->properties.apiVersion, instance->api_version);
+       vkr_physical_device_init_extensions(physical_dev);
++      vkr_physical_device_init_time_domains(physical_dev, instance);
+       vkr_physical_device_init_memory_properties(physical_dev);
+       vkr_physical_device_init_id_properties(physical_dev);
+       vkr_physical_device_init_queue_family_properties(physical_dev);
+@@ -1411,6 +1433,11 @@
+       vkr_physical_device_from_handle(args->physicalDevice);
+    struct vn_physical_device_proc_table *vk = &physical_dev->proc_table;
+ 
++   if (!vk->GetPhysicalDeviceCalibrateableTimeDomainsKHR) {
++      args->ret = VK_ERROR_EXTENSION_NOT_PRESENT;
++      return;
++   }
++
+    vn_replace_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR_args_handle(args);
+    args->ret = vk->GetPhysicalDeviceCalibrateableTimeDomainsKHR(
+       args->physicalDevice, args->pTimeDomainCount, args->pTimeDomains);

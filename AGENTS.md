@@ -1,16 +1,18 @@
 # Gamer-Arcade
 
-Read the short [platform goal](docs/runtime-architecture.md) and [current candidate](docs/arcade-status.md) first. The backend is in `nyc-design/Gamer`. Load history only for a specific question.
+Read the [platform goal](docs/runtime-architecture.md), then the [central tracker](docs/gaps.md) on `origin/main`. It is the only source of task status, ownership, completion criteria and next work. The backend is in `nyc-design/Gamer`.
 
 **Implementation:** The December 17 cross-host review cleared shared platform fixes. Keep the original [paired matrix](docs/test-matrix.md) evidence private and separate from new candidates. Update [gaps](docs/gaps.md) and the status page after tests. Do not claim OS coverage without a second machine and GPU vendor.
 
 ## Finish work before starting more
 
-- Start from `origin/main`, not the local `main` checkout. On resume, read the [verification record](docs/arcade-status.md), the relevant PR and its reviews. Identify the first unmet requirement before running anything.
+- Start from `origin/main`, not local `main`. Follow the [block and handoff rules](docs/gaps.md#rules-for-every-block). Before any agent starts, tell the user the exact IDs, owner, scope, impact and stop condition.
+- Take the largest actionable blocker or two to three related smaller gaps. The lead tracks time and owns the tracker. Give up to two default-model subagents disjoint scopes and host access. No duplicate experiments.
+- Update the user at least every 30 minutes during active work and at major changes. At a major checkpoint record the evidence, request handoff and wait before assigning the next block.
 - Use the [existing suite](docs/test-matrix.md#reuse-verification) by default. Reuse valid results and built artifacts. A new chat, compaction, draft label or documentation edit does not invalidate a test.
 - Verify each change while working on it. Record the tested revision, affected inputs, results and remaining checks in the PR and status page. Keep private evidence off the public repo.
 - Merge each completed PR into `main` through GitHub as soon as its checks and reviews pass. Verify the merge on `origin/main`. Never wait for unrelated release criteria, bypass checks or push directly to `main`.
-- Finish or consolidate overlapping changes before opening another PR. Report newly working games, input, saves, reloads and matched performance against the prior baseline. Distinguish those results from builds and diagnostics.
+- Keep at most one active PR across agents. Before closing an inactive PR, preserve the branch, record the tested SHA and remaining work, and integrate verified independent changes. Never discard unmerged work.
 
 ## Platform rules
 
@@ -19,7 +21,9 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Require vendor-neutral hardware encode without CPU copies. No AMF or Punktfunk changes. VMs use Venus for Vulkan. Select Zink or virgl by the boot probe, never by GPU name. `gamer.opengl=virgl` is diagnostic only.
 - Read [session tooling](docs/session-tooling.md) before changing tools. Use the user's own [tailnet](docs/networking.md) without a custom relay or routing logic.
 - On prepared hosts start with `python -B testing/matrix/run.py check --lane gamer`. Use the runner's checkout for the mock and procedures, not `baseline-21/source`. Check the runner with `python -B -m unittest discover -s testing/matrix`.
-- The host build recipes remain on `build/consolidate-runtimes`. Replace that branch's old Mac fence patch with the [tested overlay](docs/research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch) before building. Verify the loaded library, upstream threaded decode and encode checks, then a hardware stream with the same renderer.
+- Maintain Windows virtualization patches in `hosts/windows/runtime-build`. Run `python3 hosts/windows/runtime-build/validate-lock.py` after updating the ordered hashes. A renderer-only PR artifact is not a distributable runtime.
+- For Windows trials, set `GAMER_TEST_RUNTIME_DIR` to a copy of the pinned runtime. Preflight checks QEMU, not the DLL. Verify the DLL hash and the module path loaded by QEMU.
+- The Mac recipe on `build/mac-runtime` includes the [tested overlay](docs/research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch). Resolve the B2 image gate before packaging. Verify the loaded library, upstream threaded decode and encode checks, then a hardware stream with the same renderer.
 - If the image and cached `build-virtio-gpu` stages installed different kernel releases, rebuild the stale stage with `docker buildx build --no-cache-filter build-virtio-gpu ...` when the module is older. Keep the kernel equality check.
 - Test image driver selection with `python3 -B -m unittest discover -s testing/image -b`. Use `--native` only in an isolated Linux environment with a writable `/run/gamer` and one selected render node. VM login uses the default probe.
 - Check shared runtime dependencies by loading the versioned library as `gamer` in the final image. A package name alone does not guarantee the version a session application needs.
@@ -33,6 +37,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
+- Use `--prepare` on the Linux Spot coordinator to validate the exact test payload without launching a VM. The headless NVIDIA adapter is not a desktop launcher.
 - Before any paid test, read the shared project budget and reservation memories. Use the [Linux Spot check](docs/test-matrix.md#linux-spot-prerequisites) only from the designated workspace. Never reset its ledger or assume each agent has a separate budget.
 
 ## When changing a component after review

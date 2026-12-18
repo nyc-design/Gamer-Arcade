@@ -1,6 +1,30 @@
-# Arcade status · 2026-12-18
+# Arcade evidence log · 2026-12-18
+
+Use [the central tracker](gaps.md) for current status, assignments, priorities and completion criteria. This log records evidence at specific revisions. Older instructions and outstanding items below are historical, not a second queue.
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
+
+## Mac external images, 2026-12-18
+
+With Metal validation enabled, the retained M4 driver `f354431a` reported plain linear features `0xd403` but LINEAR modifier features `0xdd83`. Two Vulkan devices shared a Metal heap. The importer read all 4,096 pixels correctly for ordinary and mutable input-only cases. Both padded combined attachment cases matched all 3,904 pixels. Predicted and actual requirements agreed at 16,384 bytes with alignment 16 and type mask 1.
+
+Venus requested `MTLTEXTURE` for image queries and creation but `MTLHEAP` for allocation and export. The driver reported the handles as incompatible. Direct dedicated texture export failed with `VK_ERROR_INVALID_EXTERNAL_HANDLE` for modifier and optimal images, even without input attachments. Heap exports passed. These direct controls did not test Venus transfers. Keep the [package gate](#clean-mac-package-gate-2026-12-17) in force.
+
+The follow-up on `fix/mac-image-contract` made Venus use `MTLHEAP` consistently. Both drivers retained the guest DMA-BUF masks and rejected a two-layer LINEAR modifier image. The signed renderer loaded in a fresh M4 g9 guest. Zink passed cross-context pixel readback and the VM shut down. MoltenVK passed 128 unchanged image cases. KosmicKrisp still disagreed on the same four refusals, including two queries without external memory. No package was produced.
+
+## Windows rendering and delivery checkpoint, 2026-12-18
+
+The Windows comparison reused the recorded `g8` Vulkan replay and scheduler traces. Both replay configurations select JIT64, dual-core emulation, DSP HLE, branch following and FMA. This checks the saved configuration, not the generated machine code. The guest CPU thread consumed 16.060 CPU seconds over 16.34 seconds. The video thread waited in 251 of 350 samples. The busiest native thread used 84.297 CPU seconds over 84.660 seconds.
+
+In render-log intervals 5,001–15,000 the guest averaged 4.884 ms per frame at 1× and 4.930 ms at 3×. Median QEMU 3D activity increased from 27.4% to 63.9%. That pattern warrants checking CPU execution and scheduling before GPU tuning. The intervals are not synchronized by scene. Desktop composition contaminated the native samples. The streamed probe included startup and did not cover the same interval as the application log. None of these numbers establishes a speed gain or a delivery ratio.
+
+## Integrated host checks, 2026-12-18
+
+The Windows recipe, attributes and workflow match the tested source at `52fe127` from [run 50084505156](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50084505156). Both renderer and worker jobs passed. See [resource imports](#windows-resource-imports-2026-12-17) and [stream controls](#plain-g8-streams-2026-12-17). The full distributable was not tested or published. The integrated source lock validated 56 patches. All 12 image and 32 matrix tests passed. The Linux `--prepare` check validated 17,078 bytes of startup metadata without requesting a VM. No Linux hardware result is implied.
+
+## Shared graphics controls, 2026-12-18
+
+The same `texel_views.py` appeared in #41, #42 and #51. The shared suite keeps one copy, the original no-clear `query_results.py` from #51 and `vulkan_pixels.c` from #42. Seven image unit tests passed. Local software rendering verified both OpenGL controls, including all eight query counts, and the Vulkan clear and readback with warnings treated as errors. These results validate the controls, not the hardware. The Windows no-clear failure remains open.
 
 ## Verification record, 2026-12-18
 
@@ -15,7 +39,7 @@ The [freeze review](https://github.com/nyc-design/Gamer-Arcade/blob/7d341ac/docs
 | #48, 32-bit graphics (`4210cf6`) | Both g9 packages, images and disks built. The M4 passed cross-context pixel readback. Windows resolved the 32-bit demo dependencies. | Verify actual 32-bit OpenGL and Vulkan output in the Windows guest. Do not repeat the builds for a loader check. |
 | #41 and #51, Zink (`a694b25`, `3fb9f31`) | The combined candidate includes the same maintenance5 patch and texel test. The texel test passed on both hosts. The M4 passed the query probe. On Windows a point was missing even without a query. | Resolve the Windows draw failure without adding a clear. Reconcile the shared patches before merging overlapping branches. |
 | #50, Mesa provider (`1a97a80`) | With the combined `57ff2d7` image, both hosts loaded system Mesa for Eden OpenGL but showed dialogue over black. Windows guest captures showed the missing scene before encoding. | Establish a working OpenGL comparison. The Windows point test alone cannot explain the Mac result. |
-| #43, Windows imports (`f46a3cc`) | The `52fe127` renderer ran the Windows Vulkan station restore. This tests that renderer, not the complete PR head. | Check the remaining import and packaging changes against the tested renderer. |
+| #43, Windows imports (`f46a3cc`) | The `52fe127` renderer ran the Windows Vulkan station restore. This tests that renderer, not the complete PR head. | The runtime source matches `52fe127`. Verify the complete packaged runtime. |
 | #39, Mac runtime (`76a7538`) | The video and command tests passed. Four image cases disagreed with expected refusals. Neither full build produced a package. | Resolve the image contract discrepancy before another full build. |
 | #42, Linux isolation (`10989d4`) | Software controls checked the probes, not hardware isolation. | A hardware session remains unverified. No further paid runs are authorized. |
 
@@ -42,6 +66,46 @@ The Windows 5800H booted the amd64 `57ff2d7` disk and ran the generated mount fr
 
 Six storage and 32 matrix unit tests passed locally. The generated mount test failed before the change and passed afterward. The frozen `21-storage2` runner passed Windows preflight at `6d8b33e`. Its digest check rejected the new mount as intended. The [new runner](test-matrix.md) pins a separate procedure digest and result prefix. At `ffaf176`, `21-storage3` passed Eden preflight on the M4 and Windows. Windows also passed `steam-libs` preflight. At `6c7dec5`, both hosts verified the native and guest Dolphin builds for Vulkan and OpenGL. Each lane reported two ready cases and none blocked. These preflights did not launch an application or measure performance.
 
+## Shared Mesa provider, 2026-12-17
+
+The #50 candidate builds a private library and data directory from the files owned by `mesa` and `vulkan-virtio`. The launch procedure offers that directory to sharun only when the VM selected Zink. The six local storage tests and seven image tests passed. The generated launch test covers native and virgl selections, missing or unreadable selections, a missing provider and an explicit application setting. These tests do not load graphics libraries.
+
+The M4 and Windows 5800H each booted a fresh `a943c8f` VM with the provider step and generated launch procedure from `57ff2d7`. The launcher text matched on both hosts after line-ending normalization. These tests used the existing Mesa packages, not `g10`. Both guests passed the Zink texel-view check. Both streamed `glxgears` and `vkcube` with the system drivers. Each control produced three distinct frame samples.
+
+For both requested graphics APIs on each host, Azahar kept its own EGL and GLX loaders but mapped the system EGL Mesa driver, Gallium 26.3.2 and Venus. The three frame samples changed in all four launches. Neither host logged a refused Vulkan command. This checks driver selection and visible changes, not gameplay, the active rendering API or performance. Eden still needs separate OpenGL verification.
+
+## Windows draw under Vulkan tracing, 2026-12-18
+
+The unchanged `query_results.py` still returned zero for 15 passes on the `57ff2d7` guest with renderer `52fe127`. Separate one-point tests used the LunarG API dump layer from the session mount. Both submitted the reset and barrier command buffer before the draw command buffer. Both had a 5×5 render area and scissor, a viewport from (0, 5) with size (5, −5), a precise query around one vertex and one instance, and a color store. The failing pbuffer used `LOAD` with a transition for reading followed by a barrier for writing. The passing pbuffer used `CLEAR` with a transition for writing.
+
+A separate RGBA8 texture test uploaded 25 blue pixels, finished the upload, drew a white point and read back the whole target. The Vulkan trace showed `LOAD`. All 25 pixels stayed blue, even without an occlusion query or with explicit shaders and no vertex buffer input. A fresh texture and an invalidated texture both used `DONT_CARE` and also lost the point. Clearing the target produced one white center pixel and 24 blue pixels. A separate validation run reported `VUID-VkMemoryAllocateInfo-pNext-12539` on both outcomes. The dedicated image requested DMA-BUF export without advertised support. No synchronization hazard was reported. The first attempt to collect these texture controls failed in the guest action and supplied no result.
+
+With explicit shaders, three successive draws with readback all returned zero and left the blue target unchanged. Finishing, switching framebuffers or drawing to another framebuffer first did not help. Clearing a **different** framebuffer first worked with either the default framebuffer or an offscreen renderbuffer. The trace showed `CLEAR` before the target's `LOAD`, even without an intervening submission. After one offscreen clear, three newly allocated blue targets each returned one sample, a white center and 24 blue neighbours. This rules out a query-only failure and a requirement to clear the measured image itself. It does not identify the faulty layer or explain Eden. Keep the no-clear test unchanged.
+
+The failed guest call sequence referenced the same image for upload, view and readback. The one-point draw was present and its command buffer submitted successfully. Across 455 normalized lines the two traces differed only in unused clear values and disabled line-stipple parameters. The guest dump omits shader payloads. Compare the decoded host calls before attributing the failure to the host driver.
+
+## Windows first draw and 32-bit libraries, 2026-12-18
+
+The Windows 5800H booted the amd64 `57ff2d7` disk with renderer `52fe127`. The build used the stable Linux mirror after the kernel server timed out. It checked that the `v7.3.9` commit matched the original checkout before compiling the module. All seven 32-bit library checks passed. The `steam-libs` control linked the 32-bit bootstrap with all three graphics paths present. This does not test a 32-bit draw, Steam startup or Proton.
+
+Four fresh guests passed `texel_views.py` on hardware Zink but failed `query_results.py` at 15 passes with zero samples. Separate diagnostics returned zero even for one pass. Both an EGL surface and a complete RGBA8 framebuffer returned zero without a clear. Clearing the color target once before the first draw produced all eight expected counts on both targets, including 513 and reuse at 1. Changing the viewport, warming up with a point or calling `glFinish` after reading a query did not help. The first pixel read returned black. Later draws returned white and the expected counts. A fifth guest reproduced the failure with each of `ZINK_DEBUG=rploads`, `norp`, `noreorder` and `noopt` tested separately. Keep the original no-clear probe as a failing check. The failure starts below the query pool capacity.
+
+Two fresh 5,120 MiB Windows VMs restored the same 3,093,124-byte save. Vulkan showed the station, movement toward a character and dialogue. OpenGL showed the same prompts and dialogue over black. Screenshots of the guest's virtual output confirm that the scene was missing before encoding. Both sessions preserved the original digest and shut down. Both recorded other GPU users, so neither counts toward performance acceptance.
+
+OpenGL loaded the image Gallium and Venus libraries. The filtered graphics log reported Zink without a shader error. These observations do not connect the missing scene to the synthetic first-draw failure.
+
+## Zink query result storage, 2026-12-17
+
+On the M4, four Eden OpenGL launches ended at the boot animation. Two used the launch procedure from `360ef7e`. The launcher returned zero, but the guest journal recorded an abort inside Venus. In all four host logs the renderer rejected `vkCmdCopyQueryPoolResults` with an eight-byte stride and a destination offset of 128 in a 128-byte buffer. The next pool held 32 queries. This happened with both the bundled driver and image Mesa.
+
+The `g10` candidate grows the result storage without changing host bounds checks. A local sanitizer test of the patched `update_qbo` with simulated buffers checked one, two and four streams, allocation failure, preserved results, growth beyond 512 starts and timestamp reuse. The seven image tests passed. The OpenGL sample-count and texel-view checks passed on local llvmpipe. That verifies the tests, not the new driver.
+
+[Run 50154517701](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50154517701) published both `g9` architectures on its second attempt. [Run 50170570059](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50170570059) published both `g10` architectures from `a536d35`. The local `57ff2d7` image adds the provider from `360ef7e`. The Windows `g9` image installed the multilib packages but failed to resolve the Punktfunk repository host. DNS worked again before the combined build.
+
+Two fresh M4 VMs booted the locally built arm64 `57ff2d7` disk with renderer `5ee65b7`. Both returned the expected counts for 15, 16, 17, 31, 32, 33, 513 and 1 passes on hardware Zink. Both passed the timestamp and texel-view checks. Eden loaded the system drivers and accepted the streamed controller at the title. Neither host log showed the earlier rejected copy.
+
+The 3,584 MiB guest ran out of memory during loading. The kernel killed rclone with 703,188 KiB of anonymous memory. A second boot received 6,656 MiB and used `--buffer-size 0` with full disk caching. The rclone process peaked at 60,780 KiB of anonymous memory across 98 samples. The different guest sizes prevent attributing the change to buffering alone. The stream showed station dialogue and camera prompts over a black scene, as on Windows. Both save digests matched. The post-run log action failed on both attempts, but both VMs shut down. The streaming context imported a Vulkan image through the Metal heap reader. In renderer `5ee65b7`, `vrend_renderer.c:18735` logs the import once. Sampling that texture calls `vrend_resource_heap_refresh` and can upload CPU-visible data with `glTexSubImage2D`. The import log alone does not show the frequency of copies or establish a software encoder.
+
 ## Eden on Vulkan, 2026-12-17
 
 The matrix now checks the SHA-256 of the standard GCC AppImages from Eden nightly `3726c5790d`. The original v0.2.1 exports remain separate. Both hosts used the `a943c8f` disks with the `3a1e430` pad rule in fresh guests. No CPU setting or controller mapping was added to the image.
@@ -57,6 +121,127 @@ The M4 OpenGL trial ended at the boot animation. The process mapped bundled Mesa
 On Windows with renderer `52fe127`, v0.2.1 reached appearance selection on Vulkan. The nightly accepted input at the name prompt. A fixed-delay confirmation missed that prompt and no save was collected. The decoder reported a duplicate picture order count. One retry remained in appearance selection and another lost the probe 14 seconds into the sample. Two nightly OpenGL attempts ended in a dialog. The second identified an OpenGL error and loaded `libgallium-26.3.1-arch1.3.so`. The system Zink probe alone does not establish which driver an application uses.
 
 A third Windows OpenGL boot used the same Mesa-only prefix test as on the M4. Eden kept its bundled EGL and GLX loaders. Its process maps showed the system GLX Mesa driver, Gallium 26.3.2 and Venus. The stream reached language selection and accepted text at the name prompt without the OpenGL error. This is not gameplay or evidence that the override is safe for other applications. The 32 local matrix tests passed.
+
+## Windows movie reader retry, 2026-12-17
+
+The [configured Dolphin movie](#local-movie-controls-2026-12-17) ran again with a private reader that collected render and vblank intervals without copying the open native profile. Both Vulkan windows measured 640×480. The local, uncapped 1× test used the `a943c8f` guest disk and `52fe127` renderer, with 30 seconds of warm-up and 60 seconds of sampling. Native reported 281.35 fps (median 3.482 ms, p95 3.998 ms). The guest reported 204.60 fps (4.586 and 6.931 ms). Emulated intervals 10,001–18,000 took 28.637 s and 38.997 s respectively.
+
+Discard this pair for performance comparisons. Desktop composition used the GPU throughout the native sample. The guest observation included WebView2, system copies and a desktop composition peak of 29.4%. A second run reversed the order. The guest reported 199.96 fps (median 4.738 ms, p95 6.764 ms) and native reported 293.14 fps (3.373 and 3.729 ms). The guest had six system-copy samples. Desktop composition ran in 78 native samples and peaked at 8.8%. Discard this pair too. The reader worked, but there are no uncontaminated pairs from which to calculate a ratio or spread.
+
+Two more local pairs used the same configured replay and verified game and movie digests. Both mapped Vulkan windows stayed at 640×480. The 3× request ran native first. The 1× request ran the guest first. Each pair used a fresh guest without streaming.
+
+| Requested internal scale | Native time for emulated intervals 10,001–18,000 | Guest time for the same intervals | Peak QEMU 3D engine use |
+|---|---:|---:|---:|
+| 1× | 27.407 s | 39.386 s | 29.0% |
+| 3× | 29.519 s | 39.366 s | 66.2% |
+
+**Exclude both pairs.** Desktop composition ran throughout the native samples. Each guest had five system-copy samples. The higher scale increased peak guest GPU use without a corresponding increase in elapsed time. Check CPU scheduling and graphics waits before changing render settings. The internal render target size and matching scene contents still need independent confirmation.
+
+In another 1× replay, the guest scheduler recorded 16.06 seconds of execution and 10 ms of runnable wait for Dolphin's CPU thread over 16.34 seconds. The video thread ran for 5.09 seconds and was waiting on a futex in 251 of 350 samples. The busiest native thread used approximately one core over 16.92 seconds. The native observer did not identify the thread by name or align its samples to the guest interval. The complete logs put emulated intervals 10,001–18,000 at 27.974 seconds native and 38.713 seconds in the guest. Both runs had competing GPU activity and are excluded. Check CPU feature exposure and JIT configuration next. Guest scheduling data cannot show how long Windows kept a virtual CPU off the processor.
+
+## Windows in-game save and restore, 2026-12-17
+
+Pokémon Blue on RetroArch with Gambatte completed the [Mac save exercise](#streamed-save-and-restore-2026-12-17) on Windows with a separate new game. Both fresh boots used the `a7c477f` disk, `52fe127` renderer and the image's own broker rule. The unshaded launch requested Vulkan. Streamed input moved the player from the console to the plant and selected Save. The received video showed the game saving. The first session uploaded a 32,768-byte battery save through mock WebDAV.
+
+The next session used a new ID, a fresh profile and a copy of the upload. The guest verified the full SHA-256 of that copy through the mount before launch. The received video showed Continue and the player beside the plant. The original upload retained its digest after play. Only the first 8 KiB of the working copy changed, with 346 differing bytes. No emulator snapshot was used. Both runs had desktop GPU activity and are excluded from performance comparisons.
+
+## Windows native picture comparison, 2026-12-17
+
+Two fresh boots of the [shared library build](#shared-application-libraries-2026-12-17) used the Windows renderer from `52fe127`. Both selected virgl. The Rice plugin showed coloured blocks in the first stream, as it had in the [earlier Zink trial](#windows-battle-control-2026-12-17). The second boot supplied a snapshot just before the versus transition.
+
+The native Windows Mupen64Plus 2.6.0 bundle loaded copies of the same cup and pre-transition snapshots with its HLE RSP plugin. The built-in `--testshots` command captured the application at 640×480 without recording the desktop. Rice showed noise instead of four cup previews. Glide64mk2 drew the four previews correctly. Both plugins showed noise in two panels during the versus transition. These snapshots are diagnostic controls, not in-game saves. Check the transition against an independent reference before classifying the effect. No plugin override was added to the platform.
+
+## Windows battle control, 2026-12-17
+
+The pinned amd64 Mupen64Plus 2.6.0 bundle previously stopped at the loader. In fresh Windows guests with the `a943c8f` disk, `52fe127` renderer and PR #46 rule, a diagnostic supplied the [two missing libraries](#application-library-checks-2026-12-17) from Arch archives in temporary storage. The first setup action failed and was discarded. A second boot reached team selection. A third confirmed that the emulator mapped GLU, minizip, the Rice plugin, GLX, Gallium 26.3.2 and the virtio Vulkan driver. The [later image build](#shared-application-libraries-2026-12-17) includes both dependencies.
+
+The upstream probe sent gamepad input through Punktfunk. In the received Pokémon Stadium video, team selection led to a battle. Health dropped on both sides and one combatant fainted. This is gameplay, but patches of coloured noise appeared on menu and versus screens. See the [native comparison](#windows-native-picture-comparison-2026-12-17). These were compatibility tests, not performance samples. The GPU observer also saw desktop composition and system copies. Separate Windows Dolphin movies navigated the menus but did not reach a battle or a story save.
+
+## Streamed save and restore, 2026-12-17
+
+Pokémon Blue on RetroArch with Gambatte completed an in-game save and a fresh-session reload on the M4. Both boots used the `a943c8f` disk, the `5ee65b7` runtime and the verified [gamepad rule](#virtual-gamepads-2026-12-17) from PR #46. The upstream Punktfunk probe sent controller snapshots. The test changed the broker's button mappings during the stream to move the character, open the menu and select Save. The received video showed movement from the console to the plant and the game's save confirmation. No emulator save state or input movie was used.
+
+The runner flushed the mount, unmounted and shut down. The private WebDAV tree contained a 32,768-byte battery save. The next boot used a different mock session ID, a fresh profile and a separate copy of the uploaded save. The guest verified the full SHA-256 over the mount before launch. The received video showed the same player and position beside the plant instead of the new-game introduction. After the reload, 346 bytes differed in the working copy, all in its first 8 KiB. The original upload retained its digest. This checks restoration with the mock backend, not production storage, every core or performance. The Mac was shared.
+
+## Local movie controls, 2026-12-17
+
+Dolphin 2609b used the same verified disc and recorded controller polls on both hosts. The first movie omitted the configuration block. Native macOS reported 426.77 application fps and the Windows guest reported 203.89 fps, but the opposite lanes stopped at a `GetDirectoryForRegion` assertion before writing a render log. A separate region setting did not resolve the startup warning. These are invalid pairs. No warning was dismissed.
+
+The second movie includes the Vulkan configuration and the appropriate JIT for each architecture. The controller data did not change. Each guest verified the movie digest through the mount and mapped a 640×480 Vulkan window. The private runner used the `a943c8f` image, the geometry settings from PR #45 and a fresh profile. The local 1× uncapped sample excludes 30 seconds of warm-up and measures 60 seconds. The input overlay was requested in the Movie section on both lanes.
+
+On the M4 on battery, the guest reported 399.03 fps (median 2.493 ms, p95 2.637 ms). Native Dolphin reported 433.01 fps (2.299 and 2.375 ms). The single observation is 92.2% of native. OmacVM loaded the renderer from `5ee65b7`. Native Dolphin loaded MoltenVK and opened Vulkan shader caches. The native drawable size was not verified.
+
+On Windows, the guest with `52fe127` reported 207.35 fps (4.522 and 6.882 ms). The native window reported 640×480, JIT64 and Vulkan. The native reader failed while collecting the profile. Reading the retained render log separately gave 286.94 fps (3.443 and 3.820 ms). Keep the native row invalid. The desktop compositor and system copy engine also showed activity in both runs.
+
+Dolphin's emulated video intervals offer a second check independent of the render log. After both lanes warmed up, the M4 took 46.11 seconds natively and 50.12 seconds in the guest for intervals 14,001–34,000. Windows took 27.97 and 38.71 seconds for intervals 10,001–18,000. These are not counts of distinct pictures. All four profiles produced the same initial memory-card file size and digest prefix. The scripted presses ended before the measured intervals. These checks do not show active gameplay, a save with progress or a reload. Neither pair qualifies for acceptance.
+
+## Windows input replay, 2026-12-17
+
+Two private Dolphin 2609b input movies used the same verified game file and fresh profiles. The Windows guest verified the movie digest through the session mount before launch. It used the `a943c8f` disk and the `52fe127` renderer, not a rebuilt image. In the first 2400×1504 HEVC Main capture, the sampled title frames still asked for Start. In the second, repeated Start and A inputs reached the memory-card creation message at received frame 1,440 and then the Story Mode menu. The guest identified a Vulkan window on screen 0. The client's 4,517 frames include startup and do not measure unique pictures. The diagnostic input overlay was requested in the wrong configuration section, so its presence is unverified.
+
+The second capture shows that the game responded to replayed inputs. It does not demonstrate live controller delivery through Punktfunk, a playable battle, a saved game or a reload. A separate native replay and matching scene checkpoints are still required. Neither capture is scored.
+
+## Eden progress and compatibility controls, 2026-12-17
+
+The 5800H loaded the same `52fe127` DLL and `a943c8f` disk as the [earlier runs](#plain-g8-streams-2026-12-17). Fresh boots allocated 5,120 MiB each. The guest reported 4,906 MiB usable. A separate guest observer sampled memory, thread waits and application progress roughly once a second. These are diagnostics under load, not throughput measurements.
+
+**Windows Vulkan reached the language menu.** The client received 3,250 HEVC frames in the 118-second probe. The [motion test](#plain-g8-streams-2026-12-17) found 10 changes in 44 pairs. Frame 3,070 showed the game's language question and choices. The guest's available memory fell below 1 MiB at sample 21. The kernel recorded 156,023 additional major page faults and 8.45 seconds of full memory pressure over the observation. No out-of-memory kill occurred. Pipeline creation continued around application second 99 and stop reported `exited`. The earlier dark captures do not establish a permanent Vulkan hang. A menu does not prove input or play.
+
+**Windows OpenGL stayed dark.** Only 2/36 pairs changed in 2,686 received frames. Available memory again fell below 1 MiB. The guest reported zswap enabled and only one 4 KiB page in zram despite over 3 GiB of occupied swap space. The host observer first saw blob 19 fail about 58 seconds after sampling began. By sample 60 the GPU thread was writing to a pipe. Other threads were exiting. Stop eventually reported `exited`. The host and guest clocks were not calibrated for subsecond ordering. An attempted comparison that preloaded image libraries exited before a window opened and did not verify library selection.
+
+**Windows OpenGL failure path:** A private Vulkan layer observed the guest's allocation, binding and mapping calls. Both boots got 5,632 MiB. Eden made seven successful 2 MiB maps on type 1. It then tried to map the full 2 MiB of a type 0 allocation. Type 0 had only `DEVICE_LOCAL`, not `HOST_VISIBLE`. The allocation requested device addresses, not external handles. The layer counted 34 binding observations including four images. The last resource required 64 KiB at offset 256 KiB. Its memory type mask `0xb` allowed types 0, 1 and 3. The counts include repeated observations, not necessarily distinct objects. The map returned `VK_ERROR_MEMORY_MAP_FAILED`. The renderer rejected blob 19, Zink logged the map failure and the GPU thread faulted in Gallium 26.1.1. In the Cemu OpenGL control all eight logged 2 MiB maps succeeded. Stop reported `exited`. The Eden frame observer timed out, so these are not comparable stream scores.
+
+The guest's map explains why the renderer saw a blob request with no sharing flags. Mesa 26.1.1 `vn_MapMemory2` can create a buffer object at map time. `virtgpu_bo_blob_flags` sets the mappable bit for host-visible types and the shareable bit for external handles. Neither applied here. Changing the renderer to export every device-local allocation would not make the original map valid.
+
+Two further library selection trials reproduced the same fault offset in bundled Gallium 26.1.1. The last one loaded both bundled and system Venus. Neither trial exercised a coherent image graphics stack. The 26.3.2 Zink transfer path has an additional staging condition for non-host-visible memory in `zink_resource.c`. Check that path with a reproducer before attributing the failure to a particular release.
+
+**Windows stop:** The same Gallium fault with the default guest settings left the kernel reporting a core dump in progress for at least 85 seconds. Stop missed the deadline but eventually completed. With [PR #44](https://github.com/nyc-design/Gamer-Arcade/pull/44) applied inside a fresh guest, the journal retained the crash without processing a core. The application exited before the probe summary. The traced Eden and Cemu boots verified the committed policy digest and both effective settings in `/etc`. The arm64 image container also read both settings from the same file. A separate Windows container command had stripped the letter `r` from the input and was invalid. No crash was hidden or counted as a pass.
+
+**Mac Eden:** Two fresh runs of the same arm64 build and game confirmed the Null renderer in both the window and the log. The first 63 logged kernel call names agreed. At entry 64 Dynarmic logged `CreateThread` and native execution logged `MapPhysicalMemory`. Thread scheduling can change that order. Dynarmic reported assertions in `a64_interface.cpp` and `reg_alloc.cpp` at 5.65 seconds. Native execution reported the emulated `0xE401` break at 5.55 seconds. Both failures occurred without rendering the game.
+
+**Mac Cemu:** A private copy of `5ee65b7` logged the rejected Vulkan request from the ARM nightly. The mutable 2D image was 480×288×1, one layer, one sample, format 122 (`B10G11R11_UFLOAT_PACK32`), optimal tiling and usage `0x80017`. A full chain from 480 down to 1 has nine levels. The request specified ten. Creation failed before an image view could exist. The application logged signal 6. A native M4 KosmicKrisp control with Metal validation enabled reported a format limit of 15. The same extent, flags and usage worked with nine levels, both as a full view and as a view of level eight alone. The native control did not submit the invalid ten-level request. Do not truncate the guest image.
+
+**Mac mGBA:** A diagnostic interposer with the coherent system GL libraries recorded a successful Qt XCB window surface with visual `0x21`. The official AppImage requested ES 2.0 on EGL config 13. The same thread made a surfaceless ES 3.2 Zink context current on the M4. The fallback dialog appeared without a recorded game context becoming current on a window. This matches the version check in mGBA 0.10.5 `DisplayGL::supportsFormat`. It is distinct from the earlier crash with a forced ES cap. No native Linux comparison or hardware gameplay pass was obtained.
+
+## Windows resource imports, 2026-12-17
+
+The separate `a943c8f` Mesa g8 diagnostic passed the production GBM/EGL boot probe with Zink GL 4.6 over AMD Vulkan 1.3 on the 5800H. VA-API listed HEVC Main and Main10. With the frozen `fec7df5` renderer, Xwayland lost its Venus worker. `glxinfo` and the pixel test hung. The worker logged `import resource missing fd`, then `bad fd count 251 for INIT`. The sender wrote a 24-byte request. The receiver read a four-byte header and a 16-byte body, missing four bytes of alignment before the size. Do not treat this boot as a desktop or application pass.
+
+The original worker failed a full import followed by resource destruction in an isolated C harness. With patch 0019 the same framing check, ownership cases and worker teardown passed under AddressSanitizer and UndefinedBehaviorSanitizer. The workspace's arm64 ThreadSanitizer stopped before the test with `unexpected memory mapping`, including on the original worker. [CI run 50080447431](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50080447431) passed the unchanged ThreadSanitizer check, native Winsock and handle tests and renderer build. The renderer artifact is not a full runtime.
+
+On the Windows 5800H, QEMU loaded the `7fcc8b1` DLL from a private copy of `fec7df5` with the same g8 disk. Xwayland now answered `glxinfo` with Zink GL 4.6 and the texel-view pixel check passed. Eden OpenGL took 35.2 seconds to start, beyond the 35-second probe allowance. Its process loaded bundled Mesa 26.1.1, not the image's 26.3.2. Three early frames were mostly black. Neither changing hashes nor an active video engine proves gameplay.
+
+During the Cemu OpenGL launch, QEMU exited in `vulkan-1.dll` after the loader reported that the driver lacked `GetPhysicalDeviceCalibrateableTimeDomainsKHR`. Native `vulkaninfo` listed `VK_EXT_calibrated_timestamps` but not the KHR extension. The worker had used a non-null instance lookup to choose KHR. Patch 0020 selects the command from each physical device's advertised extensions. The mock lookup test passed locally. [CI run 50084505156](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50084505156) passed the renderer build, alias lookup, handle, Winsock and sanitizer checks at `52fe127`.
+
+## Plain g8 streams, 2026-12-17
+
+The Windows 5800H loaded the verified `52fe127` DLL in a separate copy of `fec7df5`. The same GLX and pixel checks passed. The KHR loader failure did not recur. The renderer reported hardware Media Foundation with GPU input through WGL/D3D11. QEMU used the video engine during streaming. The M4 used the separate `5ee65b7` renderer with VideoToolbox. Both used the `a943c8f` g8 disk for their architecture. These are private diagnostics, not replacements for the frozen results.
+
+The client saved HEVC Main at 2400×1504, requested at 60 Hz. We decoded every 73rd picture to 160×100 and compared the central 128×72 region. A pixel changed if any channel differed by more than 15. The motion column counts adjacent pairs where more than 1% of pixels changed after rounding to whole percentages. At least six of 48 tiles also had to contain eight or more changed pixels. This filters small overlays. It does not identify gameplay or measure unique frames per second.
+
+| Host and plain workload | Received frames including startup | Motion pairs | What the run established |
+|---|---:|---:|---|
+| Windows Cemu OpenGL | 2,819 in 76 s | 29/38 | The earlier blank capture was not reproduced. The window identified Pokkén Tournament and OpenGL. Cemu loaded bundled Mesa 25.3.4. |
+| Windows Cemu Vulkan | 3,763 in 76 s | 47/51 | The window identified Pokkén Tournament and Vulkan. The decoded stream showed the title prompt. |
+| Windows DuckStation OpenGL request | 4,355 in 76 s | 33/59 | The Digimon World window opened. The stream showed PlayStation startup and subsequent motion. The process loaded system Gallium and Venus. |
+| Windows DuckStation Vulkan request | 4,338 in 76 s | 33/59 | The stream showed the same startup and subsequent motion, not a persistently black picture. The process loaded Venus without Gallium. |
+| Mac Cemu OpenGL | 3,814 in 69 s | 46/52 | The window identified Pokkén Tournament and OpenGL. The decoded title prompt appeared repeatedly over a moving picture. |
+
+No run established interactive play, real saves, steady-state latency or a native performance ratio. The two DuckStation library lists support the requested APIs but do not trace presentation. Windows recorded other system copy activity during setup. Do not use these runs for performance scoring.
+
+**Windows Eden:** The earlier OpenGL setup dialog did not recur. The first stream was mostly black and stop timed out. The runner correctly skipped the next case in that session. An isolated Vulkan retry reported the Radeon Venus device at 44.9 seconds but missed the window deadline. Separate diagnostic boots then allowed up to 90 seconds for each window. Both showed the expected game title but ended with only about 1% of the sampled center above 30/255 on any channel. Only 2/33 OpenGL pairs and 2/21 Vulkan pairs met the motion threshold. Neither showed sustained play. Vulkan stop failed. OpenGL timed out again. Both VMs shut down and neither left a running QEMU process.
+
+Both Windows Eden OpenGL runs logged a failed export for blob 19, a 2 MiB device-local allocation with no valid descriptor type. The isolated Vulkan run had no such error. The OpenGL observer saw the error before teardown, but not precisely enough to order it against the first black picture. A GPU counter read also timed out. Trace allocation and binding before changing export policy. Zero blob flags alone do not establish that a handle is unnecessary.
+
+**Mac Cemu:** The isolated `2a7f632d2` nightly contained the AArch64 recompiler. The original 2.6 package and matrix were not changed. Vulkan still failed: the renderer refused ten mip levels for 480 texels and the application logged a texture creation failure and signal 6 despite launcher exit zero. Keep validation enabled.
+
+**Mac Eden:** The Vulkan stream stayed at the Nintendo logo after the emulated program broke with `0xE401`. OpenGL initialized Zink 4.6 from bundled Mesa 26.1.1, logged an unaligned physical address and exited during sampling. A separate Null renderer control in the same 4 KiB-page guest reported `Unmapped InvalidateNCE` at zero and exited before the probe finished. That control is not a Vulkan sample. Graphics alone cannot explain all three failures.
+
+**Mac mGBA:** In one current EGL context, the bundled GLES frontend returned an empty version while the system frontend and EGL lookup reported ES 3.2. Using a coherent system GLVND set in the test profile still produced a software fallback dialog. A diagnostic ES 2.0 cap crashed in the bundled Qt code immediately after `XGetVisualInfo`. Neither change belongs in the image. The official AppImage remains the acceptance case.
+
+A later Windows Vulkan run waited for the name dialog before sending input. The stream showed the station, movement and dialogue. The game wrote a 3,093,124-byte save. A fresh VM and profile restored the save over WebDAV using the launch procedure and Mesa provider from `360ef7e` on `a943c8f`. The stream showed the character back at the station. The save digest matched before and after the reload. Neither run was a matched performance test.
+
+With the same save on Windows OpenGL, the shorter probe showed a loading tip. The 322-second probe reached station dialogue and camera prompts, but the 3D scene was black. The save digest was unchanged. The host `vkr.log` contained no refused commands or fatal errors. This is not a successful gameplay result.
 
 ## Shared application libraries, 2026-12-17
 
@@ -93,13 +278,21 @@ The 5800H used Dolphin 2609b, the same game file, fresh profiles, no input, unca
 
 **Unmatched.** The 300-interval groups showed scene transitions at different row numbers, especially at 3×. A row number is not a replay position. The GPU observer also saw Windows desktop composition during native runs and intermittent system copies in the guest runs. WebView activity appeared during the first guest startup. Do not score these observations or attribute the difference to one bottleneck. Verify the internal render targets and repeat with a fixed replay and synchronized capture before scoring.
 
+## Windows Zink control, 2026-12-17
+
+The Radeon 5800H exposed Vulkan 1.3.260 with maintenance4 but not maintenance5, both natively and through Venus. The `35ca60b` guest selected virgl 4.3. Restricting Vulkan to the virtio manifest removed native driver warnings but did not fix Zink's `gbm_bo_create` failure.
+
+In a disposable guest, signed Arch Mesa 26.1.8 and LLVM 22.1.8 libraries with the same 26.3.2 Venus driver produced Zink OpenGL 4.6. GLX worked first. Mixing the older EGL with the image's `dri_gbm.so` crashed `eglInitialize`. Using the matching GBM backend too passed the production two-context pixel check (`gamer-opengl-driver --test`). The guest shut down. This control does not establish desktop, video, game or performance results. Do not ship the library overrides or downgrade Mesa.
+
+For `26.3.2-g8`, all eight patches applied to the upstream 26.3.2 sources without fuzz or offsets. A local C test of the allocation helper checked that the two handles share a memory type and meet both size and alignment requirements. The helper rejected disjoint memory types, mandatory dedicated allocation on either handle and a missing requirements query. All six image selection tests passed. These checks do not execute the patched driver.
+
 ## Native Linux image preflight, 2026-12-17
 
 At `35ca60b` both local Docker Desktop builds passed with the same image definition and Gamer Mesa `26.3.2-g7`. The Mac arm64 build needed a retry after a mirror timeout. On Windows amd64 two mirror failures were followed by an interrupted build. On resume, the final kernel check caught a cached 7.3.8 module beside a new 7.3.9 kernel. Rebuilding `build-virtio-gpu` with `--no-cache-filter build-virtio-gpu` restored a match. No pins or checks changed.
 
 Both images had nonempty Vulkan manifests and libraries for virtio, Radeon, Intel and Nouveau. `ldd` found no unresolved dependencies on those libraries. The VA drivers present were `virtio_gpu`, `radeonsi`, `r600`, `nouveau` and `d3d12`. This does not add Intel VA-API or the proprietary NVIDIA stack. The first Mac container check could not create `/run/gamer` as the image user. With a writable temporary `/run/gamer` and no GPU, both images rejected `--native` with `no render node under /dev/dri`, removed a stale selection and cleared the Zink override. The VM probe still selected virgl in this negative control.
 
-All 6 image, 31 matrix and 5 storage unit tests passed in the arm64 workspace. This is an [image prerequisite](../image/README.md#native-linux-graphics-preflight), not a Linux launcher or proof of hardware access. No paid GPU run was repeated.
+All 6 image, 31 matrix and 5 storage unit tests passed in the arm64 workspace. This is an [image prerequisite](../image/README.md#native-linux-graphics-preflight), not a Linux launcher or proof of hardware access. The workspace also refused a private user namespace mapping and lacked `/dev/dri`, `/dev/fuse`, `/dev/uinput` and `/dev/net/tun`. Those are workspace limitations, not results on a Linux arcade. No paid GPU run was repeated.
 
 Both VM disks passed `testing/session/run.py --probe` at 2400×1504 with HEVC requested at 165 Hz for 20 seconds. The M4 used VideoToolbox with the `5ee65b7` test renderer. The Windows 5800H used Media Foundation with `gamer-runtime-windows-fec7df5` after Docker Desktop stopped. The client received 2,404 frames on Mac and 2,185 on Windows with zero mismatches on each. The Windows sample showed QEMU alone using the GPU during streaming. Seven 300-frame encoder batches averaged 9.00–9.64 ms each. Those times cover the encoder, not the whole stream.
 
@@ -140,6 +333,18 @@ The separate [session test](../testing/session/run.py) passed with image 21 and 
 
 A separate [test-only trace](research/patches/test-only/README.md) at `90f2a14` matched all 1,534 queued encodes to later completions by context, fence and sequence. There were no unexpected completions. The 15-second probe received 1,531 frames with zero mismatches. The probe and encoder cover different intervals. Both sessions shut down and released their listeners. The trace is not in the candidate. The full package build, additional machines and cross-host checks remain outstanding. No runtime was promoted.
 
+## Clean Mac package gate, 2026-12-17
+
+The [Mac builder](https://github.com/nyc-design/Gamer-Arcade/blob/76a75387/hosts/macos/build.sh) uses OmacVM `e19d865`, the revised fence patch and KosmicKrisp from `liminavm/mesa` `544c046`. On M4, `--check` passed with LLVM 23.1.7. The first full build at `43623db` passed video but failed the KosmicKrisp image and command suites. The command harness treats any ` refused: ` on stderr as a rejected Venus command. The driver's periodic encoder counters used the same label, even when no command failed.
+
+At `5526dc4` only that counter label changed in the driver. The [patch](https://github.com/nyc-design/Gamer-Arcade/blob/76a75387/hosts/macos/patches/mesa-kosmickrisp-guard-label.patch) passed the manifest check and applied without fuzz. The unmodified command suite passed on KosmicKrisp (507 cases, 4 upstream skips) and with libgmalloc (101 cases, 1 upstream skip). MoltenVK passed image limits and commands. The KosmicKrisp image suite still failed 4 of 128 cases. Both builds exited 1 and produced no package.
+
+`zink-linear`, `zink-query`, `zink-extended-modifier` and `devreq-zink` require refusal on KosmicKrisp. All four succeeded instead. OmacVM's tests protect against Metal aborting on a linear array texture. The pinned driver supports the LINEAR DRM modifier directly and keeps the base texture non-array. Its source still warns about input attachment reads. Ordinary linear tiling and the DRM modifier are distinct cases.
+
+A separate M4 probe used the retained driver (`f354431a104be923039c23b4c69aa72c33d40c0c3e1f4044617c725da0b6af75`) with Metal validation enabled. BGRA8 LINEAR modifier queries, creation, memory binding and 2D views passed for color, input and combined attachment usage, each with and without extended usage plus mutable format. For both combined cases, a second subpass read the first attachment and swapped red and blue. All 4,096 pixels matched in each readback. These were local device allocations, not imports across Venus. They do not establish external-memory safety, conformance on other hardware or permission to change an upstream expectation.
+
+**Review required before changing the gate.** Keep the refusal cases for drivers emulating the modifier. For a driver reporting native support, require the exact query and memory requirements to match creation. Exercise binding, view creation, subpass reads and external sharing through the renderer, including rejection of invalid array layouts. Verify both old and new drivers. No such change is in this builder. Do not promote a runtime while the pinned suite fails.
+
 ## Diagnostic closeout, 2026-12-17
 
 The [cross-host review](gaps.md#cross-host-decision-december-17-2026) reconciles the original 520 Mac and Windows observations, the Linux prerequisite checks and the separate retries. The review completed the initial diagnostic round. It did not establish matched native performance.
@@ -174,6 +379,14 @@ The Windows Dolphin captures had upper-half tint candidates of 77.7% on Vulkan a
 The paired Mac core checks at `a55d6ad` started after six GPU readings of 0–1% each. Both requested APIs returned XRGB8888 for SameBoy (89.0 s) and RGB565 for Gambatte (92.0 s). The stream probes completed. The VM, probe and mock listeners stopped. All eight Mac and Windows core observations remained unmatched. Neither game input nor the actual presentation API was verified by these plain runs.
 
 All 31 matrix unit tests passed on Linux. Mac and Windows passed 29 each with two Linux-only tests skipped. The arm64 workspace preflight blocked all 92 rows in under 0.1 s. No further cloud test ran. Neither host had a `.dtm`, `.gci`, `.sav`, `.srm` or `.bsv` fixture in the staged Games tree.
+
+## Headless Linux graphics checks, 2026-12-17
+
+The first T4 test used device nodes alone. The next probe adds only matching NVIDIA graphics libraries and manifests inside the read-only image. In the arm64 workspace the OpenGL test verified the point footprint, alpha, shader writes and both views after buffer replacement. The Vulkan test read back 1,024 correct pixels. Both used software drivers and must not count as GPU passes. The Vulkan executable also cross-compiled for amd64 with a maximum glibc requirement of 2.34. The workspace cannot launch the full namespace because its network namespace setup is denied.
+
+All 11 image and 31 matrix tests passed after correcting a mocked file read. They check package ownership, version and path mismatches, device selection, software-renderer rejection and cleanup after failure. `--prepare` compiled the payload and validated the startup script without launching a VM.
+
+The `a4fa596` T4 request failed before VM creation with `ZONE_RESOURCE_POOL_EXHAUSTED_WITH_DETAILS`. The adapter never ran on hardware. The coordinator checked for the VM and disk after the failed request. An independent inventory at 09:54 UTC found zero instances, disks, addresses, snapshots and forwarding rules. No test resource was left billing. This is not a reconciliation of earlier charges. Both attempt reservations are consumed. Do not repeat the request in another zone under the same authorization.
 
 ## Linux graphics prerequisites, 2026-12-17
 
