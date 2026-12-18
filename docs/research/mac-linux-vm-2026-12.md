@@ -42,15 +42,17 @@ A comparison against Dolphin and Sunshine running natively on the Mac was deferr
 
 Mesa's `vl_compositor` converts RGB to YUV before encode, and its graphics path used the wrong colour-space matrix, so the stream's colours were off. The RGB-to-YUV matrix was computed into `proc->cstate.rgb2yuv`, but the graphics compositor uploads only `proc->cstate.csc_matrix`. A three-line change in `src/gallium/auxiliary/vl/vl_compositor_proc.c` also computes the matrix into `csc_matrix`. The user confirmed correct colours with the change [user]. The code is generic Mesa, not OmacVM-specific, so it may be an upstream Mesa bug [estimate]. The patch is [patches/mesa/0001-vl-compositor-rgb-to-yuv-csc.patch](patches/mesa/0001-vl-compositor-rgb-to-yuv-csc.patch), tested on Mesa 26.3.1 (`fec8830e`) and part of the guest patch series shared with Windows ([patches/mesa/README.md](patches/mesa/README.md)), and it has to be carried in the guest image.
 
-### 3.2 Encode feedback read before the host has written it (open; test stopgap only)
+### 3.2 Encode feedback read before the host has written it
+
+The following measurements describe the original failure. [Guest Mesa `0005`](patches/mesa/README.md) replaced the retry with an encode completion fence. The [Mac runtime](patches/omacvm-runtime/README.md) keeps unrelated Vulkan completions from releasing OpenGL work early.
 
 Encoded frames came back with no bitstream under both Selkies and Punktfunk [tested]. Early runs lost 5–25% of frames. In the final Punktfunk run, 33,133 of 44,196 frames (75%) read the feedback as not started on the first read. Mesa's `virgl_video_encode_bitstream` reads the encode feedback buffer while it still holds the `NOT_STARTED` value. Mesa writes that value into one of ten feedback buffers before each encode, and the host writes the real feedback only into the buffer's guest memory.
 
-Reading the host code (`virgl_video_vt.c` job close and delivery, vrend fence creation and `fence_wait_video`) found no ordering error [source]. The next step is host tracing keyed by fence ID, job sequence number and feedback resource, covering encode registration, fence creation, fence wait, feedback write, job retirement and fence signal.
+Reading the host code (`virgl_video_vt.c` job close and delivery, vrend fence creation and `fence_wait_video`) found no ordering error [source]. The [later trace](../arcade-status.md#mac-decode-synchronization-2026-12-17) checked completion ordering.
 
-The stopgap used for testing is a guest Mesa change behind `VIRGL_FB_RETRY=1`. It is not a fix and must not go into an image. It re-reads the feedback buffer every 1 ms, up to 500 times. In the final run every retried frame then succeeded. Most needed 3 retries, and the most needed was 12, so the stopgap adds roughly 3 ms of latency to most frames and up to 12 ms. Before the retry, the normal wait on the feedback buffer took a median 4.1 ms and a 99th percentile 8.9 ms.
+The original test used a guest Mesa change behind `VIRGL_FB_RETRY=1`. It is not a fix and must not go into an image. It re-reads the feedback buffer every 1 ms, up to 500 times. In the final run every retried frame then succeeded. Most needed 3 retries, and the most needed was 12, so the stopgap adds roughly 3 ms of latency to most frames and up to 12 ms. Before the retry, the normal wait on the feedback buffer took a median 4.1 ms and a 99th percentile 8.9 ms.
 
-The driver that ran is `~/gst/va-trace/virtio_gpu_drv_video.so` in the guest, built from [patches/test-only/mesa-virgl-video-feedback-retry-and-trace.patch](patches/test-only/mesa-virgl-video-feedback-retry-and-trace.patch). That patch also contains test switches (`VIRGL_EF_FENCE`, `VIRGL_FB_NEWFENCE`, and the trace switches), which were tried and did not fix the bug. The guest's `~/mesa` tree now holds a later ftrace-marker build instead, so the patch file is the record. The patch is kept out of the guest patch series. The real fix belongs in OmacVM's virglrenderer patches, in the VA-API-to-VideoToolbox encode path (`virgl_video_vt.c`) that OmacVM adds. Gamer would carry it as its own patch on top of the OmacVM runtime. It has not been written yet.
+The other test switches did not fix the bug. The [old test source](https://github.com/nyc-design/Gamer-Arcade/blob/7ecf64fe6e7e9881b7285f7c7f9fe55ecfa1fb37/docs/research/patches/test-only/mesa-virgl-video-feedback-retry-and-trace.patch) remains in history for reproducing the measurements, not for subsequent builds.
 
 ### 3.3 Faint ghost trail on very fast motion (open)
 
@@ -72,7 +74,7 @@ Punktfunk creates a new Hyprland output (named `PF-…`) for each client connect
 | Component | Version |
 |---|---|
 | OmacVM | 3.7.0 app, guest Omarchy |
-| Guest Mesa | 26.3.1 (`fec8830e`) with patch 0001 and the test-only retry patch from section 3. The production guest series targets 26.3.2 ([patches/mesa/README.md](patches/mesa/README.md)), which the Mac guest has not run yet |
+| Guest Mesa | 26.3.1 (`fec8830e`) with patch 0001 and the test-only retry patch from section 3. See the [current guest series](patches/mesa/README.md) for later builds. |
 | Punktfunk | `main` at `348fb290` (2026-12-12), unmodified, settings `webtransport=true` |
 | vkSlang | `061ebe2f`, unmodified on Linux |
 | Dolphin | 2609b aarch64 AppImage |

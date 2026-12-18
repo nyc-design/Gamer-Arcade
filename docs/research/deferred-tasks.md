@@ -32,7 +32,6 @@ Preserve the rollback releases listed in the [current status](../arcade-status.m
 
 ### 5. Stale documents
 
-- `docs/research/mac-linux-vm-2026-12.md` and `docs/research/patches/test-only/` still describe the encode feedback retry as the way the Mac stream works. Mesa patch 0005 replaced it. Rewrite those passages, and delete the test-only patch if nothing else needs it.
 - The table under "Mac and Windows parity" in the checkpoint document is the state on 2026-12-13. Replace it with the current state.
 - `docs/research/patches/wlroots/` is an untracked folder from the abandoned WSL route. Confirm that nothing uses it and delete it.
 - `CLAUDE.md` still describes the Wolf design that `docs/runtime-architecture.md` superseded. Shorten it to a pointer once the runtime design is final.

@@ -25,14 +25,7 @@ diff --git a/app/runtime/build-kosmickrisp.sh b/app/runtime/build-kosmickrisp.sh
 diff --git a/app/runtime/build-qemu-gpu-runtime.sh b/app/runtime/build-qemu-gpu-runtime.sh
 --- a/app/runtime/build-qemu-gpu-runtime.sh
 +++ b/app/runtime/build-qemu-gpu-runtime.sh
-@@ -1341,5 +1341,6 @@
- # locked, another Space) macOS slowed the whole VM to a few percent, and on
- # macOS 27 clamped it to Utility QoS despite the activity.
- patch -d "$source_dir" -p1 -f -i "$native_dir/patches/omacvm-cocoa-no-app-nap.patch"
-+patch -d "$source_dir" -p1 -f -i "$GAMER_PATCHES/qemu-gamer-ring-fence-timeline.patch"
- grep -q 'beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep' "$source_dir/ui/cocoa.m" || \
-   die "ui/cocoa.m: QEMU's window process must not be napped (no-app-nap patch)"
-@@ -2000,4 +2001,9 @@
+@@ -2005,4 +2005,9 @@
  # (omacvm-cocoa-present-direct.patch).
  patch -d "$virgl_source" -p1 -f -i "$native_dir/patches/virgl-scanout-iosurface.patch"
 +for change in encode-fence-ring declare-image-access modifier-image-query proxy-import-metal; do
