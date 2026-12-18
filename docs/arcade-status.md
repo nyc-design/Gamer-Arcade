@@ -70,6 +70,21 @@ A conventional render pass, dynamic rendering, two draws, a full memory barrier 
 
 The missing draw can occur outside virtualization. This does not identify the driver as the cause or explain the cross-host Eden failure. The clear remains a diagnostic control only. No production workaround or timing change was made.
 
+## Windows native driver comparison, 2026-12-18
+
+A legacy Vulkan 1.2 render pass tested the same physical Radeon through two implementations. The original SPIR-V 1.6 modules were not valid inputs to the older API. The test changed the module version to 1.5 and validated both modules with `spirv-val --target-env vulkan1.2`. With the Vulkan memory model requested, the proprietary driver still returned zero samples. The hardware Direct3D 12 implementation rejected device creation because it lacks the Vulkan memory model and device scope. This refusal is not a failed draw.
+
+A second pair used the same instructions on both implementations with the GLSL450 memory model and without those two capabilities. Both modules passed validation. Each fresh process uploaded 25 blue pixels, drew one white point with a precise query and read the full result. Neither test used an extra clear, QEMU, Venus or Zink.
+
+| Hardware path on the same Windows PC | Samples | Center | Blue neighbours |
+|---|---:|---|---:|
+| Native Vulkan 1.3.260, driver 26.12.1 | 0 | Blue | 24 |
+| Dozen 1.2.359 over Direct3D 12, Mesa `e3fc7749c6` | 1 | White | 24 |
+
+The test excluded Microsoft Basic Render Driver. The working path also lacks `shaderOutputLayer`, so the common-feature result does not establish a replacement for the guest driver. The difference depends on the implementation. It does not establish the cause of the game failure.
+
+A separate hidden native OpenGL 4.6 context tested the [layered gradient](#windows-station-draw-trace-2026-12-18). The native linker required an explicit `gl_PerVertex` output declaration. With that declaration and known initial data, three direct-storage trials produced all 32,768 correct texels. Three trials using distinct views retained every initial value instead. The trials used fresh processes and reversed the order. Without initial data, both paths missed the draws. The half-image preservation controls passed with and without views. The guest failed even the initialized direct-storage case, so native and guest outcomes are not identical. No production initialization, driver preference or fallback changed.
+
 ## Windows queue fence validation, 2026-12-18
 
 The Windows Radeon host booted the same `57ff2d7` guest with [the renderer from #57](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50226742505) at `378167a`. The archive, source lock and renderer checksums matched. QEMU loaded the expected DLL from a copy of the pinned runtime. The [previous renderer](#windows-decoded-vulkan-draw-2026-12-18) requested an unsupported `SYNC_FD` export for an internal queue fence. The queue waits on that fence directly and recycles it. The correction leaves guest-requested exports and native descriptor support unchanged.
