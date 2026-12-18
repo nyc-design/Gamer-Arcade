@@ -4,6 +4,16 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Cemu streamed input, 2026-12-18
+
+Two private M4 sessions used runner `f86473d`, package `ebfee51`, image `57ff2d7`, 4,608 MiB and the [pinned ARM64 nightly](#cemu-recompiler-selection-2026-12-18) with Pokkén v64. Each used a fresh OpenGL profile without a controller configuration. The upstream client sent alternating face buttons and moving axes. The first observer enumerated devices only at launch and found no gamepad. That observation cannot establish missing input.
+
+The second observer checked every two seconds. The broker gamepad was absent at the first check and readable at all 33 subsequent checks. Both face buttons registered in each of those 33 intervals. Cemu was running at all 33 checks. None showed an open input event device in the Cemu process or a controller profile XML file. Sampling cannot exclude brief opens. This verifies delivery to the broker, not consumption by Cemu.
+
+The two guest streams contained 5,586 and 4,640 frames. Sampling every 120th frame showed moving images and a recurring title prompt. The second recording still showed the prompt at frame 4,200. Neither session demonstrated a response to input or interactive play. Both logs reported OpenGL and the multi-core recompiler. Cemu mapped bundled SDL3, Gallium 26.3.2 and Venus. Shader warnings remain unclassified.
+
+The query and texel controls passed. The loaded executable and libraries matched the package paths and hashes. Both sessions exited, flushed, unmounted and stopped. Verified identity recovery preceded reclamation of 1,881,235,456 and 1,852,092,416 allocated bytes. Both results remain `UNMATCHED`. No benchmark ran.
+
 ## Cemu recompiler selection, 2026-12-18
 
 Both the old `2.6-4` and nightly `2a7f632d2` AppImages contain AArch64 executables. Both matched their published package digests. Executable architecture alone does not identify the code generator. Upstream `PPCRecompiler.cpp` in `v2.6` calls the x64 generator. The nightly selects `PPCRecompiler_generateAArch64Code` on ARM64. The extracted nightly contains that generator's diagnostics and AArch64 assembler symbols. Both builds contain the same initialization message.
