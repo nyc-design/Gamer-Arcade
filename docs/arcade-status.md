@@ -4,6 +4,16 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Cemu controller profile, 2026-12-18
+
+The M4 OpenGL test advanced past the title with a normal player-one Wii U GamePad profile in a fresh session. Runner `f8e2575` used the same `ebfee51` package, `57ff2d7` image, 4,608 MiB, pinned ARM64 nightly and Pokkén v64 as the [unconfigured control](#cemu-streamed-input-2026-12-18). The image and runtime hashes matched. No emulator or platform code changed.
+
+After stream connection, a private setup check used the pinned package’s SDL3 library. It required a single stable gamepad and verified that its event node belonged to the broker. The first controller profile used the complete SDL identifier prefixed with `0_` and 24 mappings. The setup check rejected ambiguous devices, an empty identifier, a non-broker device and an existing profile. These checks used test data before the guest run.
+
+Cemu held the matching event device in all 39 samples where the process was present, compared with none of 33 previously. Both face buttons registered in 39 of 40 two-second intervals. The probe logged eight snapshot reports but no completion marker. The 4,480-frame HEVC recording showed the introduction by frame 1,080. Dialogue advanced to the trainer name prompt, which required the Wii U GamePad at frames 4,080, 4,200, 4,320 and 4,440. This demonstrates input response, not battle gameplay or save restoration.
+
+The graphics controls and loaded package checks passed. The application log reported OpenGL, the multi-core recompiler and 20 unclassified shader warnings. No signal was observed. The application exited, the VM flushed, unmounted and stopped, and guarded recovery reclaimed 1,688,555,520 bytes. The result remains `UNMATCHED`. Use supported GamePad text entry or a verified post-registration save to reach a battle. The Vulkan image request remains a separate failure.
+
 ## Mac mGBA context selection, 2026-12-18
 
 Three instrumented M4 sessions used runner `62382ff`, package `ebfee51`, image `57ff2d7`, 4,096 MiB and the official [mGBA 0.10.5 ARM64 AppImage](https://github.com/mgba-emu/mgba/releases/tag/0.10.5). The release download and the staged file matched byte length and SHA-256. The two library configurations failed at different stages.
