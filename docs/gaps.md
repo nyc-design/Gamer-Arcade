@@ -1,102 +1,185 @@
-# Platform gaps
+# Gamer-Arcade platform tracker
 
-**Round 21 is complete. Shared platform fixes are authorized, but performance acceptance is still open.** Distinguish [historical results](evidence-through-image-19.md) from [current smoke runs](arcade-status.md). `Open` means a symptom was observed, `blocked` means evidence needs a prerequisite and `verify` means an earlier change needs confirmation. A hypothesis is not a diagnosis.
+**This is the source of truth for all agents. The image is not accepted.** No host has demonstrated both 95% thresholds and indistinguishable responsiveness. The [evidence log](arcade-status.md) records experiments, the [matrix](test-matrix.md) defines the protocol, and PRs hold changes. None is a separate work queue. Read the version on `origin/main` before resuming.
+
+## Current work
+
+The deadline is December 18, 2026. The evening target is the image and virtualization stack. Reserve the following work period for minor fixes, shaders and final validation only if the core gates actually pass. If they do not, identify the specific missed gate and keep the largest blocker first. The deadline does not change acceptance. Times below are UTC.
+
+| Block | Owner and exclusive resource | Exact decision and impact | Checkpoint |
+|---|---|---|---|
+| P2, P5 | Windows agent, stopped | [Existing replay traces](arcade-status.md#windows-rendering-and-delivery-checkpoint-2026-12-18) show the same CPU execution mode and little sensitivity to resolution. No speedup is claimed. | Host CPU running versus ready time and aligned delivery counts are missing. No VM started. |
+| G2 | Windows agent, stopped | The [guest submitted the draw](arcade-status.md#windows-draw-under-vulkan-tracing-2026-12-18). No fix yet. | Compare decoded rendering state and shader data at the host Vulkan call. |
+| B2, G1 | Mac agent, stopped | The [heap correction](arcade-status.md#mac-external-images-2026-12-18) passed cross-context readback. Four expected refusals still fail. | Review the capability-dependent expectations before another full build. |
+| C5 | Windows agent, Windows PC | Verify actual 32-bit OpenGL and Vulkan output on the existing g9 disk. This decides whether #48 can land. | Stop at hardware pixel evidence or a specific failure. |
+| R1, G5, B3 | Lead, repository and PR queue | Integrate the tested Windows renderer source and Linux headless checks. Preserve all seven branches and record missing gates. | Verify the queue and request handoff. |
+
+### Rules for every block
+
+1. Choose the largest actionable blocker. Before anyone starts, tell the user the IDs, owner, precise task, expected impact and stop condition. Assign one major gap or two to three related smaller ones. Reserve each host, file set and experiment for one owner. Use at most two default-model subagents. Do not start follow-up work without another announcement.
+2. Read the row, linked evidence and relevant diff first. Use the [existing suite and matching checkpoints](test-matrix.md#reuse-verification). Do not rebuild or rerun for a new chat, a draft label or an unchanged input. Name the unanswered question before any new diagnostic. Prefer adding a reusable assertion to the suite. Preserve negative results and invalidate only affected comparisons.
+3. Keep one active integration PR at most. Verify while implementing. Merge completed work through the normal PR workflow immediately after required checks and reviews. Verify `origin/main`. Close inactive PRs without merging or deleting their branches. Record the unresolved ID, revision and next test here. Do not merge a failed change to empty the queue.
+4. The lead updates this page at each checkpoint. Record the actual result, revision, host, exclusions, remaining test and owner. Put long logs and private file locations outside this public repo. Give the user a timed update at least every 30 minutes during active work and at a material change. Ask for handoff at major checkpoints before compaction. Stop at the agreed boundary. Report delivered functionality and matched deltas, not effort or an estimated completion percentage.
+5. Keep the Mac awake. No Mac timing runs without explicit idle confirmation. Release the Mac to the user immediately after the timing block. Check Windows GPU users before and during measurements. Reject interference. No added cloud spend, desktop capture, host installation, driver changes or upstream submissions without authorization.
+
+**States:** Open means a result is missing or failing. Partial means a named subset passed. Blocked names a prerequisite. Verified means the specific row's criteria passed on the stated scope, not that a host or the release passed. Deferred work does not take priority over a release blocker. Rows outside Current work are unassigned. Closed PRs are not evidence of completion.
+
+### Resume and handoff
+
+On resume, fetch `origin/main`, read Current work and check the current clock, live PRs, worktrees and running agents. Verify any reserved host is free before reassigning it. Never assume a summary, a PR state or an old task list establishes completion. For a closed PR, start with `git diff origin/main...<recorded-sha> -- <affected-paths>` and compare with what has since landed on `origin/main`. Keep the original worktree and any private artifacts intact. Bring only verified changes into a fresh integration branch. Never apply an old tracker or status page over a newer one.
+
+At a checkpoint record the last verified commit, affected IDs, result versus baseline, evidence location, remaining blocker, active processes, host restrictions and the highest-impact next action. Keep private paths and hashes in project memory. Give the user a short continuation prompt and wait for the handoff. If a resource is unavailable, state exactly which criterion it prevents. Do not fill the interval with unrelated tests or reporting work.
+
+## Release requirements
+
+| ID | State and current evidence | Completion criteria |
+|---|---|---|
+| R1 | **Open.** One image definition builds for arm64 and amd64. Private candidate disks are not a reproducible release. | Build both from the same reviewed source and pinned patches. Boot the packaged runtimes and verify active hashes, graphics, audio, input, session WebDAV, hardware stream and clean shutdown on each host. No machine, game or vendor-specific workaround. |
+| R2 | **Open.** Hardware HEVC has streamed on M4 and Windows. No end-to-end zero-copy proof. Linux hardware encoding is unverified. | Verify hardware rendering and vendor-neutral hardware encoding with moving content. Confirm GPU-backed transfers, no CPU frame upload or software fallback, no AMF and unmodified Punktfunk. Reject unsupported configurations with a reason. |
+| R3 | **Blocked by P1–P6 and B5.** No accepted matched pair across all required metrics. | Follow [protocol and scoring](test-matrix.md#protocol) on the same hardware, replay, API, resolution, client, codec, quality and network. Alternate lanes. After 30 seconds of warm-up take three 60-second samples per configuration. Each median ratio must reach 95% for local rendering, streamed rendering and distinct received pictures separately. Check normal and uncapped modes, 60 and 165 Hz and highest mutual mode. No averaging failures away. |
+| R4 | **Open.** Two games have demonstrated fresh-session recovery on both VM hosts with mocks. | For every applicable workload and host, show real play, correct pictures on every display, responsive controls and audio, a game save, flush, shutdown and restoration in a fresh authorized session. Check all supported APIs. Report unsupported, blocked, invalid and unmatched cases separately. |
+| R5 | **Open.** Some previews and shader acknowledgements exist. They do not establish placement or performance. | After plain play works, verify disabled, tint and real scanline transitions on both APIs across all game screens and layouts. Check motion, borders, scaling, rotation and cost against matched plain and native runs. See G3, G4, P4, A17 and A19. |
 
 ## Cross-host decision, December 17, 2026
 
-**Decision:** The user lifted the platform freeze on December 17, 2026. Start with GPU synchronization and keep runtime promotion blocked on the upstream tests and a hardware stream. The exclusions below remain open.
-
-| Priority | Evidence and scope | Implementation checks |
-|---|---|---|
-| 1. GPU completion (B2) | The patched Mac renderer reported decode completion before the picture copy finished. The upstream renderer passed. This is a correctness failure, not just a slow frame. | Compare the same build with and without the encode fence change. Require the threaded decode check, encode checks and a hardware stream to pass together before promotion. |
-| 2. Linux isolation and GPU access (B3) | Native Ubuntu identified the T4. The read-only image root with the same device nodes did not. Linux boot currently checks an existing session rather than provisioning one. | Separate device access from driver library and loader discovery. Require an isolated session with hardware Vulkan, OpenGL and a real hardware-encoded stream. Do not repeat the device-only test. |
-| 3. Graphics and package compatibility (C1–C7, G1–G4) | Missing features, unconfirmed shaders and incomplete library sets are distinct symptoms. A dialog or a black frame does not identify a driver bug. | Compare native and guest capabilities and loaded libraries. Reproduce each divergence with the smallest shared workload before changing a common layer. Retest both APIs without package substitutions. |
-| 4. Rendering and delivery (P1–P5) | The [uncapped Dolphin samples](arcade-status.md#full-diagnostic-round-2026-12-17) put Windows at 77.9% of its native Vulkan reference and 71.9% on OpenGL. Mac gave 95.9% and 113.8%. These single, unsynchronized ratios are diagnostic only. | Prioritize Windows. Match the replay and active renderer, then compare application presentation, capture, encode and distinct received pictures separately. Keep normal speed and uncapped runs separate. |
-| 5. Session integrity (B1, B4–B8, S1–S6) | Storage reuse and synthetic marker uploads worked. Neither proves that a game restores progress. | Save in game, flush, shut down, and reload in a new authorized session. Check isolation and recovery after a failed upload or crash. |
+The [freeze review at 7d341ac](https://github.com/nyc-design/Gamer-Arcade/blob/7d341ac/docs/gaps.md) authorized shared fixes. It identified GPU synchronization, Linux isolation, graphics compatibility, rendering and delivery, and session integrity. Original IDs are retained below. S5 and S6 were discovered later. A component can be merged before R1–R5 pass, but the release cannot be certified that way.
 
 ### What the original campaigns covered
 
-The two original `full --lane both` exports contained 520 distinct host, lane, case and sample combinations. The [final Mac check and earlier follow-ups](arcade-status.md#diagnostic-closeout-2026-12-17) are separate evidence. None of the original rows recorded unique received fps or steady-state median capture-to-receipt latency.
-
-| Host and lane | Controls passed | Unmatched | Invalid | Blocked |
-|---|---:|---:|---:|---:|
-| Mac native | 0 | 4 | 0 | 126 |
-| Mac Gamer | 2 | 62 | 13 | 53 |
-| Windows native | 0 | 4 | 0 | 126 |
-| Windows Gamer | 2 | 64 | 17 | 47 |
-
-The four control passes cover windows and streams only. Native observations were limited to local Dolphin on both API requests at normal and uncapped speed. The other native combinations, including every native stream, lacked a configured comparison. Neither Linux architecture ran the application matrix. The amd64 prerequisite check yielded two unmatched native enumerations and two blocked image rows. The arm64 workspace blocked all 92 preflight rows. No host family has second-machine and second-vendor coverage.
-
-| Exclusion | Affected cases |
-|---|---|
-| Fixture or launch recipe | Both hosts lacked Citra, validated RPCS3 firmware setup and Vita3K fonts. Mac also lacked the correct Cemu recompiler and both new amd64-only fixtures. The Windows Mupen64Plus loader and DeSmuME follow-ups are C4 and C7. |
-| Backend not validated | Only OpenGL had a recipe for SameBoy standalone, mGBA, melonDS, ares and the new Windows fixtures. Only Vulkan had one for Ryujinx. These blocked rows do not prove that an API is unsupported. |
-| External inputs and access | No staged Digimon installation, authorized quarantined repack, synchronized replay or known gameplay save was available. The Legion Go was unreachable. No credential or desktop capture permissions were requested by the runner. |
-| Platform prerequisites | SteamCMD and bootstrap linkage on Windows do not supply the missing 32-bit graphics paths, a working Proton environment or verified x86 execution on arm64. Linux still needs a real session and endpoint. |
-| Evidence not measured | All emulator scenes still need actual gameplay verification. A window, shader state or negotiated core format cannot verify motion, input, audio, all displays or save restoration. Disabled shader transitions, paired high-refresh streams, picture quality, latency and sustained throughput remain acceptance work. |
-
-The original invalid Mac rows were Eden (6), DuckStation (4), mGBA (2) and Dolphin (1). Windows had Eden (6), DuckStation (4), Cemu (3), Ryujinx (2), Dolphin (1) and Flycast (1). See B7–B8 and C1–C7 for separate retries. The remaining runnable API cases for SameBoy, melonDS, Azahar, PCSX2 or ARMSX2, PPSSPP, ares and both RetroArch cores produced unmatched observations, not gameplay passes.
-
-### Native streaming feasibility
-
-The locally inspected Punktfunk `v0.49.0` checkout (`1e6fdab`, matching the image version) includes both native host implementations. The two machines have probes, but neither had a native host staged for the matrix. No desktop was captured and no drivers or permissions were changed.
-
-- **Mac:** The Apple silicon host has ScreenCaptureKit capture and VideoToolbox encoding. A native run requires host setup and the user's screen recording permission. See `crates/host/pf-capture/src/macos/mod.rs` and `packaging/macos/HostUI/Sources/PunktfunkHostUI/Onboarding.swift` in Punktfunk.
-- **Windows:** The signed host installer includes virtual display and gamepad drivers. The pinned resolver in `crates/host/pf-encode/src/resolve/windows.rs` favors AMF on AMD by default. Select `mf` and verify hardware Media Foundation instead. Do not use AMF or software encoding. A running Sunshine process is not an equivalent measurement.
-- **Both:** The probe summary in `clients/probe/src/main.rs` counts received frames and reports whole-connection latency. It does not establish distinct game pictures in the timed interval. Match the client, scene, hardware encoding, stream settings and clock endpoints before applying the [95% rule](test-matrix.md#scoring-and-records). Keep encoder-only timings separate.
+The original 520 host, lane, case and sample combinations included four window and stream controls, not four gameplay passes. Mac native had 4 unmatched and 126 blocked. Mac guest had 2 controls, 62 unmatched, 13 invalid and 53 blocked. Windows native had 4 unmatched and 126 blocked. Windows guest had 2 controls, 64 unmatched, 17 invalid and 47 blocked. No original row measured unique received fps or steady-state capture-to-receipt latency. Neither Linux architecture completed the application matrix. Keep these [historical results](arcade-status.md#full-diagnostic-round-2026-12-17) separate from new candidates.
 
 ## Evidence by gap
 
-The [December 18 verification record](arcade-status.md#verification-record-2026-12-18) distinguishes the integrated test builds from `main`. Reuse those results before repeating any earlier check.
+### Platform and integration
 
-| ID | Scope and state | Evidence | Suspected cause or next discriminating check |
-|---|---|---|---|
-| B1 | All · verify | Image 19 tests mixed installed files and injected shaders. Current agents are staged separately from existing installations. | Verify the running agent hash, served procedure set, active runtime and image before each round. Confirm stop within the configured timeout and relaunch after a stale socket. |
-| B2 | Mac · verify | The [controlled comparison](arcade-status.md#mac-decode-synchronization-2026-12-17) isolated the original encode shortcut. The M4 candidate waited for the copy, passed all 15 video cases and streamed with hardware HEVC. | Use the [revised patch](research/patches/omacvm-runtime/virgl-gamer-encode-fence-ring.patch) rather than the old consolidation copy for the clean package build. Verify the packaged renderer and cross-host regressions before closing B2. |
-| B3 | Linux · blocked | [The T4 Spot test](arcade-status.md#linux-graphics-prerequisites-2026-12-17) identified the GPU on Ubuntu but not in image 21 with device nodes alone. Only software OpenGL appeared in the image. Neither lane confirmed VA-API encode. The [new image](arcade-status.md#native-linux-image-preflight-2026-12-17) includes native Mesa Vulkan drivers and a separate OpenGL preflight. No isolated session uses them yet. | Distinguish missing driver libraries and device permissions from compositor or encoder failures. Verify an isolated Linux session, input, storage and a real stream on both architectures. |
-| B4 | Integration · verify | Frozen agent and mock use `enrol`. [PR 21](https://github.com/nyc-design/Gamer-Arcade/pull/21) proposed `enroll` and a new state filename. | Check the backend contract and migration of existing credentials together before changing either side. |
-| B5 | Coverage · blocked | No second vendor or complete Linux run. Older runs had wrong packages, keys, overrides and displays. | Verify the fixture inventory, comparable native builds and client output. Include the Legion Go and record exact unavailable combinations. |
-| B6 | Windows · verify | The default text encoding changed the decoded `cache.py` digest. Explicit UTF-8 matched all 13 procedures. | Check the actual signed payload and interpreter encoding, not only the checkout. No runtime failure has been attributed to this. |
-| B7 | Harness · verify | Mac DuckStation showed a directory error and then a shortcut prompt. [Correcting the profile](arcade-status.md) confirmed both shader presets on both APIs on both hosts. | Do not count the original windows as gameplay. See G4 for the remaining Windows visual check. |
-| B8 | Harness · open | Four Windows Vulkan tint cases failed an unspecified action on the first run. All four captured on retry with a longer probe allowance. | The runner now labels failed actions and records probe state. Both Windows Dolphin tint captures completed with a separate eight-second allowance. The original failures remain unexplained. Do not infer renderer failure from a missing capture. |
-| C1 | Mac and Windows · open | All six original Mac Eden launches ended early. With [nightly `3726c5790d`](arcade-status.md#eden-on-vulkan-2026-12-17), multicore NCE reached the station and resumed from a game save on Mac. Windows Vulkan also restored the station in a fresh VM. Both hosts showed dialogue over a black scene on OpenGL with the image drivers. | Verify the missing 3D scene, automatic controller setup, analog input and matched performance. |
-| C2 | Mac and Windows · open | Wrong Mac Cemu recompiler caused SIGILL. An ARM nightly hit an image-level rejection. On Windows the Vulkan tint retry confirmed the shader. The OpenGL retry showed a uniformly off-white frame without shader confirmation. | Verify actual renderer startup and required graphics features. Capture texture dimensions, mip count and view ranges against a native control. |
-| C3 | Mac · open | The official mGBA AppImage opened a window but neither shaded case confirmed OpenGL. The tint retry also showed no tint and reported exit −11 during cleanup. ARMSX2 OpenGL acknowledged both presets, but gameplay remains unverified. | The [arm64 loader check](arcade-status.md#application-library-checks-2026-12-17) found bundled GLES using system dispatch. Compare context creation and rendering with native Linux. Capture sustained gameplay, not a single frame at exit. No package swaps. |
-| C4 | Fixtures · blocked | Both hosts have the PS3 game image but lack `PS3UPDAT.PUP`, a validated RPCS3 launch and Vita fonts. Citra and the arm64 Mupen64Plus and DeSmuME fixtures remain unprepared. The amd64 Mupen64Plus core [requires both `libminizip.so.1` and `libGLU.so.1`](arcade-status.md#application-library-checks-2026-12-17). The shared image now installs both libraries and checks that `gamer` can load them at build time. | Both [image builds](arcade-status.md#shared-application-libraries-2026-12-17) passed. Investigate the coloured blocks also seen on native Windows. Confirm game and firmware inventory. Mac Cemu still lacks a verified ARM recompiler. |
-| C5 | All · blocked | Neither host has the selected Steam title installed. The Windows guest ran SteamCMD and linked the 32-bit desktop bootstrap. The 64-bit Vulkan tool enumerated Venus, but `/usr/lib32` lacked `libvulkan.so.1`, `libvulkan_virtio.so` and `libGL.so.1`. An [extracted multilib set](arcade-status.md#application-library-checks-2026-12-17) resolved those libraries in a disposable amd64 container. The [g9 candidate](arcade-status.md#multilib-build-and-graphics-checks) supplies matched drivers. A real 32-bit draw and desktop startup are unverified. The arm64 guest has no verified x86 translation. Proton and an isolated repack remain untested. | Separate CPU execution, Steam/runtime startup, graphics translation and hardware encode. Record the first unsupported stage per title. |
-| C6 | Windows · open | Ryujinx Vulkan confirmed neither shader. The tint retry captured an image without upper-half tint. Mac acknowledged both presets. | Verify the Windows guest is past profile selection and in gameplay before assigning the failure to the shader. |
-| C7 | Windows · open | DeSmuME rejected the command-line renderer option. With the GTK test profile, the plain stream completed. Both OpenGL shader launches exited 0 before a window appeared on two boots. | Verify the active renderer, application lifetime and both screens. Exit 0 without a window is not a shader pass. |
-| G1 | Mac · open | Both [Eden station sessions](arcade-status.md#eden-on-vulkan-2026-12-17) logged missing `wideLines` and `fillModeNonSolid` and no alternative for format 6 with usage 49153. They did not prevent loading the station. Picture correctness is unverified. | Compare guest and host feature and limit reports, then exercise the missing functions. Distinguish Venus exposure from Metal driver support. |
-| G2 | Windows · open | The 5800H driver lacks `maintenance5`. The baseline fell back to virgl OpenGL 4.3. The combined g10 candidate selected Zink but lost draws without a prior clear. | Compare host and guest capabilities with a second Windows GPU. Check Zink and VA-API together. Do not force a driver. |
-| G3 | Both VMs · verify | The [RetroArch SameBoy pilot](arcade-status.md) confirmed tint and scanline shader state on both APIs on both hosts. | Both hosts confirmed XRGB8888 for SameBoy and RGB565 for Gambatte with both API requests. Neither core initialization nor shader state establishes gameplay, placement or performance. Check multiple screens, resizing and placement against plain runs. |
-| G4 | Windows · verify | DuckStation Vulkan acknowledged the tint shader but captured one entirely black frame. OpenGL and both Mac captures showed upper-half tint. | Compare a moving scene over multiple frames with the actual stream. A dark frame could be a transition rather than a rendering failure. |
-| P1 | All · blocked | There is no matched native game and streaming baseline. The Windows 165 fps at 8.2 ms figure was encoder-only. | Collect paired application and stream measurements with identical endpoints before attributing any overhead. |
-| P2 | Windows · open | Dolphin drew 121/123 fps but delivered 84.5/81.4 fps on GL/Vulkan. | Check GPU contention and window placement. Compare unique frame counts before and after composition, capture and encode. Distinguish queue time from encoder service time. |
-| P3 | Mac · open | A light Zink workload waited about 1.4 ms on a fence. Disabling `Virtual-1` already stopped scanout errors. | Compare game frame times and synchronization waits with native. Confirm the display remains off. Do not optimize a synthetic score alone. |
-| P4 | Windows · verify | In the `db34d9b` fast run, Dolphin OpenGL measured 54.96 application fps with tint and 59.86 plain. | At `03dd2f7`, Windows OpenGL measured 59.74 plain and 56.09 with either preset. Mac measured 59.74 in all three. Repeat with matched gameplay, GPU load and a native control before assigning a cause. |
-| P5 | Windows · verify | [Uncapped local Dolphin](arcade-status.md) reported lower guest than native application rates on both requested APIs. The normal-speed guest Vulkan sample had an incomplete render log twice. | Verify the actual renderers and compare an identical replay over repeated intervals. The [640×480 Vulkan control](arcade-status.md#windows-local-vulkan-control-2026-12-17) verified both window sizes and APIs. The uncapped scenes still diverged. Require an active output as well as a fresh render log. |
-| S1 | All · verify | A [two-output test](arcade-status.md#window-geometry-2026-12-17) caught a floating window outside the remaining display. The test now checks both game rectangles. The [virtual controller test](arcade-status.md#virtual-gamepads-2026-12-17) caught a game opening the source before the broker. The new rule passed the early access checks. [Fresh-session game restores](arcade-status.md#verification-record-2026-12-18) worked with mock orchestration. Production restores, unexpected disconnects, cancellation, reconnect placement and simultaneous sessions lack full coverage. | Verify save round-trip, recovery from lost storage and guest restart, input/audio, display ownership and shutdown. Include browser and tailnet reachability and replay overhead. |
-| S5 | Guest crashes · verify | [Core collection outlasted the stop deadline](arcade-status.md#guest-crash-recovery-2026-12-17) on Windows. Disabling storage and processing retained the journal report and let the crashed application exit before cleanup. | Confirm recovery from the built image on both architectures. Check the journal even on launcher exit zero. The graphics crash remains open. |
+| ID | State and current evidence | Completion criteria |
+|---|---|---|
+| B1 | Partial. Earlier tests mixed installed and injected files. The runner verifies agent, image, runtime and procedure pins. | Verify the running processes and served scripts against one release. Recover from a stale socket, stop within the configured timeout and relaunch cleanly. |
+| B2 | Partial. [#38](arcade-status.md#mac-decode-synchronization-2026-12-17) fixed early decode completion. All 15 video cases and an M4 HEVC stream passed. [#39](arcade-status.md#clean-mac-package-gate-2026-12-17) produced no package after four unexpected successes in 128 image cases. | Resolve the disputed image contract without skipping checks. A clean packaged build must pass the upstream image, command, threaded decode and encode suites. Verify the loaded renderer and hardware stream together. |
+| B3 | Blocked. Ubuntu saw the T4 but the image with device nodes alone did not. [#40](arcade-status.md#native-linux-image-preflight-2026-12-17) added Mesa drivers and a preflight. #42 has software controls only. The follow-up GPU allocation failed for lack of capacity. | Provision the [isolated environment](#linux-session-boundary-for-review) on authorized Linux hardware. Demonstrate OpenGL and Vulkan readback, native device access, hardware encode, input, audio, saves, streaming and teardown on both architectures. Do not repeat device-only tests or incur charges. |
+| B4 | Open. Frozen agent and mock use `enrol`. The integration contract proposed `enroll` and a state file migration. | Confirm the deployed backend and agent agree. Exercise new enrollment and migration with existing credentials, including restart and rejection of invalid requests. |
+| B5 | Blocked. Evidence covers one M4 and one Windows Radeon, not a second machine and vendor. No complete Linux lane. | Verify each supported OS on another machine and GPU vendor where applicable. Include low-memory refusal and the Legion Go. Record any unavailable combination explicitly. |
+| B6 | Partial. Explicit UTF-8 matched all 13 procedures. The storage3 digest and both preflights passed. | Verify the actual signed Windows payload and interpreter use identical bytes across generation, transport and execution. Reject a changed digest. |
+| B7 | Partial. Correcting DuckStation's profile removed prompts. Both presets were acknowledged on both APIs and hosts. | Start from a fresh profile without prompts and confirm a moving PS1 scene on each output. Resolve G4 independently. |
+| B8 | Partial. Four Windows tint cases captured on retry. The runner reports the failing action and probe state. | Reproduce the affected cases with the established timeout. Require complete captures or identify and correct the failed action. Never score a missing image. |
 
-## Linux session boundary for review
+### Compatibility and graphics
 
-The proposed launcher would run one unprivileged environment per session from the shared image. Give the environment private user, mount, PID and network namespaces, a read-only image root, private runtime files and a fresh user service manager. Run Hyprland, PipeWire, Punktfunk and the session mount there. Keep only the arcade cache and synchronized user state across sessions. Do not reuse the host desktop, session bus or home directory.
+| ID | State and current evidence | Completion criteria |
+|---|---|---|
+| C1 | Partial. [Eden nightly](arcade-status.md#verification-record-2026-12-18) on Vulkan reached the station, moved, saved and restored on both hosts. Both OpenGL runs displayed dialogue over black. On Windows the scene was absent before encoding. | Show the same moving 3D station scene on both APIs on both hosts with automatic pad mapping, analog movement and save recovery. Compare with a working OpenGL reference. Do not infer an Eden cause from G2. |
+| C2 | Open. Mac Cemu hit a recompiler fault and an image rejection. Windows Vulkan acknowledged tint. Windows OpenGL showed an off-white picture. | Confirm the appropriate recompiler, texture dimensions, mip and view limits against native. Play the same Wii U scene with correct moving output on each supported API. |
+| C3 | Open. The Mac mGBA AppImage failed context selection and cleanup. Packaged controls do not validate the official fixture. | Verify context creation and sustained GBA gameplay using the pinned AppImage. Confirm clean exit, correct rendering and shader placement. |
+| C4 | Partial. [#47](arcade-status.md#shared-application-libraries-2026-12-17) supplied GLU and minizip. Windows Mupen64Plus reached a battle. Rice menu corruption also appeared natively. Citra, PS3 firmware, Vita fonts and ARM fixtures remain incomplete. | Verify architecture-correct packages and authorized firmware. Compare the corrupted scene from a clean start. Require actual play for E03, E07, E09, E14 and E16, not a substituted emulator. |
+| C5 | Blocked. Both [g9 images](arcade-status.md#multilib-build-and-graphics-checks) built. Windows resolved 32-bit demo libraries. No verified 32-bit draw, ARM x86 execution or installed Digimon fixture. | Verify ELF32 GL and Vulkan output in the existing amd64 guest. Then exercise Steam desktop, Proton and G01 with hardware rendering, streaming and save restoration. Verify ARM execution separately. G02 requires an authorized isolated fixture. |
+| C6 | Open. Ryujinx acknowledged both presets on Mac but not on Windows. | Get past profile selection on Windows. Verify actual Vulkan gameplay and both presets against the same scene on Mac. |
+| C7 | Open. Windows DeSmuME streamed plain with a GTK profile, but shaded runs exited before a window appeared. | Verify the renderer and both DS screens in play. Require a live window and correct preset transitions, not exit status alone. |
+| G1 | Partial. M4 host queries also lacked five guest features. Direct heap sharing preserved pixels across two Vulkan devices. Dedicated texture export failed. The corrected Venus renderer passed cross-context readback on M4. | Determine which limits originate on the host, including wide lines, non-solid fill and the rejected format. Verify correct external-image usage, cross-context transfers and game pictures without misreporting support. |
+| G2 | Open. Windows lacked maintenance5. Candidate Zink reached GL 4.6 and passed the texel probe. A [point disappeared without a query](arcade-status.md#windows-draw-under-vulkan-tracing-2026-12-18). An unrelated clear masked the defect. | Pass the original no-clear draw in a fresh process, preserve untouched pixels, pass all query counts through 513 and reuse, and verify VA-API and presentation on both hosts. Never add a warm-up clear to pass. |
+| G3 | Partial. RetroArch negotiated XRGB8888 and RGB565. SameBoy acknowledged both presets on both APIs. | Verify format, placement, scaling and motion on real game pictures for both cores and APIs. Confirm resizing, disabling and restoring a preset. |
+| G4 | Open. DuckStation Vulkan on Windows returned a black tint capture despite shader acknowledgement. | Compare multiple moving streamed frames with a plain control. Verify upper-half placement, including through transitions and resizing. |
+| G5 | Partial. Windows lost Xwayland during resource imports. Renderer `52fe127` recovered the Vulkan station scene. | Verify resource ownership, malformed requests, concurrent import and cleanup with the packaged runtime. Require both Xwayland and native Wayland presentation without lost resources. |
+| G6 | Partial. The private Mesa prefix in #50 loaded image drivers on both hosts. A system-wide prefix broke unrelated libraries. | Confirm the intended Mesa and Venus mappings on two relevant bundled applications and a non-bundled control. Preserve unrelated libraries and native launch behavior. Verify real pictures, not process maps alone. |
 
-Decide how to delegate the selected render node, the minimum display and input resources, FUSE and tailnet networking. Verify what works without a privileged helper before selecting an isolation mechanism. Reject unsupported hosts with the missing permission or capability. Do not pass through all host devices or bind arbitrary host libraries. Proprietary NVIDIA userspace compatibility and Intel hardware encoding need separate evidence.
+### Native streaming feasibility
 
-Boot must prove that graphics, capture and input work inside the boundary. Stop must flush writes, release mounts and devices, and remove the session processes even after a failed launch. `procedures/boot.py` still checks an existing user service on Linux. That check does not create this environment.
+The pinned Punktfunk release includes both native host paths. Mac capture requires permission. Windows must use hardware Media Foundation rather than AMF. Do not install drivers, capture a personal desktop or treat Sunshine as a matched reference. A whole-probe frame count is not distinct received gameplay frames.
 
-## Host storage
+| ID | State and current evidence | Completion criteria |
+|---|---|---|
+| P1 | Blocked. Only local Dolphin has a native measurement path. No comparable native streaming baseline. | Establish authorized native and guest streams with identical client, scene, input, encoding settings and synchronized endpoints. Collect present, capture, encode and unique receipt counts over the same interval. |
+| P2 | Open. Earlier Windows GL/Vulkan observations drew 121/123 fps but delivered 84.5/81.4 fps. These were not matched scores. | Locate losses between presentation and receipt with clean per-process GPU evidence. Restore at least 95% matched delivery without worsening latency, cadence or quality. |
+| P3 | Open. Mac showed a roughly 1.4 ms fence wait on a light workload. The Metal heap reader can upload CPU-visible data. | Verify actual copy path and frequency, GPU-only frame transfer and synchronized display state. Pass R2 and R3 during real play on an explicitly idle Mac. |
+| P4 | Open. Windows Dolphin GL recorded 59.74 plain and 56.09 with either preset in a diagnostic run. | Compare identical moving scenes with shaders off, disabled and active. Report per-configuration spread and confirm matched throughput and responsiveness for both APIs. |
+| P5 | Open. Freeze diagnostics were 77.9% Vulkan and 71.9% GL on Windows, 95.9% and 113.8% on Mac. [Window controls](arcade-status.md#windows-local-vulkan-control-2026-12-17) and later 1×/3× replay tests were unmatched or contaminated. | Match active output and replay position. Compare host virtual CPU running and ready time with the busy guest thread. Resolve the limiting stage. Meet R3 for local and streamed rendering separately. |
+| P6 | Blocked by P1. No comparable end-to-end latency or perceptual result. | Compare p50 and p95 latency at matched endpoints, jitter, drops, repeats, audio sync and picture quality. Check input-to-display response in play with the user. Encoder-only time cannot pass this row. |
 
-- **S2 · Windows snapshots:** The cleanup found 31 temporary files totaling 12.2 GB after crashes. A private per-state QEMU temp folder contained the interrupted snapshot. Subsequent boot reclaimed it. Verify cancellation before the environment descriptor is published separately. Never sweep system temp or unlink an active disk.
-- **S3 · Persistent allocation:** Windows r31-g14 acknowledged discard without releasing bytes. The [storage2 candidate](arcade-status.md) reclaimed the 16 MiB range on Windows and about 128 MiB per clean VM shutdown on both hosts. Confirm on additional filesystems and machines. Preserve cached packages, identity and pending saves.
+### Host storage
 
-- **S4 · Repeat play:** [Two Windows boots](arcade-status.md) reused the emulator and ordinary ROM without another download. With `store_budget_gb=1` the cache evicted an older 1 MiB file but kept the entire active set (2,131 MiB). This is not a hard storage limit. Verify how Gamer passes `Arcade.cache_budget_gb` and handles a game larger than the budget. Cache hashed immutable files including firmware, never mutable saves or settings. Test a real Azahar save across authorized sessions, failed uploads, changed hashes and cross-account isolation. The test used mock orchestration. Gamer's `queue_start_commands` and `queue_shutdown_if_idle` were still stubs at PR 23 revision `63f5585`. Recheck the current backend before testing orchestration.
+| ID | State and current evidence | Completion criteria |
+|---|---|---|
+| S1 | Partial. Mock sessions restored Pokémon Blue and Pokémon Legends Z-A from real saves on both VM hosts. | Verify production launch, actual input and sound, save flush and a fresh authorized restore. Prove account separation, restart, reconnect and simultaneous session isolation. |
+| S2 | Partial. Windows recovered an interrupted snapshot in a private state directory after earlier crashes left 12.2 GB. | Cancel before and after environment publication, reboot and reclaim only abandoned snapshots. Never unlink an active disk. |
+| S3 | Partial. `21-storage2` reclaimed a 16 MiB range on Windows and about 128 MiB per clean shutdown on both hosts. | Check allocated bytes after repeated boots on additional machines and filesystems. Preserve identity, cached packages and pending writes. |
+| S4 | Partial. Two Windows boots reused the emulator and ROM. A 1 GiB budget retained a 2,131 MiB active set. | Verify the backend budget, oversize-game behavior, changed hashes, eviction and repeat launch without mutable user data in shared cache. Restore an Azahar save across authorized sessions. |
+| S5 | Partial. [#44](arcade-status.md#guest-crash-recovery-2026-12-17) preserved journal reports and avoided core processing in a Windows comparison. | On built images confirm crash reporting, bounded stop, pending-save recovery and clean relaunch. A launcher returning zero must not hide a crash. |
+| S6 | Partial. [#52](arcade-status.md#webdav-read-buffers-2026-12-18) cut peak anonymous rclone memory from 1,958,820 to 60,780 KiB at equal RAM. A small guest recovered. Windows seeks, remounts and two failed uploads before success preserved data. | Check a large game on real remote WebDAV under cold and warm reads. Record stalls, memory, interrupted uploads and restored digest. The delayed local mock does not prove remote throughput. |
 
-- **S6 · WebDAV memory:** The M4 lost the session mount during a game load in a 3,584 MiB guest. The [same guest size with per-file read buffering disabled](arcade-status.md#webdav-read-buffers-2026-12-18) completed the load. Windows verified seeks, repeated reads and an upload across remounts. A delayed local mock rejected two uploads before a successful retry. Check for stalls with a large game on remote WebDAV.
+## Workload coverage
+
+The following rows track the [matrix scenes](test-matrix.md#workloads). Each game needs R4 and its applicable API and performance checks. A row describes the strongest confirmed evidence, not a claim that every unlisted host passed. Unrecorded combinations are not run. Keep original invalid runs separate from retries.
+
+| ID | State and progress | Specific proof still required |
+|---|---|---|
+| E01 | Open. Standalone SameBoy had unmatched GL observations. | Show scrolling gameplay, input and restoration in the standalone build. |
+| E02 | Open. Mac mGBA is blocked by C3. | Play the GBA scene on the official build on each architecture. |
+| E03 | Partial. Windows Mupen64Plus reached a battle. | Compare a clean 3D scene and plugin against native and cover ARM. |
+| E04 | Partial. Dolphin has a configured replay but no accepted matched pair. | Align the same Colosseum battle, both APIs and scales. Close P2 and P5. |
+| E05 | Open. Cemu has platform-specific startup and picture failures. | Meet C2 on both architectures. |
+| E06 | Open. melonDS has unmatched GL observations. | Verify both DS screens together and in separate windows during play. |
+| E07 | Open. DeSmuME plain streamed on Windows. | Meet C7 and verify the ARM fixture. |
+| E08 | Open. Azahar observations were unmatched. | Verify both 3DS screens during movement and a fresh save restore. |
+| E09 | Blocked. Citra fixture missing. | Stage the pinned build and play the same 3DS scene as E08. |
+| E10 | Partial. Eden Vulkan restored the station on both hosts. | Meet C1 on both APIs without bundled-library workarounds. |
+| E11 | Open. Windows Ryujinx lacks verified scene and shader placement. | Meet C6 and record Ryubing separately where available. |
+| E12 | Partial. DuckStation profile corrected. One black Windows capture remains. | Meet B7 and G4 with a moving PS1 scene. |
+| E13 | Open. PS2 smoke observations and Mac shader acknowledgements exist. | Play the same save in PCSX2 and ARMSX2. Record each implementation separately. |
+| E14 | Blocked. RPCS3 lacks validated firmware setup. | Boot authorized firmware and enter PS3 gameplay. |
+| E15 | Open. PPSSPP observations were unmatched. | Replay the PSP scene with camera motion. |
+| E16 | Blocked. Vita3K setup lacks required fonts. | Verify fonts and firmware and enter Vita gameplay. |
+| E17 | Open. Flycast had an invalid Windows row. | Confirm Dreamcast play past the title on each supported API. |
+| E18 | Open. ares observations were unmatched. | Fix the system and core for comparison. Verify motion, scaling and borders. |
+| E19 | Partial. RetroArch demonstrated Pokémon Blue input and saves. | Verify Gambatte and SameBoy separately on the same ROM. Meet G3. |
+| G01 | Blocked. The selected library lacked app 1042550. | Verify Digimon Story Cyber Sleuth installation, Steam and Proton, matched play, save and second launch. |
+| G02 | Blocked. No authorized isolated repack test. | Verify authorized extraction, first play, save and relaunch inside isolation. Keep uninspected inputs outside WebDAV. |
+| P01 | Partial. GL and Vulkan control streams ran on the VM hosts. | Verify windowed and fullscreen sharing and hardware encoding on every target. Never score controls as games. |
+| P02 | Partial. SteamCMD startup worked in an amd64 trial. | Verify an isolated clean startup and exit on the release candidate without credentials. |
+| P03 | Partial. The g10 guest linked the 32-bit Steam bootstrap. | Verify desktop startup separately from linkage and real 32-bit hardware output under C5. |
+
+## Session and delivery coverage
+
+The [earlier task notes](research/deferred-tasks.md) supply procedures, not priorities. Related IDs share results. Do not schedule duplicate runs.
+
+| ID | State and progress | Completion criteria |
+|---|---|---|
+| A1 | Open. Staged agents do not prove installed tray startup. | With permission verify installation, sign-in, restart, enrollment, queued boot and GPU access after display sleep on each OS. |
+| A2 | Partial. Dolphin has guest and native packages and a replay. | Start the pinned package through the agent and verify a real save upload and restore with E04. |
+| A3 | Blocked. Linux checks an existing session. | Meet B3 with a real local endpoint rather than a host desktop. |
+| A4 | Blocked. Additional Windows hardware is outstanding. | Meet B5 including memory admission and another vendor. |
+| A5 | Partial. `boot.py` can fetch and hash manifest artifacts. | Publish reproducible runtimes and images, verify upgrade discovery and clean fetch, reject corrupt files and exercise rollback. |
+| A6 | Partial. The session suite covers agent restart and launch cancellation. | Verify guest restart reports loss, expired commands are refused, WebDAV outage retries safely and concurrent sessions remain separate. |
+| A7 | Partial. Guest captures exist. Complete agent-driven actions are unverified. | Through the agent change mappings and appearance, deliver a shortcut, upload screenshots and replays, and stop a game with a confirmation dialog. |
+| A8 | Deferred. Windows local Docker builds work again. | Preserve rollback assets. Only tidy confirmed obsolete artifacts with permission. |
+| A9 | Partial. Pad checks and short recorder checks passed. | Verify the built images, client rumble and stable recorder and Punktfunk descriptor counts over sustained streams. |
+| A10 | Deferred. MangoHud is not in the image. | Only consider it if an overlay is required. Demonstrate Venus compatibility and measured cost on both architectures before inclusion. |
+| A11 | Partial. [#46](arcade-status.md#virtual-gamepads-2026-12-17) fixed source ownership. M4 passed 17 checks and Windows passed 20. | Verify automatic assignment, analog movement, remapping, rumble, multiple clients and DualSense. Record gyro and touchpad limitations explicitly. |
+| A12 | Open. [Short replay captures](session-tooling.md) worked at stream size. Tail latency remains uncertain. | Alternate three ten-minute runs with and without native-size recording per host. Save once a minute. Compare latency percentiles, distinct frames and variability. |
+| A13 | Blocked pending authorized tailnet endpoint. | Verify same-network and remote streams, direct or relayed connection type, latency and rejoin after restart. |
+| A14 | Blocked by A13. Browser, Moonlight and emulator endpoints lack a complete check. | Verify pairing, trusted browser transport and intended emulator control reachability on the authorized LAN or tailnet. No public relay. |
+| A15 | Open. Separate sessions, runtime delivery, Linux, browser play and advanced input span multiple components. | Verify independent user state, displays, sound, pads and teardown. Reuse A3, A5, A11, A14 and A18. Resolve any additional design decisions before implementation. |
+| A16 | Partial. [#45](arcade-status.md#window-geometry-2026-12-17) passed all 15 headless display checks on both hosts. | Use two real devices with multi-window games. Check launch before connect, placement, disconnect, reconnect, sound and clean stop. |
+| A17 | Partial. The OpenGL hook worked in selected cases. | Meet R5 on each GL workload with the actual game texture, correct screen placement and measured cost. |
+| A18 | Partial. Host-derived memory sizing and balloon support exist. | Verify low-memory refusal, second-environment admission and long-session cache use. Compare balloon cost in matched runs without host-specific tuning. |
+| A19 | Partial. Vulkan shader acknowledgements exist, not full picture proof. | Meet R5 on each Vulkan workload and layout. Confirm the shown region rather than just the presentation surface. |
+
+## Preserved work and evidence
+
+The [three reusable graphics controls](test-matrix.md#shared-graphics-controls) were extracted without changing their contents. These are recovery references, not an open PR queue. The original merge bases were `b3e1c7ff5` for #39, #41 and #42, `8dbb4f24e` for #43 and #48, and `6d8b33e67` for #50 and #51. Closing a PR does not discard the branch or authorize its contents for release. Check the diff against `origin/main` before reuse. The [December 18 record](arcade-status.md#verification-record-2026-12-18) separates combined builds from individual PR heads.
+
+| Prior PR | Preserved branch and revision | Reuse and next decision |
+|---|---|---|
+| #39 | `build/mac-runtime` at `76a75387` | B2/G1. Keep the signed video evidence and resolve the four image cases. |
+| #41 | `fix/guest-graphics` at `a694b259` | G2. Patch 0009 and the texel test are identical to #51. Integrate only once. |
+| #42 | `feat/linux-render` at `10989d4f` | B3. The adapter and [offline controls](arcade-status.md#headless-linux-graphics-checks-2026-12-17) are integrated. Hardware access is unverified. No new paid runs. |
+| #43 | `fix/windows-venus` at `f46a3cc2` | G5. Preserve the untracked `.renderer/` source. The runtime build files match `52fe127`. Verify the full package, not another source comparison. |
+| #48 | `build/mesa-multilib` at `4210cf6b` | C5. Reuse both g9 disks and the verified 32-bit fixtures. #51 also includes the build recipe. |
+| #50 | `fix/mesa-provider` at `1a97a80c` | G6/C1. Establish a working OpenGL reference. Integrating the provider requires a new procedure digest and matrix candidate. Reuse the station saves and captures. |
+| #51 | `fix/zink-query-capacity` at `3fb9f311` | G2/C1. Reuse the single-draw traces, no-query controls and M4 query results. Do not overwrite the earlier evidence. |
+
+### Linux session boundary for review
+
+Run one unprivileged environment per session with a read-only image root, private runtime and user services, and separate user, mount, PID and network namespaces. Delegate only the selected GPU, display, input, FUSE and networking resources. Do not share the host desktop, session bus or home. Verify Hyprland, PipeWire, Punktfunk, session storage and teardown, including failures. Preserve only the arcade cache and authorized synchronized state. Verify proprietary driver compatibility and hardware encoding separately.
 
 ## Round review
 
-Append observations to the private ledger using the [CSV schema](../testing/results.csv). Reuse an ID for a shared symptom. Add a row for a distinct gap with scope, evidence, hypothesis and next check. Link the result IDs here when a finding changes. Close a gap only with a new candidate's confirming run and cross-host regression results.
-
-Reconcile [matrix](test-matrix.md) coverage for every host and both lanes at each round. List missing evidence and blockers explicitly. Run focused regressions alongside implementation and repeat the matrix under distinct candidate IDs. Older [deferred tasks](research/deferred-tasks.md) are background, not a competing queue.
+Use the [results schema](../testing/results.csv) privately. For new symptoms add a stable ID, state, evidence, completion criterion and dependency. Update existing rows rather than making parallel lists. Link the confirming run before closing a gap. Keep evidence of regressions, invalid samples and unavailable hosts. Record historical maintenance separately from acceptance: old release removal needs approval, stale instructions defer to this page, dual-encoder synchronization needs evidence if simultaneous streams require it, and upstream submissions remain on hold.

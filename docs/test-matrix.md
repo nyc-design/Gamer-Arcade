@@ -1,5 +1,7 @@
 # Cross-host acceptance matrix
 
+Use [the central tracker](gaps.md) for current gaps and block ownership. This document defines how to test and score them.
+
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
 The runner labels the new mount procedure `21-storage3`. The image and runtime still come from `testing/21-storage2.json`. To replay `21-storage2`, run the frozen checkout at `6d8b33e` in a separate worktree. Each runner verifies its own procedure digest and writes separate results.
@@ -11,6 +13,12 @@ Before a run, name the decision the result will change. Compare the relevant fil
 Use the existing component tests and the smallest applicable [matrix selection](#run-the-harness). Use `--resume` only for matching checkpoints. Run missing, affected or mandatory checks, including the required repetitions for scored results. Rerun contaminated samples rather than counting them. If no existing test answers a blocking question, identify the missing assertion first. Prefer extending a shared test over another private script. Keep one-off diagnostics bounded and stop once they distinguish the causes.
 
 Record what passed, failed or remains untested in the same PR while the evidence is available. Separate the change's merge requirements from [release scoring](#scoring-and-records). For example, a successful 32-bit loader check does not prove a 32-bit draw. Neither check establishes Steam gameplay or 95% streaming throughput.
+
+### Shared graphics controls
+
+For G2, run `python3 -B testing/image/query_results.py` in a fresh process with no warm-up clear. Run `python3 -B testing/image/texel_views.py` separately. Both print the renderer. For B3, compile `cc -std=c11 -Wall -Wextra -Werror testing/image/vulkan_pixels.c -ldl -o vulkan-pixels` in a temporary build directory using the source's absolute path, then run the executable with the target loader and one selected device. The Vulkan test clears and reads back an image. It does not test the lost OpenGL draw.
+
+Use `--device` on the Python probes only in an isolated environment with one EGL device. A software renderer can verify the control but never satisfies hardware acceptance. Reuse matching results in [the log](arcade-status.md#shared-graphics-controls-2026-12-18).
 
 ## Run the harness
 
@@ -51,7 +59,9 @@ For the sub-$2 campaign, add `--execute --remaining-cents N` with the unreserved
 
 One Spot T4 uses `n1-standard-2`, a 20 GB automatically deleted standard disk and no service account. There is no retry or on-demand fallback. The coordinator polls for up to 20 minutes, deletes the instance and checks for remaining instances and disks by name. The cloud deletion limit is two hours if the coordinator dies. Verify both inventories manually after an interruption. Check the named instance's operations if creation timed out.
 
-The [startup script](../testing/matrix/linux-spot.sh) compares Ubuntu with the SHA-256-verified amd64 image 21 root mounted read-only. It exposes GPU devices but no host driver libraries to the image. Both checks share the Ubuntu kernel. The private log stores only `GAMER_P01` markers. The paired CSV records device enumeration as `UNMATCHED` and missing T4 evidence as `BLOCKED`. A blocked check returns 1. Verify the physical device and actual Vulkan and EGL renderers. A software renderer, a driver package or an exit code alone does not establish GPU access. `vainfo` reports advertised capabilities, not a hardware encode. Treat missing prerequisites as B3 and keep actual boot, Punktfunk, streaming and gameplay separate. Do not upload private fixtures to this VM.
+Run the preview with `--prepare` to cross-compile the [Vulkan readback](../testing/image/vulkan_pixels.c) with `x86_64-linux-gnu-gcc` and Vulkan headers in the coordinator workspace. This checks the metadata size and shell syntax without calling Google Cloud. The [startup script](../testing/matrix/linux-spot.sh) verifies the payload and compares Ubuntu with the SHA-256-verified amd64 image 21 root mounted read-only. Both use the Ubuntu kernel in separate headless namespaces. The [NVIDIA adapter](../hosts/linux/nvidia.py) provides the one GPU's devices, driver manifests and selected matching vendor libraries to the image. The image supplies its own loaders and system libraries. This adapter targets the Ubuntu amd64 server driver packages, not desktop sessions or other vendors.
+
+The private log stores only `GAMER_P01` markers. `UNMATCHED` requires T4 pixels and a successful probe exit, not enumeration. The [OpenGL test](../testing/image/texel_views.py) verifies a shader draw and a storage write across buffer replacement. The Vulkan test verifies a render-pass clear and copy, not shader execution. Missing evidence is `BLOCKED` and returns 1. `vainfo` reports advertised capabilities, not a hardware encode. Keep actual boot, Punktfunk, streaming and gameplay separate. Do not upload private fixtures to this VM.
 
 ## Coverage
 

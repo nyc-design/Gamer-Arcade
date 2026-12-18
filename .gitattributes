@@ -1,0 +1,4 @@
+# Windows verifies the bytes in the source lock. Unified diffs contain intentional spaces.
+hosts/windows/runtime-build/** text eol=lf
+hosts/**/patches/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+hosts/**/patches/**/*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof

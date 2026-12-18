@@ -51,11 +51,21 @@ class MatrixTests(unittest.TestCase):
               patch.object(subprocess, 'check_output', return_value=b'[]') as inventory,
               patch.object(subprocess, 'run') as command):
             for failed in (False, True):
-                markers = [f'GAMER_P01 {lane} {tool} exit=0' for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo')]
+                markers = [f'GAMER_P01 {lane} {tool} exit=0' for lane in ('native', 'gamer')
+                           for tool in ('vulkaninfo', 'eglinfo', 'vainfo', 'texel', 'pixels')]
                 markers.extend(['private boot text GAMER_P01 native deviceName = Tesla T4',
-                                'GAMER_P01 gamer OpenGL core profile renderer: llvmpipe (LLVM)', 'GAMER_P01 finished=0 stage=complete'])
+                                'GAMER_P01 native vulkan-pixels=pass vendor=0x10de type=2 device=Tesla T4',
+                                'GAMER_P01 native texel-views=pass renderer=Tesla T4/PCIe/SSE2',
+                                'GAMER_P01 gamer deviceName = Tesla T4',
+                                'GAMER_P01 gamer vulkan-pixels=pass vendor=0x10005 type=4 device=llvmpipe',
+                                'GAMER_P01 gamer texel-views=pass renderer=llvmpipe (LLVM)', 'GAMER_P01 finished=0 stage=complete'])
                 serial = subprocess.CompletedProcess([], 0, '\n'.join(markers).encode())
-                command.side_effect = [None, None, subprocess.TimeoutExpired('serial', 45) if failed else serial, None]
+                def compile_probe(arguments, **kwargs):
+                    self.assertEqual(arguments[0], 'x86_64-linux-gnu-gcc')
+                    Path(arguments[-1]).write_bytes(b'fixture')
+                    command.side_effect = [None, None, subprocess.TimeoutExpired('serial', 45) if failed else serial, None]
+
+                command.side_effect = compile_probe
                 if failed:
                     with self.assertRaises(subprocess.TimeoutExpired):
                         runpy.run_path(str(script))
@@ -66,7 +76,7 @@ class MatrixTests(unittest.TestCase):
                     self.assertNotIn('private', next(Path(directory).rglob('*.log')).read_text())
                     with next(Path(directory).rglob('*.csv')).open() as ledger:
                         rows = list(csv.DictReader(ledger))
-                    self.assertEqual([row['status'] for row in rows], ['UNMATCHED', 'BLOCKED', 'BLOCKED', 'BLOCKED'])
+                    self.assertEqual([row['status'] for row in rows], ['UNMATCHED', 'UNMATCHED', 'BLOCKED', 'BLOCKED'])
                     self.assertTrue(all(not row['app_fps'] and not row['present_api'] for row in rows))
                 create, _, delete = [call.args[0] for call in command.call_args_list[-3:]]
                 for flag in ('--provisioning-model=SPOT', '--max-run-duration=2h', '--instance-termination-action=DELETE',
