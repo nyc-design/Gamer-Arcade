@@ -20,6 +20,18 @@ Of those disks, 38 had clean filesystems, no open handles, local mock enrollment
 
 The private harness now applies the same checks to its own trial after shutdown. Syntax checks and simulated success, failure and isolation cases passed. This is not a change to the production cache or evidence of eviction under a storage budget.
 
+## Packaged Mac station replay, 2026-12-18
+
+A fresh M4 boot used `ebfee51` with the `57ff2d7` image. Both loaded libraries matched the verified package. Eden reported OpenGL 4.6 over Zink and Vulkan 1.4. Its process mapped Gallium and the virtio driver. Guest graphics checks passed and the input monitor saw both buttons. Eden remained present in all 58 late memory samples. The original, restored and exported save digests matched.
+
+All 76 sampled pictures after the fade were entirely black. In this comparison the central scene stayed dark in the prior OpenGL recording too. The Vulkan reference showed movement and 96.03–97.79% of the sampled region was visible across four intervals. The packaged replay lacked even the earlier OpenGL overlays, so equal game progress is not established. This is not evidence that the package caused the failure. The guest flushed writes, unmounted and shut down. The private cleanup checks preserved identity and reclaimed the trial disk. No benchmark ran.
+
+## Windows station draw trace, 2026-12-18
+
+The `57ff2d7` Windows guest used `52fe127`, Eden `3726c5790d`, the same station restore and input sequence, and 5,120 MiB of memory. An initial observer stalled before a game window opened. The corrected observer preserved the loader’s caller on `RTLD_NEXT` lookups. Eden then mapped system Gallium and the Venus driver. The loaded renderer path and DLL hash matched the control. The restore and independent export matched the source save.
+
+Six guest captures showed 0–3.98% visibility in the [central region](#station-gameplay-comparison-2026-12-18). Three bounded traces recorded 350 framebuffer transitions each. In one span two offscreen passes each submitted 184 draws with 487,620 vertices or indices. A third submitted 247 draws with 778,563. These counts establish that substantial geometry reached the OpenGL entry points, not that fragments survived or that the correct image reached the final composite. The first trace did not read attachment contents.
+
 ## Station gameplay comparison, 2026-12-18
 
 On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.
