@@ -1,6 +1,21 @@
-# Arcade status · 2026-12-17
+# Arcade status · 2026-12-18
 
-**The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
+**The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
+
+## WebDAV read buffers, 2026-12-18
+
+The M4 loaded the same Eden station save in fresh VMs with the `57ff2d7` disk and `5ee65b7` renderer. The 6,656 MiB runs compared two read buffer settings over the same sampling interval. The 3,584 MiB retry also extended the observation period beyond the earlier failure. Full disk caching stayed on. The table reports the largest observed anonymous resident memory for rclone, not the size of the disk cache.
+
+| Guest RAM | Default read buffer | `--buffer-size 0` |
+|---|---|---|
+| 6,656 MiB | 1,958,820 KiB | 60,780 KiB |
+| 3,584 MiB | The kernel killed rclone at 703,188 KiB. | 60,716 KiB |
+
+Each completed load provided 98 samples at two-second intervals. With 6,656 MiB, the lowest available guest memory rose from 492,872 to 1,179,632 KiB. With 3,584 MiB and no read buffer, rclone stayed present through the last sample. All three completed loads reached dialogue over a black scene, preserved the restored save digest and shut down. These checks do not establish gameplay or remote read performance.
+
+The Windows 5800H booted the amd64 `57ff2d7` disk and ran the generated mount from `8173c23`. Two open handles sought to different offsets in a 384,256-byte fixture. Both ranges and a full reread matched. The guest uploaded a copy, flushed and unmounted. The SHA-256 digest matched on the server and through a new mount. The VM shut down cleanly. A second Windows VM used a local mock with a 100 ms delay on WebDAV reads. The mock rejected the first two uploads with HTTP 500 and accepted the third with HTTP 201. Both digest checks passed again. This does not measure performance on a remote server.
+
+Six storage and 32 matrix unit tests passed locally. The generated mount test failed before the change and passed afterward. The frozen `21-storage2` runner passed Windows preflight at `6d8b33e`. Its digest check rejected the new mount as intended. The [new runner](test-matrix.md) pins a separate procedure digest and result prefix. At `ffaf176`, `21-storage3` passed Eden preflight on the M4 and Windows. Windows also passed `steam-libs` preflight. At `6c7dec5`, both hosts verified the native and guest Dolphin builds for Vulkan and OpenGL. Each lane reported two ready cases and none blocked. These preflights did not launch an application or measure performance.
 
 ## Eden on Vulkan, 2026-12-17
 

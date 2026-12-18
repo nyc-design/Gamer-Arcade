@@ -29,9 +29,10 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# Keep runtime and procedure changes separate from the original image 21 smoke rows.
-CANDIDATE = '21-storage2'
-TARGETS = json.loads((TESTING / f'{CANDIDATE}.json').read_text())['targets']
+# The mount procedure changed, but the image and runtime files still match the storage2 manifest.
+CANDIDATE = '21-storage3'
+PROCEDURE_DIGEST = 'fb95182bd943104d8c4b9e0b06c19cf4a3e5bf203573b427fb5c451902a48895'
+TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
 SOURCE = TESTING.parent
@@ -171,8 +172,8 @@ def preflight(host, cases):
         subprocess.run([sys.executable, '-X', 'utf8', SOURCE / 'procedures/build.py'], check=True, capture_output=True, timeout=15)
         scripts = sorted((SOURCE / 'procedures/dist').glob('*.py'))
         listing = ''.join(hashlib.sha256(path.read_text(encoding='utf8').encode()).hexdigest() + '  ' + path.name + '\n' for path in scripts)
-        if hashlib.sha256(listing.encode()).hexdigest() != '6e456a28b6f41e19c70b7c27ee9e20c16ca2280811e1c4793daa056bcaefa6da':
-            shared.append('wrong procedure set; rebuild baseline with UTF-8')
+        if hashlib.sha256(listing.encode()).hexdigest() != PROCEDURE_DIGEST:
+            shared.append(f'wrong procedure set for {CANDIDATE}; rebuild with UTF-8')
         if not all(present(path) for path in [UV, SOURCE / 'testing/mock_backend/server.py', SOURCE / 'testing/mock_webdav/server.py']):
             shared.append('missing uv or mocks')
         if not available(6399):
