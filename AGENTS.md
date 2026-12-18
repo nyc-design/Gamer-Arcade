@@ -21,6 +21,7 @@ Read the short [platform goal](docs/runtime-architecture.md) and [current candid
 - Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the upstream probe's `--pad-soak` to check streamed input.
 - Test disk changes with `python testing/storage/verify_vm.py` and measure allocated bytes, not virtual size.
 - Use a separate host worktree for revised harness trials. Keep the original exports and identify the exact runner revision. RetroArch core log values do not verify the display API or gameplay.
+- Run each no-clear rendering control in a fresh process. Even clearing a different framebuffer can mask the [Windows draw failure](docs/arcade-status.md#windows-draw-under-vulkan-tracing-2026-12-18).
 - Keep uninspected installers in `~/gamer-build/matrix-quarantine/Repack`, outside `matrix-tree`. The mock serves the whole tree, including during unrelated tests.
 - Never force `APPIMAGE_EXTRACT_AND_RUN` globally. Set `$env:PYTHONUTF8='1'` in the Windows test shell for the procedure builder and mock.
 - Before any paid test, read the shared project budget and reservation memories. Use the [Linux Spot check](docs/test-matrix.md#linux-spot-prerequisites) only from the designated workspace. Never reset its ledger or assume each agent has a separate budget.
