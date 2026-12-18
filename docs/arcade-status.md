@@ -1,6 +1,16 @@
-# Arcade status · 2026-12-17
+# Arcade status · 2026-12-18
 
 **The active test candidate is `21-storage2`, not a performance acceptance build.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `1afaf72`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
+
+## Windows first draw and 32-bit libraries, 2026-12-18
+
+The Windows 5800H booted the amd64 `57ff2d7` disk with renderer `52fe127`. The build used the stable Linux mirror after the kernel server timed out. It checked that the `v7.3.9` commit matched the original checkout before compiling the module. All seven 32-bit library checks passed. The `steam-libs` control linked the 32-bit bootstrap with all three graphics paths present. This does not test a 32-bit draw, Steam startup or Proton.
+
+Four fresh guests passed `texel_views.py` on hardware Zink but failed `query_results.py` at 15 passes with zero samples. Separate diagnostics returned zero even for one pass. Both an EGL surface and a complete RGBA8 framebuffer returned zero without a clear. Clearing the color target once before the first draw produced all eight expected counts on both targets, including 513 and reuse at 1. Changing the viewport, warming up with a point or calling `glFinish` after reading a query did not help. The first pixel read returned black. Later draws returned white and the expected counts. A fifth guest reproduced the failure with each of `ZINK_DEBUG=rploads`, `norp`, `noreorder` and `noopt` tested separately. Keep the original no-clear probe as a failing check. The failure starts below the query pool capacity.
+
+Two fresh 5,120 MiB Windows VMs restored the same 3,093,124-byte save. Vulkan showed the station, movement toward a character and dialogue. OpenGL showed the same prompts and dialogue over black. Screenshots of the guest's virtual output confirm that the scene was missing before encoding. Both sessions preserved the original digest and shut down. Both recorded other GPU users, so neither counts toward performance acceptance.
+
+OpenGL loaded the image Gallium and Venus libraries. The filtered graphics log reported Zink without a shader error. These observations do not connect the missing scene to the synthetic first-draw failure.
 
 ## Zink query result storage, 2026-12-17
 
@@ -12,7 +22,7 @@ The `g10` candidate grows the result storage without changing host bounds checks
 
 Two fresh M4 VMs booted the locally built arm64 `57ff2d7` disk with renderer `5ee65b7`. Both returned the expected counts for 15, 16, 17, 31, 32, 33, 513 and 1 passes on hardware Zink. Both passed the timestamp and texel-view checks. Eden loaded the system drivers and accepted the streamed controller at the title. Neither host log showed the earlier rejected copy.
 
-The 3,584 MiB guest ran out of memory during loading. The kernel killed rclone with 703,188 KiB of anonymous memory. A second boot received 6,656 MiB and used `--buffer-size 0` with full disk caching. The rclone process peaked at 60,780 KiB of anonymous memory across 98 samples. The different guest sizes prevent attributing the change to buffering alone. The stream showed station dialogue and camera prompts over a black scene, as on Windows. Both save digests matched. The post-run log action failed on both attempts, but both VMs shut down. The host also logged a CPU copy of a Vulkan image for the streaming context. Verify the copy path before claiming zero-copy delivery.
+The 3,584 MiB guest ran out of memory during loading. The kernel killed rclone with 703,188 KiB of anonymous memory. A second boot received 6,656 MiB and used `--buffer-size 0` with full disk caching. The rclone process peaked at 60,780 KiB of anonymous memory across 98 samples. The different guest sizes prevent attributing the change to buffering alone. The stream showed station dialogue and camera prompts over a black scene, as on Windows. Both save digests matched. The post-run log action failed on both attempts, but both VMs shut down. The streaming context imported a Vulkan image through the Metal heap reader. In renderer `5ee65b7`, `vrend_renderer.c:18735` logs the import once. Sampling that texture calls `vrend_resource_heap_refresh` and can upload CPU-visible data with `glTexSubImage2D`. The import log alone does not show the frequency of copies or establish a software encoder.
 
 ## Eden on Vulkan, 2026-12-17
 
