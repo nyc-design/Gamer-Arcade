@@ -32,12 +32,13 @@ diff --git a/app/runtime/build-qemu-gpu-runtime.sh b/app/runtime/build-qemu-gpu-
 +patch -d "$source_dir" -p1 -f -i "$GAMER_PATCHES/qemu-gamer-ring-fence-timeline.patch"
  grep -q 'beginActivityWithOptions:NSActivityUserInitiatedAllowingIdleSystemSleep' "$source_dir/ui/cocoa.m" || \
    die "ui/cocoa.m: QEMU's window process must not be napped (no-app-nap patch)"
-@@ -2000,4 +2001,8 @@
+@@ -2000,4 +2001,9 @@
  # (omacvm-cocoa-present-direct.patch).
  patch -d "$virgl_source" -p1 -f -i "$native_dir/patches/virgl-scanout-iosurface.patch"
 +for change in encode-fence-ring declare-image-access modifier-image-query proxy-import-metal; do
 +  patch -d "$virgl_source" -p1 -f -i "$GAMER_PATCHES/virgl-gamer-$change.patch"
 +done
 +patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-metal-image-heap.patch"
++patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-sampler-anisotropy.patch"
  # SPIRV-Tools' validator for Venus (virgl-venus-spirv-validate.patch): a static library with
  # hidden symbols, so libvirglrenderer exports none of them (MoltenVK carries a private copy of

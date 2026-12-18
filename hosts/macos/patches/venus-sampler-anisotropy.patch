@@ -1,0 +1,42 @@
+--- a/app/runtime/Tests/virgl/test-venus-image-limits.c
++++ b/app/runtime/Tests/virgl/test-venus-image-limits.c
+@@ -733,2 +733,12 @@
+    return a.ret == VK_SUCCESS && object(view_id) ? WORKS : BROKEN;
++}
++
++static PFN_vkCreateSampler real_create_sampler;
++static float observed_anisotropy;
++
++static VKAPI_ATTR VkResult VKAPI_CALL observe_sampler(VkDevice device, const VkSamplerCreateInfo *info,
++                                                       const VkAllocationCallbacks *allocator, VkSampler *sampler)
++{
++   observed_anisotropy = info->maxAnisotropy;
++   return real_create_sampler(device, info, allocator, sampler);
+ }
+@@ -1027,2 +1037,3 @@
+    { "sampler-aniso17", E_WORKS },
++   { "sampler-anisotropy-bounds", E_WORKS },
+    { "sampler-lod-huge", E_WORKS },
+@@ -1410,2 +1421,22 @@
+    }
++   if (IS("sampler-anisotropy-bounds")) {
++      const float maximum = props.limits.maxSamplerAnisotropy;
++      const float middle = (1.0f + maximum) * 0.5f;
++      const struct { VkBool32 enabled; float requested, expected; } checks[] = {
++         { VK_TRUE, 1, 1 }, { VK_TRUE, middle, middle }, { VK_TRUE, maximum, maximum },
++         { VK_TRUE, maximum + 1, maximum }, { VK_TRUE, 0, 1 }, { VK_TRUE, -1, 1 },
++         { VK_TRUE, __builtin_nanf(""), 1 }, { VK_TRUE, __builtin_inff(), maximum },
++         { VK_FALSE, maximum + 1, maximum + 1 },
++      };
++      real_create_sampler = dev->proc_table.CreateSampler;
++      dev->proc_table.CreateSampler = observe_sampler;
++      for (size_t index = 0; index < sizeof(checks) / sizeof(checks[0]); index++) {
++         si.anisotropyEnable = checks[index].enabled;
++         si.maxAnisotropy = checks[index].requested;
++         observed_anisotropy = -1;
++         if (sampler_case(si) != WORKS || observed_anisotropy != checks[index].expected)
++            return BROKEN;
++      }
++      return WORKS;
++   }
+    if (IS("sampler-lod-huge")) {
