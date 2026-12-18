@@ -26,6 +26,26 @@ A fresh M4 boot used `ebfee51` with the `57ff2d7` image. Both loaded libraries m
 
 All 76 sampled pictures after the fade were entirely black. In this comparison the central scene stayed dark in the prior OpenGL recording too. The Vulkan reference showed movement and 96.03–97.79% of the sampled region was visible across four intervals. The packaged replay lacked even the earlier OpenGL overlays, so equal game progress is not established. This is not evidence that the package caused the failure. The guest flushed writes, unmounted and shut down. The private cleanup checks preserved identity and reclaimed the trial disk. No benchmark ran.
 
+## Mac station composite inputs, 2026-12-18
+
+Two M4 replays used the [same package and image](#packaged-mac-station-replay-2026-12-18), Eden `3726c5790d` and 4,608 MiB each. The first observer saw the same draw as the [Windows volume replay](#windows-station-volume-replay-2026-12-18): 32 instances of a single triangle into a complete layered 32³ `RGB10_A2` attachment. The tracked vertex source contained `gl_VertexID` but neither `gl_InstanceID` nor `gl_Layer`. The fragment source contained `gl_Layer`. No tessellation or geometry stages were bound.
+
+The first draw changed alpha from zero everywhere to nonzero at all 1,024 positions of slice zero. RGB stayed zero throughout the volume. This live observation differs from the absence of writes in the isolated Windows hardware replay. The first composite bound a placeholder, and the floating-point image at draw 32 was still dark. Neither draw established loss of a lit scene.
+
+The second observer waited for a 1920×1080 floating-point input with at least half the middle row above 0.047 in at least one RGB channel. It required the bound 3D view to share storage with the volume producer. Three qualifying draws over four seconds used two alternating source textures. Each entry below counts lit pixels out of 1,920 per row.
+
+| Volume draw count | Floating-point input at 25%, 50% and 75% of image height | RGBA8 output immediately after the composite |
+|---|---|---|
+| 119 | 1,798 / 1,739 / 1,784 | 0 / 0 / 0 |
+| 137 | 1,761 / 1,672 / 1,783 | 0 / 0 / 0 |
+| 148 | 1,800 / 1,740 / 1,786 | 0 / 0 / 0 |
+
+In each draw the 3D input had zero RGB in all 32,768 texels and nonzero alpha only on slice zero. The one-dimensional input returned zero red. Every sampled RGB component of the output was exactly zero. The [Windows composite](#windows-station-composite-inputs-2026-12-18) showed the same loss before encoding. These draws do not establish which input causes the loss or why the volume is black.
+
+Starting at frame 1,200, every thirtieth frame of the guest recordings gave 71 and 70 samples respectively. The center was entirely black throughout. No color channel changed by more than 20 on the 0–255 scale between consecutive late samples. Both input buttons registered, but continued game progress was not established.
+
+Both runs passed the guest query and texel controls. The loaded executable and both libraries matched the package paths and hashes. Eden mapped system Gallium 26.3.2 and Venus. The original, restored and exported saves matched. Both guests flushed, unmounted and stopped. Verified identity recovery preceded reclamation of 2,051,842,048 and 2,054,369,280 allocated bytes. No benchmark ran.
+
 ## Windows station draw trace, 2026-12-18
 
 The `57ff2d7` Windows guest used `52fe127`, Eden `3726c5790d`, the same station restore and input sequence, and 5,120 MiB of memory. An initial observer stalled before a game window opened. The corrected observer preserved the loader’s caller on `RTLD_NEXT` lookups. Eden then mapped system Gallium and the Venus driver. The loaded renderer path and DLL hash matched the control. The restore and independent export matched the source save.
