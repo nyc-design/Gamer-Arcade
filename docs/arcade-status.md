@@ -4,6 +4,14 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Cemu recompiler selection, 2026-12-18
+
+Both the old `2.6-4` and nightly `2a7f632d2` AppImages contain AArch64 executables. Both matched their published package digests. Executable architecture alone does not identify the code generator. Upstream `PPCRecompiler.cpp` in `v2.6` calls the x64 generator. The nightly selects `PPCRecompiler_generateAArch64Code` on ARM64. The extracted nightly contains that generator's diagnostics and AArch64 assembler symbols. Both builds contain the same initialization message.
+
+The [older signal 4](evidence-through-image-19.md) is not the [nightly Vulkan failure](#cemu-image-request-2026-12-18). The nightly reported the multi-core recompiler before the invalid image request and subsequent abort. That run does not verify all recompiled instructions. The earlier OpenGL log contains shader warnings. The recording alone does not verify gameplay.
+
+At `68f142e`, the matrix selected the pinned nightly instead of looking for an x86-64 package and unconditionally blocking the Mac. The M4 guest preflight for E05 returned two ready, zero blocked. Both rows remain `UNMATCHED`. All 34 matrix tests passed on Linux. The Mac passed 32 and skipped two Linux-only tests. No new VM or timing run was needed. The Windows package, guest image, procedures and original campaign results are unchanged.
+
 ## Cemu image request, 2026-12-18
 
 On the M4, one diagnostic boot used g9, the `5ee65b7` renderer with the mip logger, the arm64 Cemu nightly `2a7f632d2` and Pokkén v64. The guest reported the multi-core recompiler. The observer verified the mounted executable and bundled Vulkan loader and virtio driver. The host loaded the expected renderer and KosmicKrisp libraries.
