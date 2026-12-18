@@ -4,6 +4,22 @@ Use [the central tracker](gaps.md) for current status, assignments, priorities a
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Cemu image request, 2026-12-18
+
+On the M4, one diagnostic boot used g9, the `5ee65b7` renderer with the mip logger, the arm64 Cemu nightly `2a7f632d2` and Pokkén v64. The guest reported the multi-core recompiler. The observer verified the mounted executable and bundled Vulkan loader and virtio driver. The host loaded the expected renderer and KosmicKrisp libraries.
+
+Guest image creations 33–36 succeeded at one mip level with dimensions 8×4, 1×8, 4×2 and 128×80. Call 37 requested 480×288×1 with ten mip levels. The host decoded the same extent and count. Both sides also agreed on format 122, type 1, usage `0x80017`, flags `0x8`, tiling 0, one layer and one sample. The guest received `VK_ERROR_FORMAT_NOT_SUPPORTED`.
+
+The largest dimension permits only nine levels. The excessive count was already present at the Vulkan API boundary before Venus. Do not change the host limit. This does not explain how Cemu chose the count or diagnose the separate recompiler failure. The guest shut down cleanly and the private harness preserved identity before reclaiming the trial disk.
+
+## Private trial storage, 2026-12-18
+
+The M4 diagnostic harness created a new persistent state directory for every output directory. The 40 data disks belonged to different test identities. Their combined allocation did not measure how much one installed agent retains after shutdown.
+
+Of those disks, 38 had clean filesystems, no open handles, local mock enrollment, empty sessions and no unknown files. Cached packages matched the source fixtures by SHA-256. The operator recovered and verified 535 identity and configuration files before removing the disposable disks. Free space rose from 15.51 to 81.23 GiB. One remaining disk was open and another contained a command record. Both were retained. The installed agent and its disk were untouched.
+
+The private harness now applies the same checks to its own trial after shutdown. Syntax checks and simulated success, failure and isolation cases passed. This is not a change to the production cache or evidence of eviction under a storage budget.
+
 ## Station gameplay comparison, 2026-12-18
 
 On Windows the existing `57ff2d7` guest recordings used renderer `52fe127`, Eden `3726c5790d`, the same station save and the same controller sequence. The save digest was unchanged in each run. Three guest output captures at sampler ticks 158, 220 and 255 span about 97 seconds per run. OpenGL showed changing overlays over a black scene before encoding. Vulkan showed the station and movement.
