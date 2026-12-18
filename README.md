@@ -6,6 +6,8 @@ The Gamer application (web app and backend) lives in `nyc-design/Gamer`. The bac
 
 Start with the [platform goal](docs/runtime-architecture.md) and [current builds](docs/arcade-status.md). Use the [native and guest test matrix](docs/test-matrix.md) and [gap tracker](docs/gaps.md) before changing the platform.
 
+**Prefer maintained upstream code.** Before adding or retaining a patch, check for a supported solution and read the [delivery standard](docs/delivery-standard.md#use-upstream-first). Record the independent test, player impact and removal condition. Keep one source for each change. The [ownership review](docs/arcade-status.md#upstream-reuse-and-patch-ownership-2026-12-18) distinguishes inherited patches from Gamer changes.
+
 ## What is here
 
 | Folder | Contents |

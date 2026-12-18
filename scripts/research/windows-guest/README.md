@@ -6,7 +6,7 @@ These scripts run the Gamer Linux guest on Windows and serve unmodified Punktfun
 
 Copy the launcher, guest script and PowerShell tests into one folder. That folder must also hold the following files, which are not in the repository:
 
-- `r31g4\rt\` is TryOmarchy's WINQ runtime r31 with Gamer's renderer DLL from the fork release `gamer-renderer-r31-g4` (patches in `docs/research/patches/winq-virglrenderer/`).
+- `r31g4\rt\` is TryOmarchy's WINQ runtime r31 with Gamer's renderer DLL from the fork release `gamer-renderer-r31-g4` (patches now in `hosts/windows/runtime-build/patches/virglrenderer/`).
 - `vm\disk.qcow2` is the Arch guest with Hyprland, Dolphin, vkSlang in `~/vkSlang`, the gate A files in `~/gateA`, and Punktfunk `348fb290` built in `~/punktfunk/target/release`.
 - `vmkey` is the SSH private key for the guest user `arch`.
 - `pfprobe\punktfunk-probe.exe` is Punktfunk's unmodified headless reference client, built by the fork's `gamer-pf-probe` workflow. Only the test scripts need it.

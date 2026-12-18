@@ -4,6 +4,12 @@ Read the [platform goal](docs/runtime-architecture.md), then the [central tracke
 
 **Implementation:** The December 17 cross-host review cleared shared platform fixes. Keep the original [paired matrix](docs/test-matrix.md) evidence private and separate from new candidates. Update [gaps](docs/gaps.md) and the status page after tests. Do not claim OS coverage without a second machine and GPU vendor.
 
+## Use upstream before writing or keeping a patch
+
+- Treat Gamer as a platform integration project. Read the [upstream rules](docs/delivery-standard.md#use-upstream-first) on every resume and include them in every brief. Check the pinned source, newer maintained releases, existing tests and supported options before writing code.
+- For each local change, document the missing upstream behavior, independent regression, player benefit and removal condition. Remove redundant copies and superseded fixes after checking every consumer. A stalled emulator does not by itself justify a driver fork.
+- Prefer OmacVM, the locked TryOmarchy/WINQ series, Mesa and unmodified Punktfunk. Compare alternatives before adding a subsystem. Never replace one maintained source with two independently edited copies. See the [ownership review](docs/arcade-status.md#upstream-reuse-and-patch-ownership-2026-12-18).
+
 ## Deliver working games, not investigations
 
 Every lead and subagent must read and follow the [delivery standard](docs/delivery-standard.md) before starting or resuming work. The lead must include the standard in every assignment because subagents do not inherit project memory.
@@ -15,8 +21,9 @@ Every lead and subagent must read and follow the [delivery standard](docs/delive
 ## Finish work before starting more
 
 - Start from `origin/main`, not local `main`. Follow the [block and handoff rules](docs/gaps.md#rules-for-every-block). Before any agent starts, tell the user the exact IDs, owner, scope, impact and stop condition.
-- Take the largest actionable blocker or two to three related smaller gaps. The lead tracks time and owns the tracker. Give up to two default-model subagents disjoint scopes and host access. No duplicate experiments.
-- Update the user at least every 30 minutes during active work and at major changes. At a major checkpoint record the evidence, request handoff and wait before assigning the next block.
+- Take the largest actionable blocker or two to three related smaller gaps. The lead owns the tracker. Announce assignments in chat before dispatch or reassignment, not in a tool call. Keep hosts, worktrees and tasks disjoint.
+- For known Mac and Windows commands use the platform MCP. If repeated calls are slow, local Claude Code **Opus 5.5 Medium** is approved on either host for independent native work. Follow `local-delegation`. Verify evidence. Count local sessions and Coder agents together, including finished ones, against the two-agent limit.
+- Finish the block before reporting. Do not send timed or partial updates. Only interrupt for a handoff to avoid automatic summarization. Save evidence and wait at the handoff before assigning another block.
 - Use the [existing suite](docs/test-matrix.md#reuse-verification) by default. Reuse valid results and built artifacts. A new chat, compaction, draft label or documentation edit does not invalidate a test.
 - Verify each change while working on it. Record the tested revision, affected inputs, results and remaining checks in the PR and status page. Keep private evidence off the public repo.
 - Merge each completed PR into `main` through GitHub as soon as its checks and reviews pass. Verify the merge on `origin/main`. Never wait for unrelated release criteria, bypass checks or push directly to `main`.

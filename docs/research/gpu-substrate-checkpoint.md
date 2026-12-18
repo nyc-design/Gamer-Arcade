@@ -113,7 +113,7 @@ There are therefore two bugs:
 
 ### Gamer-built runtime fix (2026-12-13)
 
-The user decided that Gamer builds TryOmarchy's runtime with its own fixes until Gamer is settled, and upstreams them afterwards. The patches are in `patches/winq-virglrenderer/` (see its README for the build). They are built by the fork `nyc-design/try-omarchy-windows`, branch `gamer/venus-map-fix`, with the `Runtime` workflow in renderer-only mode. On the test PC, `winq\r31g` is the r31 runtime with the rebuilt `libvirglrenderer-1.dll` (release `gamer-renderer-r31-g2`).
+The user decided that Gamer builds TryOmarchy's runtime with its own fixes until Gamer is settled, and upstreams them afterwards. The patches now live in the [Windows recipe](../../hosts/windows/runtime-build/README.md). The original tests used the fork `nyc-design/try-omarchy-windows`, branch `gamer/venus-map-fix`, with the `Runtime` workflow in renderer-only mode. On the test PC, `winq\r31g` is the r31 runtime with the rebuilt `libvirglrenderer-1.dll` (release `gamer-renderer-r31-g2`).
 
 Results on the AMD Windows PC, with the same Arch disk under `-snapshot`:
 
@@ -152,7 +152,7 @@ The probes wait for each frame's GPU work to finish before handing the frame on.
 
 ### Gate D4.2: guest VA-API encode on Windows (2026-12-13)
 
-Gamer's renderer patches `0013` and `0014` (in `patches/winq-virglrenderer/`) replace WINQ's CPU readback with the D4.1 route inside virglrenderer. The guest's two GL plane textures are copied through `WGL_NV_DX_interop2` into shared D3D11 textures, drawn into an NV12 texture, and handed to AMD's asynchronous Media Foundation encoder. A frame with no GPU input fails, because there is no CPU fallback. The encode is still synchronous, with one frame in flight.
+Gamer's renderer patches `0013` and `0014` (in `hosts/windows/runtime-build/patches/virglrenderer/`) replace WINQ's CPU readback with the D4.1 route inside virglrenderer. The guest's two GL plane textures are copied through `WGL_NV_DX_interop2` into shared D3D11 textures, drawn into an NV12 texture, and handed to AMD's asynchronous Media Foundation encoder. A frame with no GPU input fails, because there is no CPU fallback. The encode is still synchronous, with one frame in flight.
 
 The test is `guest-encode.sh` in the Windows test folder, run by `run-probe.ps1` with `WINQ_VAAPI=1` on the `gamer-renderer-r31-g4` build. The guest's ffmpeg encodes 300 frames of `testsrc2` at 60 fps through `h264_vaapi` (CBR 8 Mbit/s, GOP 60, no B-frames). The script checks each stream with ffprobe, counts IDR slices, decodes it in software, and compares it with the same source by PSNR.
 
@@ -492,7 +492,7 @@ For encoding, reuse should come from subsystems instead: FFmpeg's `amfenc`, AMD'
 This is the short list of changes between "nothing works on Windows" and "the user sees Dolphin with scanlines on the tablet". The details are in the sections above.
 
 1. **Leaving WSL.** WSL gives the guest Windows resource handles instead of dma-bufs, and it has no KMS device, so Hyprland cannot start and sway rejects Punktfunk's buffers. Compositor patches did not help. The substrate moved to QEMU with virtio-gpu, which is what the Mac uses.
-2. **TryOmarchy's WINQ runtime, built by Gamer.** Stock WINQ-EMU alpha10 and TryOmarchy's r31 froze the whole VM when the guest mapped device-local host-visible memory. Gamer's fork (`nyc-design/try-omarchy-windows`, branch `gamer/venus-map-fix`) builds r31 with renderer patches `0010`–`0014` from `patches/winq-virglrenderer/`. Patch `0010` turns the freeze into an error, `0011` hides the memory types that AMD cannot import (`GAMER_VKR_HIDE_UNIMPORTABLE=1`), `0012` logs Venus memory, and `0013`–`0014` replace WINQ's broken, CPU-readback encoder with a GPU-only route into AMD's Media Foundation encoder.
+2. **TryOmarchy's WINQ runtime, built by Gamer.** Stock WINQ-EMU alpha10 and TryOmarchy's r31 froze the whole VM when the guest mapped device-local host-visible memory. Gamer's fork (`nyc-design/try-omarchy-windows`, branch `gamer/venus-map-fix`) builds r31 with renderer patches `0010`–`0014` from `hosts/windows/runtime-build/patches/virglrenderer/`. Patch `0010` turns the freeze into an error, `0011` hides the memory types that AMD cannot import (`GAMER_VKR_HIDE_UNIMPORTABLE=1`), `0012` logs Venus memory, and `0013`–`0014` replace WINQ's broken, CPU-readback encoder with a GPU-only route into AMD's Media Foundation encoder.
 3. **Shared Mesa patch 0004.** The stream was green because the virgl renderer on Windows does not read the colour-conversion constants when Mesa binds them as a buffer. Patch 0004 sends them inline instead, and it applies to every guest, not only Windows.
 4. **vkSlang source size.** The launcher now sets `VKSLANG_SOURCE_RES=320x240` like the Mac test, so the scanline shader works on the game's real resolution rather than on the scaled window.
 5. **No competing stream.** Apollo (Sunshine) streaming the Windows desktop took about 60% of the video and 3D engines. Every measurement now needs Apollo idle and per-process engine counters recorded.
