@@ -2,7 +2,7 @@
 # Build the Mac virtualization package from a clean copy of the pinned OmacVM runtime sources.
 set -euo pipefail
 
-revision=e19d865944a689cc0a6708244698c48e14bcc5d8
+revision=a039f51071eb8209fd4a39f43d6b8c0ad6e2d78a
 output=${1:?usage: hosts/macos/build.sh OUTPUT_DIRECTORY [--check]}
 [[ $(uname -m) == arm64 && $(uname -s) == Darwin ]] || { echo 'Apple silicon is required.' >&2; exit 1; }
 [[ $# == 1 || ( $# == 2 && $2 == --check ) ]] || exit 2
