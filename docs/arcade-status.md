@@ -2,6 +2,31 @@
 
 **The matrix uses `21-storage3` for the new mount procedure, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `8173c23`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` unchanged as a reference.
 
+## Verification record, 2026-12-18
+
+The [freeze review](https://github.com/nyc-design/Gamer-Arcade/blob/7d341ac/docs/gaps.md) is the baseline. Through #52 (`aaaa5e8`), eight PRs merged: #38, #40, #44–47, #49 and #52. The following results include private candidates, not just `main`. Check the current PR before acting. Reuse the listed results when the [relevant inputs match](test-matrix.md#reuse-verification).
+
+- **Gameplay and saves:** After the initial input checks, streamed Pokémon Blue sessions on Mac and Windows saved in game and resumed from a copy of the uploaded save in a fresh session without an emulator state. Eden nightly `3726c5790d` on Vulkan also reached the station, moved and resumed from an in-game save on both hosts. These tests used private profiles and mock orchestration. They do not demonstrate automatic production restores.
+- **Performance:** The [initial Windows comparison](#windows-local-vulkan-control-2026-12-17) did not align scenes. Later Dolphin replay controls at 1× and 3× had other GPU users. Neither comparison establishes a performance gain. No host has verified both 95% thresholds and responsiveness.
+
+| Change | Evidence already collected | What remains |
+|---|---|---|
+| #52, WebDAV memory | The [matched memory comparison and upload recovery checks](#webdav-read-buffers-2026-12-18) passed. The mount and `21-storage3` runner merged together. | Large-game reads over a real remote connection remain unmeasured. |
+| #48, 32-bit graphics (`4210cf6`) | Both g9 packages, images and disks built. The M4 passed cross-context pixel readback. Windows resolved the 32-bit demo dependencies. | Verify actual 32-bit OpenGL and Vulkan output in the Windows guest. Do not repeat the builds for a loader check. |
+| #41 and #51, Zink (`a694b25`, `3fb9f31`) | The combined candidate includes the same maintenance5 patch and texel test. The texel test passed on both hosts. The M4 passed the query probe. On Windows a point was missing even without a query. | Resolve the Windows draw failure without adding a clear. Reconcile the shared patches before merging overlapping branches. |
+| #50, Mesa provider (`1a97a80`) | With the combined `57ff2d7` image, both hosts loaded system Mesa for Eden OpenGL but showed dialogue over black. Windows guest captures showed the missing scene before encoding. | Establish a working OpenGL comparison. The Windows point test alone cannot explain the Mac result. |
+| #43, Windows imports (`f46a3cc`) | The `52fe127` renderer ran the Windows Vulkan station restore. This tests that renderer, not the complete PR head. | Check the remaining import and packaging changes against the tested renderer. |
+| #39, Mac runtime (`76a7538`) | The video and command tests passed. Four image cases disagreed with expected refusals. Neither full build produced a package. | Resolve the image contract discrepancy before another full build. |
+| #42, Linux isolation (`10989d4`) | Software controls checked the probes, not hardware isolation. | A hardware session remains unverified. No further paid runs are authorized. |
+
+### Multilib build and graphics checks
+
+[Package run 50154517701](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50154517701) succeeded on both architectures on attempt two at `6e8a0eb`. Only the image README changed before `4210cf6`. All seven local image tests passed. The Windows retry recovered from the earlier Punktfunk DNS failure. The build checked the stable kernel mirror against the same Linux 7.3.9 commit as the original source.
+
+The amd64 image installed matching Mesa and Venus versions for both word sizes. The 32-bit loader resolved `glxinfo32`, `glxgears32` and `vkgears32` in an offline container. The demos used the image's GL and Vulkan libraries. The session tools supplied libdecor and the two xkbcommon libraries. This check did not draw a frame.
+
+The arm64 image omitted the x86 Venus library. A fresh M4 guest using the `6c7dec5` runner and its pinned runtime selected Zink, reported OpenGL 4.6 and enumerated the M4 through Venus. The image's `gamer-opengl-driver --test` read back the expected pixel from a second context. The VM shut down. This was a compatibility check, not a benchmark.
+
 ## WebDAV read buffers, 2026-12-18
 
 The M4 loaded the same Eden station save in fresh VMs with the `57ff2d7` disk and `5ee65b7` renderer. The 6,656 MiB runs compared two read buffer settings over the same sampling interval. The 3,584 MiB retry also extended the observation period beyond the earlier failure. Full disk caching stayed on. The table reports the largest observed anonymous resident memory for rclone, not the size of the disk cache.
