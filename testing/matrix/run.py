@@ -94,6 +94,8 @@ EDEN_HASHES = {
     'aarch64': '39cf550de230dd9c5d3a3098e7d91cd62bb0b0b933dddfc30f83525f6cd16718',
     'amd64': '8de81388d027f34e97f870639869a52d9b211fbd00827a5fa610d3f746e81650',
 }
+CEMU_ARM64 = ('Cemu_Nightly-2a7f632d2-anylinux-aarch64.AppImage',
+              'eccc91ffc8df773ccb5f55a8aa72cc0c15b618d9c44ba9ffb62693e6026c7a27')
 MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
     'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
@@ -201,6 +203,8 @@ def preflight(host, cases):
             cpu = 'aarch64' if host.endswith(('-arm64', '-aarch64')) else 'amd64'
             package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu=cpu)
             fixture = AMD64_FIXTURES.get(name) if host == 'windows-x86_64' else None
+            if name == 'cemu' and cpu == 'aarch64':
+                fixture = CEMU_ARM64
             for folder, expected in [('Games', game), ('Emulators', fixture[0] if fixture else package + '.AppImage')]:
                 matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
                 if '/' in expected and present(ROOT / folder / expected):
@@ -216,10 +220,10 @@ def preflight(host, cases):
                 locations['sha256'] = EDEN_HASHES[cpu]
                 if digest(locations['Emulators']) != locations['sha256']:
                     problems.append('wrong Eden nightly guest package')
-            if name == 'cemu' and MAC:
-                problems.append('ARM recompiler build required')
-            if fixture and 'Emulators' in locations and digest(locations['Emulators']) != fixture[1]:
-                problems.append('wrong amd64 fixture package')
+            if fixture and 'Emulators' in locations:
+                locations['sha256'] = fixture[1]
+                if digest(locations['Emulators']) != fixture[1]:
+                    problems.append(f'wrong {cpu} fixture package')
             if name not in PACKAGES and not fixture:
                 problems.append('validated launch recipe required')
         for relative in REQUIRED.get(name, []):
