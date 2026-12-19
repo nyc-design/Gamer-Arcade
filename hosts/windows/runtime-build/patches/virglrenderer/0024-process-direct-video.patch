@@ -176,10 +176,10 @@ index de52c16..ca3eaf4 100644
  /*
 diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
 new file mode 100644
-index 0000000..7c8136e
+index 0000000..3de92c2
 --- /dev/null
 +++ b/src/vrend/virgl_video_win32_direct.h
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,455 @@
 +#pragma once
 +#include "virgl_direct_video.h"
 +struct vrend_context;
@@ -192,8 +192,11 @@ index 0000000..7c8136e
 +    bool accepted;
 +    struct gamer_video_slot *next_conversion;
 +    uint64_t generation, serial, frame, adapter;
-+    unsigned width, height;
++    unsigned width, height, source_width, source_height;
 +    ID3D11Texture2D *texture;
++    ID3D11VideoProcessorEnumerator *caps;
++    ID3D11VideoProcessor *processor;
++    ID3D11VideoProcessorOutputView *output;
 +};
 +
 +struct gamer_video_ticket {
@@ -333,6 +336,9 @@ index 0000000..7c8136e
 +static void gamer_slot_release(struct gamer_video_slot *slot)
 +{
 +    if (slot && !InterlockedDecrement(&slot->refs)) {
++        if (slot->output) ID3D11VideoProcessorOutputView_Release(slot->output);
++        if (slot->processor) ID3D11VideoProcessor_Release(slot->processor);
++        if (slot->caps) ID3D11VideoProcessorEnumerator_Release(slot->caps);
 +        ID3D11Texture2D_Release(slot->texture);
 +        free(slot);
 +    }
@@ -406,13 +412,15 @@ index 0000000..7c8136e
 +    }
 +}
 +
-+static struct gamer_video_slot *gamer_reserve_slot(struct virgl_video_codec *codec, UINT width, UINT height)
++static struct gamer_video_slot *gamer_reserve_slot(struct virgl_video_codec *codec, UINT width, UINT height,
++                                                   UINT source_width, UINT source_height)
 +{
 +    for (unsigned index = 0; index < ARRAY_SIZE(codec->direct_slots); index++) {
 +        struct gamer_video_slot *slot = codec->direct_slots[index];
 +        if (slot && InterlockedCompareExchange(&slot->busy, 1, 0))
 +            continue;
-+        if (slot && (slot->width != width || slot->height != height)) {
++        if (slot && (slot->width != width || slot->height != height ||
++                     slot->source_width != source_width || slot->source_height != source_height)) {
 +            gamer_slot_release(slot);
 +            codec->direct_slots[index] = slot = NULL;
 +        }
@@ -431,6 +439,8 @@ index 0000000..7c8136e
 +            slot->serial = InterlockedIncrement64(&video_serial);
 +            slot->width = width;
 +            slot->height = height;
++            slot->source_width = source_width;
++            slot->source_height = source_height;
 +            codec->direct_slots[index] = slot;
 +        }
 +        slot->accepted = false;
@@ -443,10 +453,7 @@ index 0000000..7c8136e
 +static HRESULT gamer_blt(struct gamer_shared_image *source, struct gamer_video_slot *slot,
 +                         const struct gamer_video_request *request)
 +{
-+    ID3D11VideoProcessorEnumerator *caps = NULL;
-+    ID3D11VideoProcessor *processor = NULL;
 +    ID3D11VideoProcessorInputView *input = NULL;
-+    ID3D11VideoProcessorOutputView *output = NULL;
 +    ID3D11VideoContext *context = g_vid.video_context;
 +    ID3D11VideoDevice *device = g_vid.video_device;
 +    D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc = {
@@ -457,12 +464,18 @@ index 0000000..7c8136e
 +    };
 +    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC in_desc = {.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D};
 +    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC out_desc = {.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D};
-+    HRESULT hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(device, &desc, &caps);
-+    if (SUCCEEDED(hr)) hr = ID3D11VideoDevice_CreateVideoProcessor(device, caps, 0, &processor);
++    /* Only the input view follows the capture texture. The reserved slot fixes both sizes and owns the output texture. */
++    HRESULT hr = S_OK;
++    if (!slot->caps)
++        hr = ID3D11VideoDevice_CreateVideoProcessorEnumerator(device, &desc, &slot->caps);
++    if (SUCCEEDED(hr) && !slot->processor)
++        hr = ID3D11VideoDevice_CreateVideoProcessor(device, slot->caps, 0, &slot->processor);
++    if (SUCCEEDED(hr) && !slot->output)
++        hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(device,
++            (ID3D11Resource *)slot->texture, slot->caps, &out_desc, &slot->output);
 +    if (SUCCEEDED(hr)) hr = ID3D11VideoDevice_CreateVideoProcessorInputView(device,
-+        (ID3D11Resource *)source->texture, caps, &in_desc, &input);
-+    if (SUCCEEDED(hr)) hr = ID3D11VideoDevice_CreateVideoProcessorOutputView(device,
-+        (ID3D11Resource *)slot->texture, caps, &out_desc, &output);
++        (ID3D11Resource *)source->texture, slot->caps, &in_desc, &input);
++    ID3D11VideoProcessor *processor = slot->processor;
 +    if (SUCCEEDED(hr)) {
 +        RECT crop = {request->left, request->top, request->right, request->bottom};
 +        RECT visible = {0, 0, request->width, request->height};
@@ -476,12 +489,9 @@ index 0000000..7c8136e
 +        ID3D11VideoContext_VideoProcessorSetOutputTargetRect(context, processor, TRUE, &visible);
 +        ID3D11VideoContext_VideoProcessorSetStreamColorSpace(context, processor, 0, &rgb);
 +        ID3D11VideoContext_VideoProcessorSetOutputColorSpace(context, processor, &yuv);
-+        hr = ID3D11VideoContext_VideoProcessorBlt(context, processor, output, 0, 1, &stream);
++        hr = ID3D11VideoContext_VideoProcessorBlt(context, processor, slot->output, 0, 1, &stream);
 +    }
-+    if (output) ID3D11VideoProcessorOutputView_Release(output);
 +    if (input) ID3D11VideoProcessorInputView_Release(input);
-+    if (processor) ID3D11VideoProcessor_Release(processor);
-+    if (caps) ID3D11VideoProcessorEnumerator_Release(caps);
 +    return hr;
 +}
 +
@@ -501,7 +511,8 @@ index 0000000..7c8136e
 +        return E_INVALIDARG;
 +
 +    /* Require the matching adapter, a fresh producer release and an unoccupied output slot instead of rotating blindly through textures. */
-+    struct gamer_video_slot *slot = gamer_reserve_slot(codec, request->width, request->height);
++    struct gamer_video_slot *slot = gamer_reserve_slot(codec, request->width, request->height,
++                                                       source->width, source->height);
 +    if (!slot)
 +        return MF_E_NOTACCEPTING;
 +    AcquireSRWLockExclusive(&gamer_video_lock);

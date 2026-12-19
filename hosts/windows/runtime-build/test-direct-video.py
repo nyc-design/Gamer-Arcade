@@ -29,6 +29,41 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
             'ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1)' not in direct or
             'source->value = release + 1;' not in direct):
         raise ValueError('Only producer transitions can change ownership between synchronized reads')
+    # A slot can keep its processor across frames, but each frame must bind its own capture texture.
+    setup = direct[direct.index('    HRESULT hr = S_OK;', direct.index('static HRESULT gamer_blt(')):
+                   direct.index('    ID3D11VideoProcessor *processor = slot->processor;')]
+    resize = direct[direct.index('        if (slot && (slot->width'):direct.index('            gamer_slot_release(slot);', direct.index('static struct gamer_video_slot *gamer_reserve_slot('))]
+    compile_and_run(host, r'''
+#include <assert.h>
+#include <stddef.h>
+#define HRESULT int
+#define S_OK 0
+#define SUCCEEDED(status) ((status) >= 0)
+struct slot { unsigned width, height, source_width, source_height; int caps, processor, output; };
+static int enumerations, processors, outputs, inputs;
+#define ID3D11VideoDevice_CreateVideoProcessorEnumerator(d,desc,out) (*(out) = ++enumerations, 0)
+#define ID3D11VideoDevice_CreateVideoProcessor(d,c,index,out) (*(out) = ++processors, 0)
+#define ID3D11VideoDevice_CreateVideoProcessorOutputView(d,t,c,desc,out) (*(out) = ++outputs, 0)
+#define ID3D11VideoDevice_CreateVideoProcessorInputView(d,t,c,desc,out) (*(out) = ++inputs, 0)
+static int bind_frame(struct slot *slot, unsigned width, unsigned height, unsigned source_width, unsigned source_height) {
+    int input = 0;
+''' + resize + r'''
+        return -1;
+    }
+''' + setup + r'''
+    assert(SUCCEEDED(hr));
+    return input;
+}
+int main(void) {
+    struct slot slot = {1920, 1080, 2400, 1504};
+    assert(bind_frame(&slot, 1920, 1080, 2400, 1504) == 1);
+    assert(bind_frame(&slot, 1920, 1080, 2400, 1504) == 2);
+    assert(enumerations == 1 && processors == 1 && outputs == 1);
+    assert(bind_frame(&slot, 1920, 1080, 2400, 1440) == -1);
+    assert(bind_frame(&slot, 1920, 1080, 2560, 1504) == -1);
+    assert(bind_frame(&slot, 1280, 720, 2400, 1504) == -1);
+}
+''')
     # Exercise the VA frontend itself with a new surface that already has a clear fence.
     frontend = (mesa / 'src/gallium/frontends/va/postproc.c').read_text()
     start = frontend.index('static VAStatus\nvlVaProcessEncodeTarget(')
