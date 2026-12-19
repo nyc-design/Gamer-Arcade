@@ -770,28 +770,37 @@ async fn a_host_command_that_dies_while_the_agent_is_down_is_lost() {
     );
 }
 
-/// Runs the environment runner for real with `transport = local`. It needs a machine that systemd
-/// booted, root (or `GAMER_TEST_SYSTEMD_SCOPE=user` in a user session), and a program `uv` on the
-/// units' `PATH`. Run it with `cargo test -- --ignored environment`, or copy the test binary and
-/// the agent into such a machine and set `GAMER_ARCADE_AGENT_BIN`.
+/// Run against a disposable Linux instance started by the built boot procedure. Never use a desktop.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore]
 async fn environment_commands_run_as_real_systemd_units() {
     // No Redis is needed: the claim at start and the claims after reports drive the whole test.
     let mut harness = Harness::new("redis://127.0.0.1:1/").await;
-    let scope = std::env::var("GAMER_TEST_SYSTEMD_SCOPE").unwrap_or_else(|_| "system".to_string());
-    let boot_id = std::fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
-    harness.write(
-        "environment.json",
-        &json!({"boot_id": boot_id.trim(), "transport": "local",
-        "systemd": scope, "state_dir": "/tmp"}),
+    let path = std::env::var("GAMER_TEST_ENDPOINT").expect("provide a disposable Linux descriptor");
+    std::fs::copy(path, harness.state_dir().join("environment.json")).unwrap();
+    let state = gamer_arcade_agent::state::StateDir {
+        root: harness.state_dir().to_owned(),
+    };
+    let descriptor = state.load_environment().expect("inactive endpoint");
+    assert!(descriptor.linux_instance.is_some());
+    assert_ne!(
+        descriptor.boot_id,
+        std::fs::read_to_string("/proc/sys/kernel/random/boot_id")
+            .unwrap()
+            .trim()
     );
-    let systemctl = |arguments: &[&str]| {
-        let mut command = Command::new("systemctl");
-        if scope == "user" {
-            command.arg("--user");
-        }
-        String::from_utf8_lossy(&command.args(arguments).output().unwrap().stdout)
+    let remote = gamer_arcade_agent::environment::real_exec(&descriptor, &state).unwrap();
+    let systemctl = async |arguments: &[&str]| {
+        let argv: Vec<String> = ["systemctl", "--user"]
+            .into_iter()
+            .chain(arguments.iter().copied())
+            .map(String::from)
+            .collect();
+        remote
+            .run(&argv, None)
+            .await
+            .unwrap()
+            .stdout
             .trim()
             .to_string()
     };
@@ -814,7 +823,7 @@ print("on stderr", file=sys.stderr)
 print('::result:: {"ok": true}')
 sys.exit(4)
 "#;
-    let long_script = "import time\nprint('::progress:: {\"started\": true}')\ntime.sleep(300)\n";
+    let long_script = "import time\nprint('::progress:: {\"started\": true}')\ntime.sleep(5)\nprint('::progress:: {\"resumed\": true}')\ntime.sleep(300)\n";
     let secrets = json!({"webdav_token": SECRET});
     harness.fake(|fake| {
         fake.commands.push(command(
@@ -847,7 +856,8 @@ sys.exit(4)
     );
     let log_tail = report["log_tail"].as_str().unwrap();
     assert!(
-        log_tail.contains(&format!("ids {quick} a1 s1 /tmp")) && log_tail.contains("on stderr"),
+        log_tail.contains(&format!("ids {quick} a1 s1 /var/lib/gamer"))
+            && log_tail.contains("on stderr"),
         "{log_tail}"
     );
     let markers = harness.fake(|fake| fake.markers[&quick].clone());
@@ -862,29 +872,46 @@ sys.exit(4)
     let report = harness.wait_finished(&cancelled).await;
     assert_eq!(report["reason"], "cancelled", "{report}");
 
-    harness.wait_marker(&lost).await;
-    let slice = systemctl(&[
-        "show",
-        &format!("gamer-{lost}.service"),
-        "--property=Slice",
-        "--value",
-    ]);
-    assert_eq!(slice, "gamer-s1.slice");
-    // Stopping the unit behind the agent's back removes it without a result.
-    systemctl(&["stop", &format!("gamer-{lost}.service")]);
-    let report = harness.wait_finished(&lost).await;
-    assert_eq!(report["reason"], "lost", "{report}");
-
     // The agent removes a unit after it has reported it.
     for command_id in [&quick, &cancelled] {
         let unit = format!("gamer-{command_id}.service");
-        harness
-            .wait_for("the unit to be removed", |_| {
-                (systemctl(&["show", &unit, "--property=LoadState", "--value"]) == "not-found")
-                    .then_some(())
-            })
-            .await;
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while systemctl(&["show", &unit, "--property=LoadState", "--value"]).await
+                != "not-found"
+            {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+        .await
+        .unwrap();
     }
+    harness.wait_marker(&lost).await;
+    harness.kill_agent();
+    let unit = format!("gamer-{lost}.service");
+    assert_eq!(
+        systemctl(&["show", &unit, "--property=Slice", "--value"]).await,
+        "gamer-s1.slice"
+    );
+    harness.start_agent();
+    harness
+        .wait_for("the marker after restart", |fake| {
+            fake.markers[&lost]
+                .iter()
+                .any(|marker| marker["data"]["resumed"] == true)
+                .then_some(())
+        })
+        .await;
+    // A running observer can legitimately see the exit status during stop. Remove the unit while disconnected.
+    harness.kill_agent();
+    systemctl(&["stop", &unit]).await;
+    systemctl(&["reset-failed", &unit]).await;
+    assert_eq!(
+        systemctl(&["show", &unit, "--property=LoadState", "--value"]).await,
+        "not-found"
+    );
+    harness.start_agent();
+    let report = harness.wait_finished(&lost).await;
+    assert_eq!(report["reason"], "lost", "{report}");
     for file in files_under(harness.state_dir()) {
         let content = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
         assert!(

@@ -9,7 +9,7 @@ from pathlib import Path
 phase = os.environ['GAMER_TRIAL']
 marker = Path.home() / '.played'
 marker.touch(exist_ok=False)
-checkpoint = Path('/run/saves/checkpoint')
+checkpoint = Path('/var/lib/gamer/checkpoint' if os.environ.get('GAMER_MANAGED_TEST') else '/run/saves/checkpoint')
 if phase == 'save':
     if checkpoint.exists():
         raise SystemExit('Unexpected existing save')
