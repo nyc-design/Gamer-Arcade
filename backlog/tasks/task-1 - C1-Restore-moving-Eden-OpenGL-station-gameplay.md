@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T03:18:18Z'
+updated_date: '2026-12-19T03:52:43Z'
 labels:
   - compatibility
   - eden
@@ -70,4 +70,6 @@ The extended M4 capture resolved 196/196 entry points and used 131 across 31,926
 A private change to zink_begin_query released stale occlusion slots when a shorter query reused the same object. With the same Mesa queue setting and trace, the M4 run advanced from 52,983 GL query starts before context loss to at least 119,547 and normal shutdown. Peak requested occlusion slots dropped from 32,960 to 6,656. Host recording memory peaked at 936 MB. All three graphics checks, loaded hashes, saved data and opposite analog inputs passed. The official compositor still produced bands at pass 1,440. No change to production or either host limit.
 
 In a separate M4 test without Eden, eight GL queries each spanned 513 passes. Reusing all eight twice for one pass left 4,592 Vulkan occlusion slots allocated before the change and 512 after it. Counts and timestamps passed in both runs. The private patch applies cleanly after the 57ff2d7 query change. Remove the patch when maintained Mesa releases the unused entries on reuse. The station run used VN_PERF=no_async_queue_submit in both arms and has no default-queue or Windows coverage. The current blocker is the official OpenGL program retaining a one-dimensional size query after the texture changes. A working official OpenGL reference is still required.
+
+The private diagnostic build of Eden 3726c5790d linked successfully. Both cases use the same executable and differ only in whether Eden rechecks the texture type before reusing a pipeline. The saved source clears graphics_key.raw before each lookup (gl_shader_cache.cpp:378), so the diagnostic bit cannot carry over to another draw. The Mac memory check stopped the preflight before either guest launched. No release or production files changed.
 <!-- SECTION:NOTES:END -->
