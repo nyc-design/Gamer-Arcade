@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T14:49:14Z'
+updated_date: '2026-12-19T15:04:26Z'
 labels:
   - performance
 dependencies: []
@@ -68,6 +68,15 @@ created: 2026-12-19T13:54:38Z
 ---
 
 The current encoder takes a snapshot, so a guest can immediately overwrite its textures. Direct submission removes that isolation. May I make the Arcade encoder reject a write to storage still owned by VideoToolbox rather than copy or block? I will keep the existing upstream video tests and check early reuse and destruction explicitly.
+
+---
+
+author: @task-29-mac-frame-transfer
+created: 2026-12-19T15:04:26Z
+
+---
+
+Can you confirm a fresh idle window on the M4 before the matched native and guest R2/R3 runs? The native ARM64 mGBA build has the guest revision. The shared-use functional streams are not timing samples.
 
 ---
 <!-- COMMENTS:END -->
