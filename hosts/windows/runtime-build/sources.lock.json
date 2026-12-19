@@ -247,6 +247,10 @@
       {
         "file": "patches/virglrenderer/0021-avoid-synthetic-fd-exports-for-queue-fences.patch",
         "sha256": "be9b2b70e68f729eee4ccf268c0b008cf5a5b66b39194a059b87fc7e2a5d040a"
+      },
+      {
+        "file": "patches/virglrenderer/0022-track-every-live-win32-device.patch",
+        "sha256": "01f22f596cfdeddaa338ea68dd3746eb1f3ea4c468bacaac4e53a45e0708cafb"
       }
     ]
   }

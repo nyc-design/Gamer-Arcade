@@ -28,6 +28,8 @@ Use the CLI or web board. Never hand-edit tasks or run `backlog init` in a code 
 
 ## Platform and component checks
 
+For Steam trials, match DXVK logs to the game executable. A Proton helper such as `xalia.exe` can reject an adapter before the game starts.
+
 Keep one image. Fix shared causes, not individual applications. Launchers derive resources and addresses from the host and explain preflight failures. Use the [session tools](docs/session-tooling.md) and the user's [tailnet](docs/networking.md) without custom routing or a relay. Follow the [matrix safety and host checks](docs/test-matrix.md#host-and-guest-checks) before accessing hardware.
 
 - Run the [Linux Cage trial](docs/test-matrix.md#linux-spot-prerequisites) only inside a fresh isolated image, never on a host desktop. Use `--cage BINARY --prepare` for unpaid payload checks. Add `--client PROBE` for two fresh sessions instead of packet loopback. Check shared reservation memories and `--budget` before paid work. A missing ledger is not a fresh budget.
