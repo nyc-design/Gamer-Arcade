@@ -4,6 +4,7 @@ title: 'E05: Verify Cemu gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:56Z'
+updated_date: '2026-12-19T01:12:57Z'
 labels:
   - workload
 dependencies:
@@ -29,3 +30,11 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Meet C2 on both architectures.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+December 18 handoff: See C2 and gamer-cemu-windows-registration-2026-12-18. Windows reached avatar selection, not battle.
+
+Imported from c658f10: Open. The [M4 OpenGL trial](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-controller-profile-2026-12-18) passed the title with a player profile where the [unconfigured trial](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-streamed-input-2026-12-18) did not. Trainer registration blocked battle verification.
+<!-- SECTION:NOTES:END -->
