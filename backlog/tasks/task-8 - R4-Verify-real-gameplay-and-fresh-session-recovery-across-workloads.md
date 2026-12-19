@@ -4,6 +4,7 @@ title: 'R4: Verify real gameplay and fresh-session recovery across workloads'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:09Z'
+updated_date: '2026-12-19T01:12:09Z'
 labels:
   - release
 dependencies: []
@@ -28,3 +29,9 @@ Mock recovery of two games does not establish usable sessions throughout the sup
 - [ ] #2 Check all supported APIs.
 - [ ] #3 Report unsupported, blocked, invalid and unmatched cases separately.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: **Open.** Two games have demonstrated fresh-session recovery on both VM hosts with mocks.
+<!-- SECTION:NOTES:END -->
