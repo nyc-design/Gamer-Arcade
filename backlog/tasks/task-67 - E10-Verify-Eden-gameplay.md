@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-19T04:33:54Z'
+updated_date: '2026-12-19T04:42:41Z'
 labels:
   - workload
 dependencies:
@@ -48,6 +48,8 @@ Imported from c658f10: Partial. Eden Vulkan restored the station on both hosts. 
 [M4 OpenGL SPIR-V](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#local-stream-forwarding-and-eden-opengl-2026-12-18) produced all 32 colored layers and continued drawing in one synchronous run. The station stayed banded. Eden issued invalid range and clear calls. Windows WSL retained 2.2 GiB after the build.
 
 December 19, 2026, Windows at f5e1df0: The Eden matrix check reported two ready and none blocked. The official 3726c5790d amd64 GCC package, preserved station save, isolated 25.8.1 Vulkan library and 52fe127 renderer matched the expected hashes on disk. With the GPU idle and no other trial active, the desktop had 6,201 MiB available against the 6,950 MiB minimum. No guest started. Live module verification, Vulkan controls and motion, a changed game save and a fresh reload remain untested on this candidate. The dual-API criterion remains open.
+
+The user put Windows testing on hold for low storage. No new VM was started. The Windows volume has 15.83 GiB free. The project build tree contains 95 guest data images allocating 194.15 GiB and 40.33 GiB of HEVC captures. No artifacts were removed. Resume only after space is recovered and both memory and storage checks pass.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
