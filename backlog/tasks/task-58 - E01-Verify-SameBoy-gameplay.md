@@ -4,6 +4,7 @@ title: 'E01: Verify SameBoy gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:52Z'
+updated_date: '2026-12-19T01:12:53Z'
 labels:
   - workload
 dependencies: []
@@ -28,3 +29,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Show scrolling gameplay, input and restoration in the standalone build.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Standalone SameBoy had unmatched GL observations.
+<!-- SECTION:NOTES:END -->
