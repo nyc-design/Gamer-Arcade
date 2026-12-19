@@ -4,6 +4,50 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Mac bitrate encoder latency, 2026-12-19
+
+The M4's VideoToolbox session requested real-time pacing even though the guest already paced submissions. An instrumented 2400×1504 HEVC replay measured 14.10 ms median and 18.21 ms p95 from submission to the VideoToolbox callback. The render fence and callback delivery each took less than 0.03 ms at the median. The [bitrate settings](research/patches/omacvm-runtime/README.md#mac-capture-images) reduced submission-to-callback time to 5.01/5.34 ms without low-latency rate control. Neither the image nor Punktfunk changed.
+
+The full M4 package at `faefa3d` passed the pinned build, both modes of the B2 encode and decode checks, all six ownership cases and the 1080p crop check. The comparison used uninstrumented packages, the same g10 guest with 4 GiB of RAM, mGBA 0.11-9234, the same restored save, timed controller inputs, one 60 Hz output and the stock probe. All eight game captures matched byte for byte. Both applications exited zero. The loaded package files matched, and the post-disconnect journal reported Wayland DMA-BUF, one VA-API open and no fallback.
+
+The table uses the stock probe's per-picture host times over 60 seconds starting 30 seconds after the first timed picture. Each cell shows median / p95 in milliseconds. The host total runs from capture to send, not to display. Each stage has its own distribution.
+
+| Mac package | Timed pictures | Queue | Encode | Host total |
+| --- | ---: | ---: | ---: | ---: |
+| `19c3003` | 3,481 | 1.93 / 2.91 | 19.70 / 37.64 | 21.86 / 40.48 |
+| `faefa3d` | 3,536 | 1.61 / 2.19 | 6.88 / 7.71 | 8.58 / 9.97 |
+
+The original 38.60/57.03 ms result was whole-connection capture to receipt, not host processing. The stock probe estimates the clock offset at connect. On fresh boots, the guest monotonic clock changed rate relative to its raw clock. Some runs reported receipt before send or lost most timing samples. The probe excludes nonpositive capture-to-receipt samples and clamps negative transport estimates to zero. Even the controller comparison above has incomplete timing coverage. Do not score a latency delta across those clocks. The new package's 60 Hz controller run recorded 5,785 frames, zero mismatches and 5,784 timing reports. Its whole-connection capture-to-receipt estimate was 11.73/13.16 ms.
+
+Decoding every fifteenth picture of the new 60 Hz stream produced 386 observations. There were 22 transitions between the two reference poses. The same eight controller checkpoints matched at 120 and 165 Hz, and both runs exited zero with no reported mismatches. The 60-second host median / p95 was 8.80 / 9.95 ms at 120 Hz and 8.62 / 10.01 ms at 165 Hz. Over the whole connection, including setup, host p95 was higher at 20.69 and 19.00 ms respectively. The game ran at normal speed. The output settings do not establish 120 or 165 unique pictures per second.
+
+Separate runs using mGBA's scripting window reported two signal 11 exits on shutdown with the new package. An instrumented control without the change exited on signal 6. The cause is unverified. These are not clean gameplay passes. No native stream or matched throughput ratio is established.
+
+## Direct Mac encoder input, 2026-12-19
+
+The M4 package built at `19c3003` with the [Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) passed the prerequisite check and the full pinned build. The first build at `638497d` failed the upstream `b-window` case because the new generic allocation log no longer identified successful window allocations. The replacement keeps window and image reports separate. The unchanged case passed on both drivers. All eight cross-context pixel tests passed on the incremental renderer before the logging correction.
+
+The same package passed the unmodified polled and threaded encode and asynchronous decode suites with the loaded library verified. Both encoder modes exercised a buffer registered before its codec. The pipeline decoded all 12 pictures in order for each codec. The [six ownership checks](research/patches/omacvm-runtime/README.md#encoder-ownership-check) at `ba6da7b` rejected a busy partial write after handle destruction, incorrect plane formats and sizes, and a replaced handle. The encoder completed a valid picture after both resources were released.
+
+The initial attempt to send 320×240 directly to a 304×232 session scaled the picture. Both codecs decoded at the requested size but the lowest luma PSNR was only 23.5 dB. Encoding the full surface and changing the crop offsets in the sequence header gave 53.6 dB for H.264 and 69.9 dB for HEVC. A separate 1920×1088 HEVC pattern decoded at 1920×1080. The last white row, first grey row, last grey row and first black row had mean luma 230, 114, 111.9 and 16.1. The bright bottom padding was absent.
+
+The two fresh mGBA 0.11-9234 gameplay sessions used the same g10 Layer setup and `2263524` harness as the [sampling controls](#direct-mac-capture-sampling-2026-12-19). The loaded OmacVM, renderer and KosmicKrisp matched the unpacked package after resolving paths. Each session recorded Wayland DMA-BUF capture, one VA-API open and no fallback report. The streaming context sampled the Vulkan IOSurface directly. Two shader draws convert each picture into the encoder's own NV12 planes. No row repack, CPU frame upload, plane blit or rejected encode was observed. The guest journal did not give a numerical CPU fallback peak. These checks cover the renderer handoff, not VideoToolbox internals.
+
+| Guest output | Direct encoder submissions across five buffers | HEVC packets in the client recording | Distinct centre crops at two samples per second |
+| --- | ---: | ---: | ---: |
+| 2400×1504 | 3,167 | 3,059 | 75 of 245 |
+| 1920×1080 | 3,210 | 3,101 | 76 of 248 |
+
+All seven input checkpoints matched the control at each resolution. The restored save matched in both sessions. At every checkpoint PF-0 was focused at the requested dimensions and 60 Hz with VRR off. Both sessions flushed, unmounted and stopped. The encoder and recording intervals were not aligned, so the counts do not measure dropped frames. Neither shared-use run establishes matched throughput or latency.
+
+## Direct Mac capture sampling, 2026-12-19
+
+Two instrumented M4 controls at `4d33805` showed why the guest's Wayland DMA-BUF report is not enough. The host read a Metal heap and uploaded a 2400×1504 texture on the CPU. At the last paired checkpoints the upload and encode counters both reached 3,180 and 3,240 respectively. The resources were dedicated Vulkan images, not the transfer buffers covered by OmacVM's window switch.
+
+At `4735abb` an incremental renderer build on the M4 used the Vulkan row pitch and sampled the same IOSurface directly in the conversion shader. The HEVC run logged direct sampling and no GPU row repacking, guest map errors or CPU encoder copies. The loaded renderer and KosmicKrisp hashes matched the trial package. The `2263524` harness used the g10 Layer setup and mGBA development build 0.11-9234. All seven controller checkpoints and the restored save matched the control. PF-0 remained focused at 2400×1504 and 60 Hz with VRR off. Decoding yielded 73 distinct centre crops in 247 samples. Each of the four modifier cases passed in separate Metal heap and IOSurface processes. All 16 reads matched all 3,904 pixels.
+
+The renderer at `4735abb` still blits the two converted planes into the encoder's pixel buffer. Separate private trials rendered directly into the encoder's storage at 2400×1504 and 1920×1080. Each reached the 3,181st direct submission without a row repack or busy buffer. These are functional trials, not a clean package build, proof of VideoToolbox internals or a matched throughput comparison.
+
 ## Agent on an isolated amd64 Linux endpoint, 2026-12-19
 
 TASK-41 verified the [Linux endpoint](runtime-architecture.md#linux-endpoint) at `037afb8` on a Tesla T4 with driver 580.196.07. The [endpoint trial](test-matrix.md#linux-spot-prerequisites) used the unchanged image 27 root, Cage `bb90d095` and stock Punktfunk 0.49.0. Each boot started a private user manager with a new boot ID and SSH key. The real agent ran signed commands, returned journal markers and exit code 4, cancelled a command and reconnected to a running unit. When the test removed the unit while the agent was offline, the agent reported it lost.

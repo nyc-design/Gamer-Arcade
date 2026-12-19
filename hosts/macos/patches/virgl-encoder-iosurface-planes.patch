@@ -1,0 +1,1352 @@
+--- a/src/vrend/vrend_video.h
++++ b/src/vrend/vrend_video.h
+@@ -104,6 +104,12 @@
+ uint32_t vrend_video_decode_wait_ms(void);
+ extern unsigned vrend_video_pending_total;
+ struct vrend_resource;
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++bool vrend_video_plane_writable(struct vrend_context *ctx, const struct vrend_resource *res);
++void vrend_video_release_plane(struct vrend_resource *res);
++void vrend_video_discard_pair(struct vrend_context *ctx, uint32_t luma, uint32_t chroma,
++                              uint32_t width, uint32_t height);
++#endif
+ /* the pictures on their way into RES go in first (and the older ones of their decoders) */
+ void vrend_video_finish_pending(const struct vrend_resource *res);
+ 
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -168,6 +168,11 @@
+     * 16 and says the picture's size (virgl-resource-logical-size.patch): sampling at
+     * normalized coordinates and size queries then cover only that part. */
+    uint32_t logical_width, logical_height;
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   struct encode_surface *encode_surface;
++   GLuint *plane_view;
++   bool video_used;
++#endif
+ };
+ 
+ /* OmacVM: before every write vrend makes to a resource's contents from the CPU
+--- a/src/vrend/vrend_video.c
++++ b/src/vrend/vrend_video.c
+@@ -75,6 +75,7 @@
+ #include "vrend_video.h"
+ 
+ #ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++#include "virgl_gpu_budget.h"
+ #include <CoreVideo/CoreVideo.h>
+ #include <IOSurface/IOSurfaceRef.h>
+ /* CoreVideo brings CGL: CGLGetCurrentContext, CGLTexImageIOSurface2D. */
+@@ -107,6 +108,7 @@
+         struct vrend_resource *dest_res;
+     } enc_jobs[VREND_VIDEO_ENC_JOBS];
+     unsigned enc_head, enc_count;
++    bool encoder;
+     bool enc_this_frame;                /* an encode came since BEGIN_FRAME */
+     struct vrend_video_context *ctx;
+     struct list_head head;
+@@ -134,6 +136,12 @@
+      * virgl_video_vt.c): the planes' resources while there are any. */
+     unsigned pending;
+     struct vrend_resource *pending_res[3];
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++    struct vrend_resource *rendered[2];
++    uint32_t width, height;
++    bool nv12;
++    unsigned submitted;
++#endif
+ };
+ 
+ /* Planes some picture is still on its way into, in all contexts. */
+@@ -418,6 +426,16 @@
+ 
+     if (!pix)
+         return -1;
++    for (unsigned i = 0; i < buf->num_planes; i++) {
++        struct vrend_resource *res = vrend_renderer_ctx_res_lookup(buf->ctx->ctx,
++                                                                   buf->planes[i].res_handle);
++        if (res && res->encode_surface) {
++            virgl_error("video: decoder cannot overwrite an encoder plane\n");
++            vrend_report_context_error(buf->ctx->ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE,
++                                       buf->planes[i].res_handle);
++            return -1;
++        }
++    }
+ 
+     sixteen = CVPixelBufferGetPixelFormatType(pix) ==
+               kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange;
+@@ -502,10 +520,6 @@
+     glFlush();
+     return 0;
+ }
+-/* Encoding: copy the guest's picture (plane 0 Y as R8, plane 1 UV as RG8) into
+- * the encoder's IOSurface-backed CVPixelBuffer. The GPU blits each plane into
+- * a rectangle texture on the IOSurface plane; CPU readback when that fails.
+- * GL state touched here is put back exactly as it was. */
+ /* Plane i of an NV12 video buffer: an R8 (Y) or RG8 (UV) 2D texture. */
+ static struct vrend_resource *encode_plane(struct vrend_video_buffer *buf, unsigned i)
+ {
+@@ -518,172 +532,266 @@
+     return res;
+ }
+ 
+-static bool blit_video_buffer_to_pixbuf(struct vrend_video_buffer *buf, CVPixelBufferRef pix,
+-                                        void **gpu_fence)
+-{
+-    IOSurfaceRef surface = CVPixelBufferGetIOSurface(pix);
+-    CGLContextObj cgl = CGLGetCurrentContext();
+-    GLint old_read = 0, old_draw = 0, old_rect = 0;
+-    GLboolean scissor, srgb, discard, mask[4];
+-    GLuint tex[2] = { 0 }, fbo[2] = { 0 };
+-    bool ok = true;
+-
+-    if (!surface || !cgl || IOSurfaceGetPlaneCount(surface) != 2 || buf->num_planes < 2)
++/* Each pair of textures and its in-flight job share one charged allocation.
++ * Only vrend's thread touches the references. The pool tracks VideoToolbox. */
++struct encode_surface {
++    unsigned references;
++    GLuint textures[2];
++    uint32_t handle;
++    uint64_t charge;
++    CVPixelBufferPoolRef pool;
++    CFDictionaryRef threshold;
++    CVPixelBufferRef writable;
++    IOSurfaceRef surface;
++};
++
++struct encode_fence {
++    GLsync sync;
++    struct encode_surface *storage;
++};
++
++static void release_surface(struct encode_surface *storage)
++{
++    if (!storage || --storage->references)
++        return;
++    if (storage->textures[0])
++        glDeleteTextures(2, storage->textures);
++    if (storage->writable)
++        CVPixelBufferRelease(storage->writable);
++    if (storage->surface)
++        CFRelease(storage->surface);
++    if (storage->pool)
++        CVPixelBufferPoolRelease(storage->pool);
++    if (storage->threshold)
++        CFRelease(storage->threshold);
++    virgl_gpu_budget_uncharge(storage->charge);
++    free(storage);
++}
++
++void vrend_video_release_plane(struct vrend_resource *res)
++{
++    if (res->encode_surface)
++        res->gl_id = 0;
++    release_surface(res->encode_surface);
++    res->encode_surface = NULL;
++}
++
++/* Never wait for an encoder or accept a replacement from a purged pool. */
++static bool acquire_surface(struct encode_surface *storage)
++{
++    CVPixelBufferRef picture = NULL;
++    if (storage->writable)
++        return true;
++    if (CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(NULL, storage->pool,
++            storage->threshold, &picture) != kCVReturnSuccess)
+         return false;
+-
+-    /* The guest's state must not touch the copy: conditional rendering (and
+-     * on some drivers rasterizer discard) can drop a blit without a GL error,
+-     * and the frame would encode the pool's old picture. Both are off for the
+-     * copy, as vrend's own blits do it. */
+-    vrend_renderer_pause_render_condition(buf->ctx->ctx, true);
+-    discard = glIsEnabled(GL_RASTERIZER_DISCARD);
+-    glDisable(GL_RASTERIZER_DISCARD);
+-
+-    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &old_read);
++    if (storage->surface && CVPixelBufferGetIOSurface(picture) != storage->surface) {
++        CVPixelBufferRelease(picture);
++        return false;
++    }
++    storage->writable = picture;
++    return true;
++}
++
++bool vrend_video_plane_writable(struct vrend_context *ctx, const struct vrend_resource *res)
++{
++    if (acquire_surface(res->encode_surface))
++        return true;
++    virgl_error("video: refusing a write to an unavailable encoder surface\n");
++    vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, res->encode_surface->handle);
++    return false;
++}
++
++static struct encode_surface *create_surface(int32_t width, int32_t height)
++{
++    const int32_t format = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, one = 1;
++    const void *keys[] = { kCVPixelBufferPixelFormatTypeKey, kCVPixelBufferWidthKey,
++                           kCVPixelBufferHeightKey, kCVPixelBufferIOSurfacePropertiesKey };
++    const void *values[] = { CFNumberCreate(NULL, kCFNumberSInt32Type, &format),
++                             CFNumberCreate(NULL, kCFNumberSInt32Type, &width),
++                             CFNumberCreate(NULL, kCFNumberSInt32Type, &height),
++                             CFDictionaryCreate(NULL, NULL, NULL, 0,
++                                 &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) };
++    const void *limit_key = kCVPixelBufferPoolAllocationThresholdKey;
++    const void *limit = CFNumberCreate(NULL, kCFNumberSInt32Type, &one);
++    CFDictionaryRef attrs = NULL;
++    struct encode_surface *storage = calloc(1, sizeof(*storage));
++    bool ok = false;
++
++    if (!storage)
++        goto done;
++    storage->references = 1;
++    if (!limit || !values[0] || !values[1] || !values[2] || !values[3])
++        goto done;
++    storage->threshold = CFDictionaryCreate(NULL, &limit_key, &limit, 1,
++        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++    attrs = CFDictionaryCreate(NULL, keys, values, ARRAY_SIZE(values),
++        &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
++    if (!attrs || !storage->threshold ||
++        CVPixelBufferPoolCreate(NULL, NULL, attrs, &storage->pool) != kCVReturnSuccess ||
++        !acquire_surface(storage))
++        goto done;
++    IOSurfaceRef surface = CVPixelBufferGetIOSurface(storage->writable);
++    if (!surface || IOSurfaceGetPlaneCount(surface) != 2)
++        goto done;
++    size_t bytes = IOSurfaceGetAllocSize(surface);
++    if (!bytes || virgl_gpu_budget_charge(bytes, false))
++        goto done;
++    storage->charge = bytes;
++    storage->surface = (IOSurfaceRef)CFRetain(surface);
++    ok = true;
++done:
++    for (unsigned i = 0; i < ARRAY_SIZE(values); i++)
++        if (values[i])
++            CFRelease(values[i]);
++    if (limit)
++        CFRelease(limit);
++    if (attrs)
++        CFRelease(attrs);
++    if (!ok) {
++        release_surface(storage);
++        return NULL;
++    }
++    return storage;
++}
++
++/* Do not publish either texture until both planes can be rendered directly. */
++static bool attach_surface(struct vrend_video_buffer *buf, bool replace)
++{
++    struct vrend_resource *planes[2];
++    CGLContextObj context = CGLGetCurrentContext();
++    GLint old_texture, old_draw;
++    GLuint textures[2] = { 0 }, framebuffer = 0;
++    bool ok = false;
++
++    const char *version = (const char *)glGetString(GL_VERSION);
++    if (!context || !version || strstr(version, "OpenGL ES") || buf->num_planes != 2 || !buf->width || !buf->height ||
++        buf->width > 4096 || buf->height > 2304 || ((buf->width | buf->height) & 1))
++        return false;
++    for (unsigned i = 0; i < 2; i++) {
++        struct vrend_resource *res = encode_plane(buf, i);
++        if (!res || !res->gl_id || res->base.width0 != buf->width >> i ||
++            res->base.height0 != buf->height >> i || res->base.last_level ||
++            res->base.nr_samples > 1 || res->base.array_size != 1 || res->is_imported ||
++            res->video_pending || res->heap_reader || res->iosurface || res->scanout ||
++            res->storage_bits & ~(VREND_STORAGE_GL_TEXTURE | VREND_STORAGE_GL_IMMUTABLE |
++                                  VREND_STORAGE_GUEST_MEMORY) ||
++            !(res->storage_bits & VREND_STORAGE_GL_TEXTURE) || res->base.reference.count != 1 + !!res->plane_view + replace ||
++            (replace ? res != buf->rendered[i] || !res->encode_surface :
++                       res->target != GL_TEXTURE_2D || res->encode_surface || res->video_used))
++            return false;
++        planes[i] = res;
++    }
++    struct encode_surface *storage = create_surface(buf->width, buf->height);
++    if (!storage)
++        return false;
++    glGetIntegerv(GL_TEXTURE_BINDING_RECTANGLE, &old_texture);
+     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old_draw);
+-    glGetIntegerv(GL_TEXTURE_BINDING_RECTANGLE, &old_rect);
+-    scissor = glIsEnabled(GL_SCISSOR_TEST);
+-    srgb = glIsEnabled(GL_FRAMEBUFFER_SRGB);
+-    glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+-    glDisable(GL_SCISSOR_TEST);
+-    glDisable(GL_FRAMEBUFFER_SRGB);
+-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+-    while (glGetError() != GL_NO_ERROR)
+-        ;   /* earlier errors are not this copy's */
+-    glGenTextures(2, tex);
+-    glGenFramebuffers(2, fbo);
+-
+-    for (unsigned i = 0; ok && i < 2; i++) {
+-        struct vrend_resource *res;
+-        GLsizei w = (GLsizei)IOSurfaceGetWidthOfPlane(surface, i);
+-        GLsizei h = (GLsizei)IOSurfaceGetHeightOfPlane(surface, i);
+-
+-        res = encode_plane(buf, i);
+-        if (!res || (uint32_t)w > res->base.width0 || (uint32_t)h > res->base.height0) {
+-            ok = false;
+-            break;
+-        }
+-        glBindTexture(GL_TEXTURE_RECTANGLE, tex[i]);
+-        if (CGLTexImageIOSurface2D(cgl, GL_TEXTURE_RECTANGLE, i ? GL_RG8 : GL_R8, w, h,
+-                                   i ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, surface, i) != kCGLNoError) {
+-            ok = false;
+-            break;
+-        }
+-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo[0]);
+-        if (res->target == GL_TEXTURE_2D_ARRAY)
+-            glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, res->gl_id, 0, 0);
+-        else
+-            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, res->target,
+-                                   res->gl_id, 0);
+-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo[1]);
+-        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE,
+-                               tex[i], 0);
+-        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
+-            glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+-            ok = false;
+-            break;
+-        }
+-        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+-        if (glGetError() != GL_NO_ERROR)
+-            ok = false;
+-    }
+-
+-    glBindFramebuffer(GL_READ_FRAMEBUFFER, old_read);
++    glGenTextures(2, textures);
++    glGenFramebuffers(1, &framebuffer);
++    if (!textures[0] || !textures[1] || !framebuffer)
++        goto done;
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
++    for (unsigned i = 0; i < 2; i++) {
++        unsigned width = planes[i]->base.width0, height = planes[i]->base.height0;
++        glBindTexture(GL_TEXTURE_RECTANGLE, textures[i]);
++        if (IOSurfaceGetWidthOfPlane(storage->surface, i) != width ||
++            IOSurfaceGetHeightOfPlane(storage->surface, i) != height ||
++            CGLTexImageIOSurface2D(context, GL_TEXTURE_RECTANGLE, i ? GL_RG8 : GL_R8,
++                width, height, i ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, storage->surface, i) != kCGLNoError)
++            goto done;
++        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++                               GL_TEXTURE_RECTANGLE, textures[i], 0);
++        if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE ||
++            glGetError() != GL_NO_ERROR)
++            goto done;
++    }
++    ok = true;
++done:
+     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, old_draw);
+-    glDeleteFramebuffers(2, fbo);
+-    glBindTexture(GL_TEXTURE_RECTANGLE, old_rect);
+-    glDeleteTextures(2, tex);
+-    if (scissor)
+-        glEnable(GL_SCISSOR_TEST);
+-    if (srgb)
+-        glEnable(GL_FRAMEBUFFER_SRGB);
+-    if (discard)
+-        glEnable(GL_RASTERIZER_DISCARD);
+-    glColorMask(mask[0], mask[1], mask[2], mask[3]);
+-    vrend_renderer_pause_render_condition(buf->ctx->ctx, false);
+-    /* The encoder reads the IOSurface outside GL: the copies must be done
+-     * first. The backend waits for this fence beside QEMU's main loop (it used
+-     * to be glFinish here, which waited for all the guest's GPU work). */
++    glBindTexture(GL_TEXTURE_RECTANGLE, old_texture);
++    glDeleteFramebuffers(1, &framebuffer);
+     if (ok) {
+-        GLsync sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+-        glFlush();
+-        if (sync)
+-            *gpu_fence = sync;
+-        else
+-            glFinish();
+-    }
++        for (unsigned i = 0; i < 2; i++) {
++            struct vrend_resource *res = planes[i];
++            if (!replace)
++                glDeleteTextures(1, &res->gl_id);
++            storage->textures[i] = textures[i];
++            storage->handle = buf->handle;
++            vrend_video_release_plane(res);
++            virgl_gpu_budget_uncharge(res->budget_bytes);
++            res->budget_bytes = 0;
++            res->gl_id = textures[i];
++            if (res->plane_view)
++                *res->plane_view = res->gl_id;
++            res->target = GL_TEXTURE_RECTANGLE;
++            res->storage_bits &= ~VREND_STORAGE_GL_IMMUTABLE;
++            storage->references++;
++            res->encode_surface = storage;
++            if (!replace)
++                vrend_resource_reference(&buf->rendered[i], res);
++        }
++    } else {
++        glDeleteTextures(2, textures);
++    }
++    release_surface(storage);
+     return ok;
+ }
+ 
+-/* The guest's picture into the encoder's pixel buffer: 0 when both planes were
+- * copied, -1 when not (the frame then fails; never an old or half picture). */
+-static bool target_is_buffer(struct virgl_video_buffer *target, void *arg);
++/* A complete pair of inline uploads discards both old planes. Fresh storage is
++ * allowed only without other views and never inherits bytes from the old pair. */
++void vrend_video_discard_pair(struct vrend_context *ctx, uint32_t luma, uint32_t chroma,
++                              uint32_t width, uint32_t height)
++{
++    struct vrend_video_context *video = vrend_context_get_video_ctx(ctx);
++    if (!video)
++        return;
++    list_for_each_entry(struct vrend_video_buffer, buf, &video->buffers, head) {
++        if (buf->width != width || buf->height != height || buf->num_planes != 2 ||
++            buf->planes[0].res_handle != luma || buf->planes[1].res_handle != chroma)
++            continue;
++        if (buf->rendered[0]) {
++            if (!acquire_surface(buf->rendered[0]->encode_surface))
++                attach_surface(buf, true);
++        } else if (buf->nv12) {
++            list_for_each_entry(struct vrend_video_codec, codec, &video->codecs, head)
++                if (codec->encoder) {
++                    attach_surface(buf, false);
++                    break;
++                }
++        }
++        break;
++    }
++}
+ 
+ static int sync_video_buffer_to_pixbuf(struct vrend_video_buffer *buf,
+                                        struct virgl_video_dma_buf *dmabuf)
+ {
+-    CVPixelBufferRef pix = dmabuf->native;
+-    GLint old_row = 0, old_align = 4, old_pbo = 0, old_tex = 0;
+-    static unsigned failures;
+-    unsigned copied = 0;
+-
+-    if (!pix || buf->num_planes < 2)
+-        return -1;
+-    if (buf->pending)
+-        virgl_video_decode_finish(target_is_buffer, buf);
+-    dmabuf->gpu_fence = NULL;
+-    if (!getenv("OMACVM_VIDEO_COPY") && blit_video_buffer_to_pixbuf(buf, pix, &dmabuf->gpu_fence))
+-        return 0;
+-    if (failures++ < 5)
+-        virgl_warn("video: encoder picture copied with the CPU\n");
+-
+-    if (CVPixelBufferLockBaseAddress(pix, 0) != kCVReturnSuccess)
+-        return -1;
+-    glGetIntegerv(GL_PACK_ROW_LENGTH, &old_row);
+-    glGetIntegerv(GL_PACK_ALIGNMENT, &old_align);
+-    glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &old_pbo);
+-    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_tex);
+-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+-    for (unsigned i = 0; i < 2 && i < buf->num_planes; i++) {
+-        struct vrend_resource *res = encode_plane(buf, i);
+-        size_t row = CVPixelBufferGetBytesPerRowOfPlane(pix, i);
+-        uint32_t w = (uint32_t)CVPixelBufferGetWidthOfPlane(pix, i);
+-        uint32_t h = (uint32_t)CVPixelBufferGetHeightOfPlane(pix, i);
+-        void *base = CVPixelBufferGetBaseAddressOfPlane(pix, i);
+-        unsigned texel = i ? 2 : 1;
+-
+-        /* glGetTexImage writes the whole level. The guest's picture may be a
+-         * little larger than the stream (padding the encoder crops): then read
+-         * it into a temporary copy, at most 64 rows and columns more. */
+-        if (!res || !base || res->target != GL_TEXTURE_2D || res->base.width0 < w ||
+-            res->base.height0 < h || res->base.width0 > w + 64 || res->base.height0 > h + 64 ||
+-            row < (size_t)w * texel)
+-            continue;
+-        glBindTexture(GL_TEXTURE_2D, res->gl_id);
+-        if (res->base.width0 == w && res->base.height0 == h) {
+-            glPixelStorei(GL_PACK_ROW_LENGTH, row / texel);
+-            glGetTexImage(GL_TEXTURE_2D, 0, i ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, base);
+-        } else {
+-            size_t full_row = (size_t)res->base.width0 * texel;
+-            uint8_t *full = malloc(full_row * res->base.height0);
+-
+-            if (!full)
+-                continue;
+-            glPixelStorei(GL_PACK_ROW_LENGTH, 0);
+-            glGetTexImage(GL_TEXTURE_2D, 0, i ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, full);
+-            for (uint32_t r = 0; r < h; r++)
+-                memcpy((uint8_t *)base + r * row, full + r * full_row, (size_t)w * texel);
+-            free(full);
+-        }
+-        copied++;
+-    }
+-    glPixelStorei(GL_PACK_ROW_LENGTH, old_row);
+-    glPixelStorei(GL_PACK_ALIGNMENT, old_align);
+-    glBindBuffer(GL_PIXEL_PACK_BUFFER, old_pbo);
+-    glBindTexture(GL_TEXTURE_2D, old_tex);
+-    CVPixelBufferUnlockBaseAddress(pix, 0);
+-    return copied == 2 ? 0 : -1;
++    if (!buf || !buf->rendered[0] || buf->rendered[0] != encode_plane(buf, 0) ||
++        buf->rendered[1] != encode_plane(buf, 1)) {
++        virgl_error("video: missing or replaced direct NV12 plane\n");
++        return -1;
++    }
++    struct encode_surface *storage = buf->rendered[0]->encode_surface;
++    if (!acquire_surface(storage))
++        return -1;
++    struct encode_fence *fence = calloc(1, sizeof(*fence));
++    if (!fence)
++        return -1;
++    fence->sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
++    if (!fence->sync) {
++        free(fence);
++        return -1;
++    }
++    glFlush();
++    storage->references++;
++    fence->storage = storage;
++    dmabuf->gpu_fence = fence;
++    dmabuf->native = storage->writable;
++    storage->writable = NULL;
++    if (!buf->submitted++)
++        virgl_info("video: submitting rendered NV12 planes directly to VideoToolbox\n");
++    return 0;
+ }
+ #else
+ 
+@@ -839,11 +947,6 @@
+         if (buf->pending_res[i] && buf->pending_res[i] == arg)
+             return true;
+     return false;
+-}
+-
+-static bool target_is_buffer(struct virgl_video_buffer *target, void *arg)
+-{
+-    return vrend_video_buffer(target) == arg;
+ }
+ 
+ /* A picture is on its way into TARGET (PENDING), or no longer: its planes'
+@@ -998,20 +1101,24 @@
+ }
+ 
+ #ifdef ENABLE_VIDEO_VIDEOTOOLBOX
+-/* The encoder's picture copies (blit_video_buffer_to_pixbuf's fences). */
++/* Poll the renderer's fence before VideoToolbox sees the picture. */
+ static bool vrend_video_gpu_fence_wait(void *fence, bool block)
+ {
+-    GLenum r = glClientWaitSync(fence, block ? GL_SYNC_FLUSH_COMMANDS_BIT : 0,
++    struct encode_fence *render = fence;
++    GLenum r = glClientWaitSync(render->sync, block ? GL_SYNC_FLUSH_COMMANDS_BIT : 0,
+                                 block ? 2000000000ull : 0);
+ 
+     if (r == GL_TIMEOUT_EXPIRED && block)
+-        virgl_warn("video: encoder picture copy not done after 2 s\n");
+-    return r != GL_TIMEOUT_EXPIRED || block;
++        virgl_warn("video: encoder render not done after 2 s\n");
++    return r == GL_ALREADY_SIGNALED || r == GL_CONDITION_SATISFIED;
+ }
+ 
+ static void vrend_video_gpu_fence_destroy(void *fence)
+ {
+-    glDeleteSync(fence);
++    struct encode_fence *render = fence;
++    glDeleteSync(render->sync);
++    release_surface(render->storage);
++    free(render);
+ }
+ #endif
+ 
+@@ -1168,6 +1275,7 @@
+     args.max_references = max_ref;
+     args.flags = flags;
+     args.opaque = cdc;
++    cdc->encoder = entrypoint == PIPE_VIDEO_ENTRYPOINT_ENCODE;
+     cdc->codec = virgl_video_create_codec(&args);
+     if (!cdc->codec) {
+         free(cdc);
+@@ -1273,6 +1381,23 @@
+ 
+     buf->handle = handle;
+     buf->ctx = ctx;
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++    buf->width = width;
++    buf->height = height;
++    buf->nv12 = format == PIPE_FORMAT_NV12 && num_res == 2;
++    if (buf->nv12) {
++        bool decoder = false;
++        list_for_each_entry(struct vrend_video_codec, codec, &ctx->codecs, head)
++            decoder |= !codec->encoder;
++        list_for_each_entry(struct vrend_video_codec, codec, &ctx->codecs, head) {
++            if (!decoder && codec->encoder) {
++                if (!attach_surface(buf, false))
++                    virgl_error("video: cannot attach direct NV12 planes for buffer %u\n", handle);
++                break;
++            }
++        }
++    }
++#endif
+     list_add(&buf->head, &ctx->buffers);
+ 
+     return 0;
+@@ -1298,7 +1423,10 @@
+             eglDestroyImageKHR(eglGetCurrentDisplay(), plane->egl_image);
+     }
+ #else
+-    (void)i;
++    if (buf->submitted)
++        virgl_info("video: %u direct NV12 submissions for buffer %u\n", buf->submitted, buf->handle);
++    for (i = 0; i < 2; i++)
++        vrend_resource_reference(&buf->rendered[i], NULL);
+     (void)plane;
+ #endif
+ 
+--- a/src/vrend/virgl_video_vt.c
++++ b/src/vrend/virgl_video_vt.c
+@@ -205,7 +205,7 @@
+ struct enc_job {
+     uint64_t seq;               /* 0 until the frame is closed (END_FRAME, or given up) */
+     CVPixelBufferRef src;       /* the picture, until it went to the encoder */
+-    void *gpu_fence;            /* the picture's GPU copy; NULL once done */
++    void *gpu_fence;            /* the picture's render fence; NULL once done */
+     CFDictionaryRef props;      /* frame options (key frame, QP) */
+     CMTime pts, dur;
+     bool ready;                 /* props, pts and dur are set: may go to the encoder */
+@@ -321,7 +321,7 @@
+     uint32_t enc_w, enc_h;              /* the stream's size: the guest's picture cropped */
+     bool enc_broken;                    /* no session could be made: refuse every frame */
+     CVPixelBufferRef enc_src;           /* this frame's picture, filled by vrend */
+-    void *enc_src_fence;                /* ... its GPU copy (NULL: copied already) */
++    void *enc_src_fence;                /* ... its render fence (NULL: no picture) */
+     struct enc_job jobs[VT_ENC_MAX_JOBS];   /* frames in flight, oldest at job_head */
+     unsigned job_head, job_count;
+     struct enc_job *enc_cur;            /* this frame's job, not closed yet */
+@@ -2925,16 +2925,16 @@
+ 
+ /* The guest's VA-API driver hands over one raw picture per frame plus the
+  * parameters it wants (rate control, frame rate, GOP, picture type). The Mac's
+- * media engine encodes it (VTCompressionSession) and writes the whole stream
+- * itself, parameter sets included; the guest gets an Annex B access unit (H.264:
++ * media engine encodes it (VTCompressionSession) and writes the parameter
++ * sets. Only their crop offsets can change here; the guest gets an Annex B access unit (H.264:
+  * SPS and PPS, HEVC: VPS, SPS and PPS before every key frame). VideoToolbox keeps
+  * its own reference frames and never reorders (no B frames), so the guest's
+  * reference lists and picture order counts are not needed.
+  * Frames are encoded beside the guest: vrend's thread (QEMU's main loop, which
+  * also runs the VM's sound and display) never waits for the media engine, which
+  * takes 12-40 ms for a Retina-sized frame. Each frame is a job: its picture,
+- * the fence of its GPU copy, its frame options, later its output. A job goes to
+- * VideoToolbox once its copy is done on the GPU, and back to vrend
++ * its render fence, its frame options and later its output. A job goes to
++ * VideoToolbox once rendering is done on the GPU, and back to vrend
+  * (encode_completed) once its output is in, both in order and both from
+  * virgl_video_encode_poll (vrend's thread). END_FRAME closes the frame's job and
+  * gives it a number (seq); a fence the guest asks for after that is held until
+@@ -3122,6 +3122,108 @@
+         callbacks->encode_wake();
+ }
+ 
++/* Locate the crop flag in a progressive 4:2:0 SPS from the hardware encoder.
++ * Refuse unfamiliar headers rather than guessing where the next field starts. */
++static bool enc_sps_size(struct hbits *reader, bool hevc, uint32_t *width, uint32_t *height)
++{
++    if (hevc) {
++        hb_u(reader, 4);
++        if (hb_u(reader, 3))  /* Only one temporal layer. */
++            return false;
++        hb_u(reader, 1);
++        hb_u(reader, 96);     /* profile_tier_level */
++        hb_ue(reader);
++        if (hb_ue(reader) != 1)
++            return false;
++        *width = hb_ue(reader);
++        *height = hb_ue(reader);
++    } else {
++        unsigned profile = hb_u(reader, 8);
++        hb_u(reader, 16);
++        hb_ue(reader);
++        if (profile == 100) {
++            if (hb_ue(reader) != 1 || hb_ue(reader) || hb_ue(reader))
++                return false;
++            hb_u(reader, 1);
++            if (hb_u(reader, 1))  /* Scaling matrices. */
++                return false;
++        } else if (profile != 66 && profile != 77) {
++            return false;
++        }
++        hb_ue(reader);
++        unsigned order = hb_ue(reader);
++        if (order == 0)
++            hb_ue(reader);
++        else if (order != 2)
++            return false;
++        hb_ue(reader);
++        hb_u(reader, 1);
++        *width = (hb_ue(reader) + 1) * 16;
++        *height = (hb_ue(reader) + 1) * 16;
++        if (!hb_u(reader, 1))  /* frame_mbs_only_flag */
++            return false;
++        hb_u(reader, 1);
++    }
++    return !reader->error;
++}
++
++/* Encode the full surface without scaling. Only the right and bottom offsets in
++ * the sequence header change, never a pixel or a compressed slice. */
++static bool enc_crop_sps(const struct virgl_video_codec *codec, struct vt_bytes *coded,
++                         const uint8_t *nal, size_t size)
++{
++    bool hevc = codec->kind == VT_KIND_HEVC;
++    size_t header = hevc ? 2 : 1;
++    struct hbits reader = { 0 };
++    struct hwbits writer = { 0 };
++    uint32_t width, height;
++    bool ok = false;
++
++    if (size <= header || size > 4096)
++        return false;
++    reader.d = nal_to_rbsp(nal + header, size - header, &reader.size);
++    if (!reader.d || !enc_sps_size(&reader, hevc, &width, &height) ||
++        width < codec->width || height < codec->height ||
++        width - codec->width >= 64 || height - codec->height >= 64 ||
++        ((width - codec->enc_w) | (height - codec->enc_h)) & 1)
++        goto done;
++    size_t flag = reader.pos;
++    if (hb_u(&reader, 1)) {
++        if (hb_ue(&reader) || hb_ue(&reader) != (width - codec->width) / 2 ||
++            hb_ue(&reader) || hb_ue(&reader) != (height - codec->height) / 2)
++            goto done;
++    }
++    if (reader.error || reader.pos >= reader.size * 8)
++        goto done;
++
++    /* The new offsets change the bit count. Regenerate the byte alignment. */
++    size_t end = reader.size * 8;
++    while (end > reader.pos && !(reader.d[(end - 1) / 8] & (1u << ((8 - end) & 7))))
++        end--;
++    if (end <= reader.pos)
++        goto done;
++    hw_copy(&writer, &reader, 0, flag);
++    hw_u(&writer, 1, 1);
++    hw_ue(&writer, 0);
++    hw_ue(&writer, (width - codec->enc_w) / 2);
++    hw_ue(&writer, 0);
++    hw_ue(&writer, (height - codec->enc_h) / 2);
++    hw_copy(&writer, &reader, reader.pos, end - 1);
++    if (writer.error || reader.error)
++        goto done;
++    hw_u(&writer, 8 - (writer.bits & 7), 1u << (7 - (writer.bits & 7)));
++    if (writer.error || !bytes_reserve(coded, 2 + 2 * (writer.bits / 8)))
++        goto done;
++    /* H.264 has a one-byte header. Its nonzero profile byte needs no escaping. */
++    size_t skip = hevc ? 0 : 1;
++    rbsp_to_nal(coded, nal[0], nal[1], writer.d + skip, writer.bits / 8 - skip);
++    ok = true;
++done:
++    free((void *)reader.d);
++    free(writer.d);
++    return ok;
++}
++
+ /* The output callback's work, with enc_lock held. */
+ static void enc_output_locked(struct virgl_video_codec *codec, struct enc_job *job,
+                               OSStatus status, VTEncodeInfoFlags flags, CMSampleBufferRef sample)
+@@ -3148,7 +3250,13 @@
+     }
+ 
+     fmt = CMSampleBufferGetFormatDescription(sample);
++    bool crop = codec->width != codec->enc_w || codec->height != codec->enc_h;
++    if (key && crop && !fmt) {
++        job->status = kVTVideoEncoderMalfunctionErr;
++        return;
++    }
+     if (key && fmt) {
++        bool cropped = false;
+         size_t count = 0;
+         enc_param_set(codec->kind, fmt, 0, NULL, NULL, &count, &nal_len);
+         for (size_t i = 0; i < count && i < 8; i++) {
+@@ -3156,8 +3264,19 @@
+             size_t ps_size = 0;
+             if (enc_param_set(codec->kind, fmt, i, &ps, &ps_size, NULL, NULL) != noErr)
+                 continue;
+-            bytes_append(&job->coded, start, 4);
+-            bytes_append(&job->coded, ps, ps_size);
++            bool sps = ps_size && (codec->kind == VT_KIND_HEVC ?
++                                  ((ps[0] >> 1) & 63) == 33 : (ps[0] & 31) == 7);
++            cropped |= crop && sps;
++            if (!bytes_append(&job->coded, start, 4) ||
++                !(crop && sps ? enc_crop_sps(codec, &job->coded, ps, ps_size) :
++                                bytes_append(&job->coded, ps, ps_size))) {
++                job->status = kVTVideoEncoderMalfunctionErr;
++                return;
++            }
++        }
++        if (crop && !cropped) {
++            job->status = kVTVideoEncoderMalfunctionErr;
++            return;
+         }
+     } else if (fmt) {
+         enc_param_set(codec->kind, fmt, 0, NULL, NULL, NULL, &nal_len);
+@@ -3245,15 +3364,15 @@
+                                       &kCFTypeDictionaryValueCallBacks);
+     cf_dict_set_int(attrs, kCVPixelBufferPixelFormatTypeKey,
+                     (int32_t)kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange);
+-    cf_dict_set_int(attrs, kCVPixelBufferWidthKey, (int32_t)codec->enc_w);
+-    cf_dict_set_int(attrs, kCVPixelBufferHeightKey, (int32_t)codec->enc_h);
++    cf_dict_set_int(attrs, kCVPixelBufferWidthKey, (int32_t)codec->width);
++    cf_dict_set_int(attrs, kCVPixelBufferHeightKey, (int32_t)codec->height);
+     iosurface = CFDictionaryCreateMutable(kCFAllocatorDefault, 0, &kCFTypeDictionaryKeyCallBacks,
+                                           &kCFTypeDictionaryValueCallBacks);
+     CFDictionarySetValue(attrs, kCVPixelBufferIOSurfacePropertiesKey, iosurface);
+     CFRelease(iosurface);
+ 
+-    st = VTCompressionSessionCreate(kCFAllocatorDefault, (int32_t)codec->enc_w,
+-                                    (int32_t)codec->enc_h, enc_codec_type(codec->kind), spec,
++    st = VTCompressionSessionCreate(kCFAllocatorDefault, (int32_t)codec->width,
++                                    (int32_t)codec->height, enc_codec_type(codec->kind), spec,
+                                     attrs, kCFAllocatorDefault, cb, codec, &codec->enc);
+     CFRelease(spec);
+     CFRelease(attrs);
+@@ -3333,6 +3452,11 @@
+     if (!codec->enc && !enc_session_make(codec, false))
+         return false;
+-    VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
++    /* The guest already paces bitrate streams. RealTime can hold the output for another frame. */
++    VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_RealTime,
++                         cqp ? kCFBooleanTrue : kCFBooleanFalse);
++    if (!cqp)
++        VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
++                             kCFBooleanTrue);
+     VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_AllowFrameReordering,
+                          kCFBooleanFalse);
+     VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_ProfileLevel,
+@@ -3360,7 +3484,7 @@
+ /* The stream's size: the guest's pictures are padded to whole macroblocks or
+  * coding blocks (1920x1088 for 1080p) and its SPS crops them (H.264 frame
+  * cropping, HEVC conformance window, in 2-pixel units for 4:2:0). VideoToolbox
+- * writes its own SPS, so the session gets the cropped size instead. Only
++ * scales inputs of a different size, so crop only in the output SPS. Only
+  * right/bottom cropping (what encoders pad); anything else keeps the full size. */
+ static void enc_visible_size(const struct virgl_video_codec *codec,
+                              const union virgl_picture_desc *desc, uint32_t *w, uint32_t *h)
+@@ -3391,38 +3515,6 @@
+         *w = codec->width - 2 * right;
+         *h = codec->height - 2 * bottom;
+     }
+-}
+-
+-/* Copies the top-left w x h of an NV12 picture into another (CPU; once per
+- * stream, for the first picture, which arrives before the stream's size). */
+-static bool enc_copy_picture(CVPixelBufferRef from, CVPixelBufferRef to)
+-{
+-    bool ok = false;
+-
+-    if (CVPixelBufferLockBaseAddress(from, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+-        return false;
+-    if (CVPixelBufferLockBaseAddress(to, 0) == kCVReturnSuccess) {
+-        ok = CVPixelBufferGetPlaneCount(from) == 2 && CVPixelBufferGetPlaneCount(to) == 2;
+-        for (size_t p = 0; ok && p < 2; p++) {
+-            const uint8_t *src = CVPixelBufferGetBaseAddressOfPlane(from, p);
+-            uint8_t *dst = CVPixelBufferGetBaseAddressOfPlane(to, p);
+-            size_t src_row = CVPixelBufferGetBytesPerRowOfPlane(from, p);
+-            size_t dst_row = CVPixelBufferGetBytesPerRowOfPlane(to, p);
+-            size_t rows = CVPixelBufferGetHeightOfPlane(to, p);
+-            size_t bytes = CVPixelBufferGetWidthOfPlane(to, p) * (p ? 2 : 1);   /* Y, UV pairs */
+-
+-            if (!src || !dst || rows > CVPixelBufferGetHeightOfPlane(from, p) ||
+-                bytes > src_row || bytes > dst_row) {
+-                ok = false;
+-                break;
+-            }
+-            for (size_t r = 0; r < rows; r++)
+-                memcpy(dst + r * dst_row, src + r * src_row, bytes);
+-        }
+-        CVPixelBufferUnlockBaseAddress(to, 0);
+-    }
+-    CVPixelBufferUnlockBaseAddress(from, kCVPixelBufferLock_ReadOnly);
+-    return ok;
+ }
+ 
+ /* What a frame asks for, from either codec's picture description. */
+@@ -3488,7 +3580,7 @@
+  * peak, if higher) in any second, so a frame is never dropped for the rate.
+  * Constant QP: the QP goes with each job (enc_send); only an encoder without
+  * per-frame QP gets VideoToolbox's quality from the guest's P-frame QP.
+- * Frames still waiting for their GPU copy go to the encoder first, so a change
++ * Frames still waiting for rendering go to the encoder first, so a change
+  * applies from this frame on. */
+ static void enc_send_all(struct virgl_video_codec *codec);
+ 
+@@ -3601,19 +3693,11 @@
+         codec->enc_cur = NULL;
+ }
+ 
+-/* Is the picture copy of this job done on the GPU? BLOCK: wait for it. */
+-static bool enc_job_copied(struct enc_job *job, bool block)
+-{
+-    if (!job->gpu_fence)
+-        return true;
+-    if (!callbacks || !callbacks->gpu_fence_wait ||
+-        callbacks->gpu_fence_wait(job->gpu_fence, block)) {
+-        if (callbacks && callbacks->gpu_fence_destroy)
+-            callbacks->gpu_fence_destroy(job->gpu_fence);
+-        job->gpu_fence = NULL;
+-        return true;
+-    }
+-    return false;
++/* The fence owns a reference to the picture until enc_job_release. */
++static bool enc_job_rendered(struct enc_job *job, bool block)
++{
++    return job->gpu_fence && callbacks && callbacks->gpu_fence_wait &&
++           callbacks->gpu_fence_wait(job->gpu_fence, block);
+ }
+ 
+ /* One job to the encoder. A job that cannot go is failed (it is given back as
+@@ -3636,11 +3720,11 @@
+         job->out = true;
+         pthread_mutex_unlock(&codec->enc_lock);
+     }
+-    enc_job_release(job);
+-}
+-
+-/* Jobs whose picture is copied go to the encoder, in order (BLOCK: all of
+- * them, waiting for their copies). */
++    /* Keep the charged surface until the output is delivered or the job fails. */
++}
++
++/* Jobs whose picture is rendered go to the encoder, in order (BLOCK: all of
++ * them, waiting for their renders). */
+ static void enc_send(struct virgl_video_codec *codec, bool block)
+ {
+     for (unsigned i = 0; i < codec->job_count; i++) {
+@@ -3648,8 +3732,16 @@
+ 
+         if (job->sent || job->fail)
+             continue;
+-        if (!job->ready || !codec->enc || !enc_job_copied(job, block))
++        if (!job->ready || !codec->enc)
+             break;
++        if (!enc_job_rendered(job, block)) {
++            if (!block)
++                break;
++            pthread_mutex_lock(&codec->enc_lock);
++            job->fail = true;
++            pthread_mutex_unlock(&codec->enc_lock);
++            continue;
++        }
+         enc_job_send(codec, job);
+     }
+ }
+@@ -3761,14 +3853,10 @@
+     codec->enc_src_fence = NULL;
+ }
+ 
+-/* begin_frame: a picture buffer from the session's pool; vrend copies the
+- * guest's picture (its plane textures) into it on the GPU. The session comes
+- * with the first picture description (it has the stream's size): the first
+- * picture gets a buffer of its own, at the guest's full picture size. */
++/* Take the guest's rendered picture and its fence together, before another draw. */
+ static int enc_begin_frame(struct virgl_video_codec *codec, struct virgl_video_buffer *target)
+ {
+-    struct virgl_video_dma_buf dmabuf;
+-    CVPixelBufferPoolRef pool;
++    struct virgl_video_dma_buf dmabuf = { .buf = target };
+ 
+     /* A frame the guest began but never ended: it fails (its output, when it
+      * comes, is dropped), so nothing of it reaches the next frame. */
+@@ -3778,52 +3866,17 @@
+     }
+     enc_drop_src(codec);
+     if (codec->enc_broken || target->format != PIPE_FORMAT_NV12 ||
+-        target->width < codec->width || target->height < codec->height)
++        target->width != codec->width || target->height != codec->height ||
++        !callbacks || !callbacks->encode_upload_picture ||
++        callbacks->encode_upload_picture(codec, &dmabuf))
+         return -1;
+-    if (codec->enc) {
+-        pool = VTCompressionSessionGetPixelBufferPool(codec->enc);
+-        if (!pool || CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool,
+-                                                        &codec->enc_src) != kCVReturnSuccess)
+-            return -1;
+-    } else {
+-        CFMutableDictionaryRef attrs = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
+-            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+-        CFDictionaryRef iosurface = CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0,
+-            &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+-        CVReturn r;
+-
+-        CFDictionarySetValue(attrs, kCVPixelBufferIOSurfacePropertiesKey, iosurface);
+-        r = CVPixelBufferCreate(kCFAllocatorDefault, codec->width, codec->height,
+-                                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs,
+-                                &codec->enc_src);
+-        CFRelease(iosurface);
+-        CFRelease(attrs);
+-        if (r != kCVReturnSuccess)
+-            return -1;
+-    }
+-    if (callbacks && callbacks->encode_upload_picture) {
+-        memset(&dmabuf, 0, sizeof(dmabuf));
+-        dmabuf.buf = target;
+-        dmabuf.width = (uint32_t)CVPixelBufferGetWidth(codec->enc_src);
+-        dmabuf.height = (uint32_t)CVPixelBufferGetHeight(codec->enc_src);
+-        dmabuf.flags = VIRGL_VIDEO_DMABUF_WRITE_ONLY;
+-        dmabuf.num_planes = (uint32_t)CVPixelBufferGetPlaneCount(codec->enc_src);
+-        dmabuf.native = codec->enc_src;
+-        if (callbacks->encode_upload_picture(codec, &dmabuf)) {
+-            /* No picture: this frame fails (its job finds no picture). */
+-            if (dmabuf.gpu_fence && callbacks->gpu_fence_destroy)
+-                callbacks->gpu_fence_destroy(dmabuf.gpu_fence);
+-            CVPixelBufferRelease(codec->enc_src);
+-            codec->enc_src = NULL;
+-            return -1;
+-        }
+-        codec->enc_src_fence = dmabuf.gpu_fence;
+-    }
++    codec->enc_src = dmabuf.native;
++    codec->enc_src_fence = dmabuf.gpu_fence;
+     return 0;
+ }
+ 
+ /* encode_bitstream: the frame's job gets its options and goes to the encoder
+- * as soon as its picture is copied. JOB is this frame's (new) job. */
++ * as soon as its picture is rendered. JOB is this frame's (new) job. */
+ static int enc_encode(struct virgl_video_codec *codec, struct enc_job *job,
+                       const union virgl_picture_desc *desc)
+ {
+@@ -3851,27 +3904,10 @@
+         }
+     }
+     if (!codec->enc) {
+-        CVPixelBufferPoolRef pool;
+-        CVPixelBufferRef first = NULL;
+-
+         enc_visible_size(codec, desc, &codec->enc_w, &codec->enc_h);
+         if (!enc_session_create(codec, e.cqp, lo, hi)) {
+             codec->enc_broken = true;   /* logged once; the guest falls back */
+             return -1;
+-        }
+-        if (codec->enc_w != codec->width || codec->enc_h != codec->height) {
+-            /* the CPU reads the picture: its GPU copy must be done */
+-            enc_job_copied(job, true);
+-            pool = VTCompressionSessionGetPixelBufferPool(codec->enc);
+-            if (!pool || CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool,
+-                                                            &first) != kCVReturnSuccess ||
+-                !enc_copy_picture(job->src, first)) {
+-                if (first)
+-                    CVPixelBufferRelease(first);
+-                return -1;
+-            }
+-            CVPixelBufferRelease(job->src);
+-            job->src = first;
+         }
+     }
+     enc_apply_settings(codec, &e);
+@@ -3916,7 +3952,7 @@
+     return 0;
+ }
+ 
+-/* Frames whose picture copy is done go to the encoder; finished ones go back to
++/* Frames whose picture render is done go to the encoder; finished ones go back to
+  * vrend (vrend's thread, with a GL context of its share group current). */
+ void virgl_video_encode_poll(void)
+ {
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -1233,18 +1233,27 @@
+ 
+ /* OmacVM: the guest reads or writes RES: decoded pictures still on their way
+  * into it (VideoToolbox decodes beside this thread, vrend_video.c) go in first. */
+-static inline void vrend_video_ready(const struct vrend_resource *res)
++static inline bool vrend_video_ready(struct vrend_context *ctx, struct vrend_resource *res)
+ {
+ #ifdef ENABLE_VIDEO
+    if (unlikely(vrend_video_pending_total) && res && res->video_pending)
+       vrend_video_finish_pending(res);
++#endif
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   if (res) {
++      res->video_used = true;
++      if (unlikely(res->encode_surface))
++         return vrend_video_plane_writable(ctx, res);
++   }
+ #else
++   (void)ctx;
+    (void)res;
+ #endif
++   return true;
+ }
+ 
+ /* ... every texture a draw, a clear or a dispatch of SUB_CTX reads or writes. */
+-static void vrend_video_ready_sub(const struct vrend_sub_context *sub_ctx);
++static bool vrend_video_ready_sub(struct vrend_context *ctx, const struct vrend_sub_context *sub_ctx);
+ static void vrend_update_viewport_state(struct vrend_sub_context *sub_ctx);
+ static void vrend_update_scissor_state(struct vrend_sub_context *sub_ctx);
+ static void vrend_destroy_query_object(void *obj_ptr);
+@@ -1718,6 +1727,10 @@
+    if (samp->texture->gl_id != samp->gl_id)
+ #endif
+       glDeleteTextures(1, &samp->gl_id);
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   if (samp->texture->plane_view == &samp->gl_id)
++      samp->texture->plane_view = NULL;
++#endif
+    vrend_resource_reference(&samp->texture, NULL);
+    free(samp);
+ }
+@@ -3161,6 +3174,9 @@
+    surf->level = level;
+    surf->first_layer = first_layer;
+    surf->last_layer = last_layer;
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   res->video_used = true;
++#endif
+    surf->gl_id = res->gl_id;
+    surf->nr_samples = nr_samples;
+ 
+@@ -3821,6 +3837,15 @@
+       FREE(view);
+       return ENOMEM;
+    }
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   /* A video plane can already have an unused, same-format sampler alias.
++    * Record its name so replacing the texture cannot leave a stale GL name. */
++   if (view->gl_id == res->gl_id && view->target == GL_TEXTURE_2D &&
++       view->format == res->base.format && !res->plane_view)
++      res->plane_view = &view->gl_id;
++   else
++      res->video_used = true;
++#endif
+    return 0;
+ }
+ 
+@@ -5111,6 +5136,10 @@
+    /* sampled at its logical size */
+    if (index < 32 && vrend_view_logical(view))
+       bits |= 1u << 28;
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   if (view && view->texture && view->texture->encode_surface && view->target == GL_TEXTURE_2D)
++      bits |= VREND_VIEW_IOSURFACE;
++#endif
+    if (view && view->texture && view->texture->iosurface_exact &&
+        view->target == GL_TEXTURE_2D && !view->emulated_rect &&
+        (view->format == VIRGL_FORMAT_B8G8R8X8_UNORM || view->format == VIRGL_FORMAT_B8G8R8A8_UNORM))
+@@ -6368,7 +6397,8 @@
+    if (ctx->in_error)
+       return;
+ 
+-   vrend_video_ready_sub(sub_ctx);
++   if (!vrend_video_ready_sub(ctx, sub_ctx))
++      return;
+ #ifdef ENABLE_METAL
+    vrend_scanout_write_fb(ctx, sub_ctx);
+ #endif
+@@ -6442,7 +6472,8 @@
+    if (!has_feature(feat_clear_texture)) {
+       return EINVAL;
+    }
+-   vrend_video_ready(res);
++   if (!vrend_video_ready(ctx, res))
++      return EINVAL;
+ #ifdef ENABLE_METAL
+    vrend_scanout_write(ctx, res);
+ #endif
+@@ -7029,6 +7060,13 @@
+ #ifdef ENABLE_METAL
+    for (uint32_t m = mask; m;) {
+       struct vrend_sampler_view *tview = shader_view->views[u_bit_scan(&m)];
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++      if (tview && tview->texture && tview->texture->encode_surface) {
++         if (!direct)
++            vrend_report_context_error(sub_ctx->parent, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, 0);
++         continue;
++      }
++#endif
+       if (direct) {
+          static bool reported;
+          if (!reported) {
+@@ -7095,6 +7133,10 @@
+ 
+             if (direct) {
+                id = tview->texture->iosurface_rect;
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++               if (tview->texture->encode_surface)
++                  id = tview->texture->gl_id;
++#endif
+                target = GL_TEXTURE_RECTANGLE;
+             }
+             debug_texture(__func__, tview->texture);
+@@ -8375,7 +8417,8 @@
+    if (ctx->in_error)
+       return ENOTRECOVERABLE;
+ 
+-   vrend_video_ready_sub(sub_ctx);
++   if (!vrend_video_ready_sub(ctx, sub_ctx))
++      return ENOTRECOVERABLE;
+ #ifdef ENABLE_METAL
+    vrend_scanout_write_fb(ctx, sub_ctx);
+ #endif
+@@ -8658,7 +8701,8 @@
+ 
+     struct vrend_sub_context *sub_ctx = ctx->sub;
+ 
+-   vrend_video_ready_sub(sub_ctx);
++   if (!vrend_video_ready_sub(ctx, sub_ctx))
++      return;
+ 
+    if (sub_ctx->cs_shader_dirty) {
+       struct vrend_linked_shader_program *prog;
+@@ -13395,6 +13439,9 @@
+ 
+ void vrend_renderer_resource_destroy(struct vrend_resource *res)
+ {
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++   vrend_video_release_plane(res);
++#endif
+    vrend_resource_uncharge(res);
+    if (has_bit(res->storage_bits, VREND_STORAGE_GL_TEXTURE)) {
+       glDeleteTextures(1, &res->gl_id);
+@@ -14620,7 +14667,8 @@
+ 
+    if (!vrend_hw_switch_context(ctx, true))
+       return EINVAL;
+-   vrend_video_ready(res);
++   if (!vrend_video_ready(ctx, res))
++      return EINVAL;
+ 
+    assert(check_transfer_iovec(res, info));
+    if (info->iovec && info->iovec_cnt) {
+@@ -14735,6 +14783,8 @@
+    }
+ #endif
+ 
++   if (!vrend_video_ready(ctx, res))
++      return EINVAL;
+    return vrend_renderer_transfer_write_iov(ctx, res, info->iovec, info->iovec_cnt, info);
+ 
+ }
+@@ -14863,7 +14913,8 @@
+                                    const struct vrend_transfer_info *info)
+ {
+    static int copy_log_budget = 8;
+-   vrend_video_ready(dst_res);
++   if (!vrend_video_ready(ctx, dst_res))
++      return EINVAL;
+    if (copy_log_budget > 0) {
+       virgl_warn("copy_transfer3d: dst target=%u base.target=%u samples=%u format=%s level=%u box=[%d,%d,%d %dx%dx%d]\n",
+                  dst_res->target, dst_res->base.target, dst_res->base.nr_samples,
+@@ -14938,7 +14989,8 @@
+                                              struct vrend_resource *src_res,
+                                              const struct vrend_transfer_info *info)
+ {
+-   vrend_video_ready(src_res);
++   if (!vrend_video_ready(ctx, src_res))
++      return EINVAL;
+    if (!resource_contains_box(src_res, info->box, info->level)) {
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_RESOURCE_OUT_OF_RANGE, src_handle);
+       return EINVAL;
+@@ -15453,8 +15505,8 @@
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, dst_handle);
+       return;
+    }
+-   vrend_video_ready(src_res);
+-   vrend_video_ready(dst_res);
++   if (!vrend_video_ready(ctx, src_res) || !vrend_video_ready(ctx, dst_res))
++      return;
+ #ifdef ENABLE_METAL
+    vrend_scanout_write(ctx, dst_res);
+ #endif
+@@ -16039,8 +16091,8 @@
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, dst_handle);
+       return;
+    }
+-   vrend_video_ready(src_res);
+-   vrend_video_ready(dst_res);
++   if (!vrend_video_ready(ctx, src_res) || !vrend_video_ready(ctx, dst_res))
++      return;
+ #ifdef ENABLE_METAL
+    vrend_scanout_write(ctx, dst_res);
+ #endif
+@@ -16909,27 +16961,32 @@
+       vrend_pause_render_condition(vrend_state.current_hw_ctx, pause);
+ }
+ 
+-static void vrend_video_ready_sub(const struct vrend_sub_context *sub_ctx)
++static bool vrend_video_ready_sub(struct vrend_context *ctx, const struct vrend_sub_context *sub_ctx)
+ {
+ #ifdef ENABLE_VIDEO
++#ifndef ENABLE_VIDEO_VIDEOTOOLBOX
+    if (likely(!vrend_video_pending_total))
+-      return;
++      return true;
++#endif
+    for (int t = 0; t < PIPE_SHADER_TYPES; t++) {
+       const struct vrend_shader_view *sv = &sub_ctx->views[t];
+       for (int i = 0; i < sv->max_num_views && i < PIPE_MAX_SHADER_SAMPLER_VIEWS; i++)
+-         if (sv->views[i])
+-            vrend_video_ready(sv->views[i]->texture);
++         if (sv->views[i] && !vrend_video_ready(ctx, sv->views[i]->texture))
++            return false;
+       for (uint32_t m = sub_ctx->images_used_mask[t]; m;)
+-         vrend_video_ready(sub_ctx->image_views[t][u_bit_scan(&m)].texture);
++         if (!vrend_video_ready(ctx, sub_ctx->image_views[t][u_bit_scan(&m)].texture))
++            return false;
+    }
+    for (uint32_t i = 0; i < sub_ctx->nr_cbufs && i < PIPE_MAX_COLOR_BUFS; i++)
+-      if (sub_ctx->surf[i])
+-         vrend_video_ready(sub_ctx->surf[i]->texture);
+-   if (sub_ctx->zsurf)
+-      vrend_video_ready(sub_ctx->zsurf->texture);
++      if (sub_ctx->surf[i] && !vrend_video_ready(ctx, sub_ctx->surf[i]->texture))
++         return false;
++   if (sub_ctx->zsurf && !vrend_video_ready(ctx, sub_ctx->zsurf->texture))
++      return false;
+ #else
++   (void)ctx;
+    (void)sub_ctx;
+ #endif
++   return true;
+ }
+ 
+ void vrend_render_condition(struct vrend_context *ctx,
+--- a/src/vrend/vrend_decode.c
++++ b/src/vrend/vrend_decode.c
+@@ -431,6 +431,37 @@
+    info->box->height = get_buf_entry(buf, VIRGL_RESOURCE_IW_H);
+    info->box->depth = get_buf_entry(buf, VIRGL_RESOURCE_IW_D);
+ }
++
++#ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++/* Only a pair of consecutive full uploads can discard an entire NV12 picture.
++ * Bound both commands before looking at either payload. Normal validation and
++ * dispatch still run for each upload. */
++static void vrend_decode_discard_picture(struct vrend_context *ctx, const uint32_t *buf,
++                                         uint32_t remaining)
++{
++   struct pipe_box boxes[2];
++   uint32_t handles[2];
++   for (unsigned i = 0; i < 2; i++) {
++      if (remaining < 13 || (*buf & 0xff) != VIRGL_CCMD_RESOURCE_INLINE_WRITE)
++         return;
++      uint32_t length = *buf >> 16;
++      if (length < 12 || length >= remaining)
++         return;
++      struct vrend_transfer_info info = { .box = &boxes[i] };
++      vrend_decode_transfer_common(buf, &handles[i], &info);
++      if (info.level || info.layer_stride || boxes[i].x || boxes[i].y || boxes[i].z ||
++          boxes[i].depth != 1 || boxes[i].width <= 0 || boxes[i].height <= 0 ||
++          boxes[i].width > 4096 || boxes[i].height > 2304 ||
++          info.stride != (unsigned)boxes[i].width * (i + 1) ||
++          (length - 11) * 4 != info.stride * boxes[i].height)
++         return;
++      remaining -= length + 1;
++      buf += length + 1;
++   }
++   if (boxes[0].width == 2 * boxes[1].width && boxes[0].height == 2 * boxes[1].height)
++      vrend_video_discard_pair(ctx, handles[0], handles[1], boxes[0].width, boxes[0].height);
++}
++#endif
+ 
+ static int vrend_decode_resource_inline_write(struct vrend_context *ctx, const uint32_t *buf,
+                                               uint32_t length)
+@@ -2172,6 +2203,8 @@
+       }
+ 
+ #ifdef ENABLE_VIDEO_VIDEOTOOLBOX
++      if (cmd == VIRGL_CCMD_RESOURCE_INLINE_WRITE)
++         vrend_decode_discard_picture(gdctx->grctx, buf, buf_total - cur_offset);
+       const bool last_frame = cmd == VIRGL_CCMD_END_FRAME && buf_offset == buf_total;
+       const uint64_t before = last_frame ? vrend_video_encode_seq() : 0;
+ #endif
