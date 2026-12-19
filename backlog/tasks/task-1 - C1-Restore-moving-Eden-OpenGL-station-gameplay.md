@@ -4,6 +4,7 @@ title: 'C1: Restore moving Eden OpenGL station gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:09:31Z'
+updated_date: '2026-12-19T01:09:52Z'
 labels:
   - compatibility
   - eden
@@ -31,3 +32,11 @@ The station is playable on Vulkan, but a visible overlay hides black or banded 3
 - [ ] #3 Do not infer an Eden cause from G2.
 - [ ] #4 Verify layered pixels, loaded libraries, hardware streaming, intact saves and no Venus refusal without rewriting application shaders or weakening validation.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+December 18 handoff: On M4, official 3726c5790d with synchronous OpenGL SPIR-V and the Layer candidate produced color in all 32 layers, not a playable station. Shader 0x8427a75 queries a 1D height of zero before sampling a 2D texture with Y clamped to zero. Varied input rows became identical before encoding. The wrong specialization is a hypothesis, not a proven cache fault. The restored opengl.bin, use_disk_shader_cache=false and the same Vulkan draw are untested. If no supported setting works, report that limit. Do not modify Eden or start a cold build.
+
+Read project memories gamer-eden-zero-height-composite-2026-12-18 and gamer-eden-hardware-gates-2026-12-18 for private evidence. Do not repeat geometry, noreorder, fallback, stock bind, matched camera, long debug, memory sync, macro HLE, handheld or v0.2.1 launch trials. The Windows candidate stopped before Eden. Coordinate exclusive host access with the user before any trial.
+<!-- SECTION:NOTES:END -->
