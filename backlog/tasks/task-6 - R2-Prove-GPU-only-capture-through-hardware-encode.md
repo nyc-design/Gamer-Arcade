@@ -4,6 +4,7 @@ title: 'R2: Prove GPU-only capture through hardware encode'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:07Z'
+updated_date: '2026-12-19T01:12:08Z'
 labels:
   - release
 dependencies: []
@@ -28,3 +29,11 @@ Moving HEVC alone does not exclude a CPU upload between the application and the 
 - [ ] #2 Confirm GPU-backed transfers, no CPU frame upload or software fallback, no AMF and unmodified Punktfunk.
 - [ ] #3 Reject unsupported configurations with a reason.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: **Open.** Direct Wayland capture and moving hardware HEVC passed on M4 and Windows. Intermediate CPU copies are not excluded. Linux hardware encoding is unverified.
+
+[Windows game capture](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-game-capture-2026-12-18) and the [M4 package](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-package-and-stream-2026-12-18) showed direct capture and moving hardware HEVC.
+<!-- SECTION:NOTES:END -->
