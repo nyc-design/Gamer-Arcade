@@ -4,6 +4,7 @@ title: 'S1: Restore saves securely across production sessions'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:30Z'
+updated_date: '2026-12-19T01:12:30Z'
 labels:
   - storage
 dependencies: []
@@ -27,3 +28,9 @@ Mock saves do not prove account isolation, reconnect behavior or authorized prod
 - [ ] #1 Verify production launch, actual input and sound, save flush and a fresh authorized restore.
 - [ ] #2 Prove account separation, restart, reconnect and simultaneous session isolation.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Mock sessions restored Pokémon Blue and Pokémon Legends Z-A from real saves on both VM hosts.
+<!-- SECTION:NOTES:END -->
