@@ -21,6 +21,15 @@ runtime-build/build.sh runtime-output
 
 Run `python runtime-build/verify.py runtime-output` and the disposable disk checks before changing the [Gamer manifest](../../../docs/release-manifest.md).
 
+Patch `0022` fixes the Windows device registry in virglrenderer `e80354b8`.
+The ninth live Vulkan device lost the Windows handle translations. A game
+starting alongside Steam and the compositor could therefore use a different
+set of driver functions. Removing a device also moved another device's entry
+while a worker could still be using it. `test-device-registry.py` exercises
+32 live devices, removal out of order, dispatch restoration and handle reuse.
+Remove the patch when the pinned renderer provides stable entries for every
+live device and unregisters devices on failed creation as well as teardown.
+
 The renderer image dispatch checks the exact host-allocation external format
 capabilities before creating or querying an internal host variant, including
 the maintenance4 requirements path. Rejected variants keep plain backing and
