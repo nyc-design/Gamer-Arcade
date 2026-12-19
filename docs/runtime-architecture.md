@@ -27,4 +27,4 @@ In the VMs a boot probe tests buffer sharing with Zink (OpenGL over Vulkan). The
 
 For Linux isolation, compare [Wolf](https://github.com/games-on-whales/wolf) before writing a container session manager. For streaming, compare [Sunshine](https://github.com/SunshineStream/Sunshine) before adding an encoder or transport. Neither comparison replaces the need to prove accelerated graphics inside the Mac and Windows guests. Do not change the approved stack or add dependencies without review.
 
-Use the [paired matrix](test-matrix.md) and [tracker](gaps.md). Reuse valid results and run the affected checks on changed inputs. Preserve the original candidate. Do not repeat the whole campaign for a documentation change or assume a single emulator needs a new driver patch.
+Use the [assigned Backlog.md task](../AGENTS.md) and [paired matrix](test-matrix.md). Reuse valid results and run the affected checks on changed inputs. Preserve the original candidate. Do not repeat the whole campaign for a documentation change or assume a single emulator needs a new driver patch.

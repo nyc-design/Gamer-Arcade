@@ -1,6 +1,13 @@
 # Cross-host acceptance matrix
 
-Use [the central tracker](gaps.md) for current gaps and block ownership. This document defines how to test and score them.
+## Start with the assigned task
+
+Use the [shared board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for ownership, acceptance criteria and the latest handoff. Follow [AGENTS.md](../AGENTS.md) before claiming work. This matrix defines how to test and score results. The [evidence log](arcade-status.md) records what happened, not what to run next.
+
+1. Match the task title's original ID to the [workload](#workloads) or component. Keep leading zeroes. For example, G2 is a graphics defect and G02 is a game. Keep the original ID in result rows and cite the Backlog task in the PR. Read the task notes before replaying any trial.
+2. Compare the last tested revision and inputs under [reuse verification](#reuse-verification). For a device run, agree on exclusive access with the user and apply the [host checks](#host-and-guest-checks). Use the [harness](#run-the-harness) only for missing or changed coverage. Stop if a required fixture, permission or safety check is missing.
+3. For gameplay, select the [host and lane](#coverage) and follow the [protocol](#protocol). Use the [graphics controls](#shared-graphics-controls) to isolate rendering and the [capture checks](#capture-and-encoder-evidence) to verify delivery. Controls do not replace gameplay. A component can merge before full [release scoring](#scoring-and-records), but the image is not accepted until all release criteria pass.
+4. Record the task, candidate, runner revision, procedure digest, host, fixture, API, result, exclusions and next unresolved check. Link matching results to related IDs rather than scheduling duplicate runs. Keep raw evidence private. A task's board status is not a matrix score.
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
@@ -14,11 +21,31 @@ Use the existing component tests and the smallest applicable [matrix selection](
 
 Record what passed, failed or remains untested in the same PR while the evidence is available. Separate the change's merge requirements from [release scoring](#scoring-and-records). For example, a successful 32-bit loader check does not prove a 32-bit draw. Neither check establishes Steam gameplay or 95% streaming throughput.
 
+## Host and guest checks
+
+Use the relevant platform skill and MCP for native commands. Verify the reserved host is free before starting. Do not run benchmarks without explicit idle confirmation. Keep the shared Mac awake with Amphetamine during use and release it promptly afterward. Check other Windows GPU users before and during measurements. Reject contaminated samples. Do not capture a personal desktop, install software or drivers, change firewall rules or spend cloud funds.
+
+Preserve `.trial/`, retained disks, source archives and rollback assets including g9 and g10. Keep trial outputs apart from persistent agent state. Each new state directory can allocate another disk. Reclaim only through the identity and pending-save guard. A refusal means keep the disk. Keep Docker's 12 GB limit. Prior approval for forced WSL shutdown is spent. Do not disturb existing WSL, Docker, Redis or other agents' processes.
+
+| Scope | Required checks and known pitfalls |
+|---|---|
+| Matrix runner | Run `python -B -m unittest discover -s testing/matrix` for harness changes. Use a separate host worktree for changed trials. Serve the mock and procedures from the runner's checkout, never `baseline-21/source`. A changed procedure set needs a new `CANDIDATE` and `PROCEDURE_DIGEST` in `testing/matrix/run.py`. Never relabel results or accept two digests for one candidate. |
+| Windows | Maintain ordered patches and hashes in `hosts/windows/runtime-build`. Run `python3 hosts/windows/runtime-build/validate-lock.py` after updates. Set `$env:PYTHONUTF8='1'` for the builder and mock. Set `GAMER_TEST_RUNTIME_DIR` to a copy of the pinned runtime. Preflight checks QEMU, not the DLL. Verify the loaded DLL path and hash. A renderer-only artifact is not a distributable runtime. Never test superseded build `05bc5aa`. |
+| Apple silicon | Run `hosts/macos/build.sh OUTPUT --check` before `hosts/macos/build.sh OUTPUT` with a fresh output directory. Preserve the [image and video checks](arcade-status.md#mac-package-and-stream-2026-12-18). Match both loaded libraries to the package during a hardware stream. |
+| Image | Run `python3 -B -m unittest discover -s testing/image -b`. If the cached module is older than the image kernel, rebuild the stale stage with `docker buildx build --no-cache-filter build-virtio-gpu ...`. Keep the equality check. Load versioned dependencies as `gamer` in the final image. Use `--native` only in isolated Linux with writable `/run/gamer` and one selected render node. VM login uses the default probe. |
+| Screens | Run `testing/screens/run.sh` in a fresh guest without clients or another screen watcher. Verify coordinates after disconnect. A window on the right workspace can still be outside the visible output. |
+| Input | Run `testing/pad-broker/run.py /usr/lib/gamer/gamer-pad-broker` as root in a fresh guest with the system broker stopped. Add `--client-pad` during the probe's `--pad-soak`. Recheck after connection because a pad can appear after the display. Prove button response in the application separately. |
+| Storage | Run `python testing/storage/verify_vm.py` for disk changes. Measure allocated bytes, not virtual size. Compare mount memory at the same actual guest RAM. Set `maximum_memory_mb` and verify the allocation because the launcher can give less. |
+
 ### Shared graphics controls
 
 For G2, run `python3 -B testing/image/query_results.py` in a fresh process with no warm-up clear. Run `python3 -B testing/image/texel_views.py` separately. Both print the renderer. For B3, compile `cc -std=c11 -Wall -Wextra -Werror testing/image/vulkan_pixels.c -ldl -o vulkan-pixels` in a temporary build directory using the source's absolute path, then run the executable with the target loader and one selected device. The Vulkan test clears and reads back an image. It does not test the lost OpenGL draw.
 
 Use `--device` on the Python probes only in an isolated environment with one EGL device. A software renderer can verify the control but never satisfies hardware acceptance. Reuse matching results in [the log](arcade-status.md#shared-graphics-controls-2026-12-18).
+
+For [VM Vulkan output](arcade-status.md#matched-windows-vulkan-output), record the device the application selected and capture the dedicated guest output, not just an X11 child. Check the journal even if the launcher exited zero. An AppImage can keep the name `AppRun`. Confirm `/proc/<pid>/exe`, its digest and `/proc/<pid>/maps` after startup. A bundled Mesa can bypass the system probe. Never use `/usr` as `SHARUN_MESA_PATH` because that also replaces unrelated libraries.
+
+For separable OpenGL programs compare the requested stage, compile and link results, post-bind stage and active stage at draw entry. A failed bind can leave an older stage active. Resolve sampler units and texture views at draw entry. Compare the output immediately after that draw because the source storage can alternate between frames.
 
 ### Capture and encoder evidence
 
@@ -34,7 +61,7 @@ Confirm the selected application renderer, the VM's actual encoder input, hardwa
 
 ## Run the harness
 
-Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. Start test Redis on localhost port 6399. The runner uses private agent state and loopback mocks on 18780 and 18791. The local probe connects to UDP `127.0.0.1:9777` so QEMU does not need inbound LAN access. It does not replace an installed agent.
+Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. The test fixture expects Redis on localhost port 6399. Check ownership before using it. Do not start, stop or repurpose a shared service without permission. The runner uses private agent state and loopback mocks on 18780 and 18791. The local probe connects to UDP `127.0.0.1:9777` so QEMU does not need inbound LAN access. For same-host probes pass `local_stream_only: true` to `boot` and use the returned address. Do not open LAN ports. This setup does not replace an installed agent.
 
 ```sh
 python -B testing/matrix/run.py check --lane gamer
@@ -53,7 +80,7 @@ Local Dolphin waits up to 35 seconds for data in the new profile's render log on
 
 Use `fast --only retroarch` for Gambatte and `fast --only retroarch32` for SameBoy. The signed reader reports only one unambiguous `SET_PIXEL_FORMAT` value from the launch's private RetroArch log. SameBoy requires XRGB8888. The core's pixel format does not identify the presentation API or prove gameplay.
 
-For the Windows guest, stage the unmodified [Mupen64Plus 2.6.0 Linux64 bundle](https://github.com/mupen64plus/mupen64plus-core/releases/tag/2.6.0) and [DeSmuME 0.9.13-2 AppImage](https://github.com/pkgforge-dev/DeSmuME-AppImage/releases/tag/0.9.13-2%402026-12-02_1796197379) under `Emulators` with the names and hashes in `AMD64_FIXTURES`. The cache extracts Mupen64Plus without running its installer. The runner requests the Rice plugin. DeSmuME reads `Core3D=2` from the private GTK profile. Only OpenGL has a test recipe. Neither a requested renderer nor a ready preflight proves successful loading. See [C4](gaps.md).
+For the Windows guest, stage the unmodified [Mupen64Plus 2.6.0 Linux64 bundle](https://github.com/mupen64plus/mupen64plus-core/releases/tag/2.6.0) and [DeSmuME 0.9.13-2 AppImage](https://github.com/pkgforge-dev/DeSmuME-AppImage/releases/tag/0.9.13-2%402026-12-02_1796197379) under `Emulators` with the names and hashes in `AMD64_FIXTURES`. The cache extracts Mupen64Plus without running its installer. The runner requests the Rice plugin. DeSmuME reads `Core3D=2` from the private GTK profile. Only OpenGL has a test recipe. Neither a requested renderer nor a ready preflight proves successful loading. See task C4 on the board.
 
 The opt-in `fast --only steamcmd` control lets the Linux console client update itself in a temporary guest home and quit. It requires network access but no login. The runner verifies three archives in `Tools/Steam` against `STEAM_TOOLS`: Valve's `steamcmd_linux.tar.gz` and Arch's x86-64 `lib32-glibc` and `lib32-gcc-libs` packages named `glibc.pkg.tar.zst` and `gcc.pkg.tar.zst`. The control does not install software on the host or change the image. It is blocked on arm64 until CPU translation is available.
 
@@ -62,6 +89,8 @@ The opt-in `fast --only steamcmd` control lets the Linux console client update i
 Keep Steam credentials, account files, private download links and download tools containing secrets **outside** `matrix-tree`, Git and exports. `MATRIX_STEAM` selects the local library containing `steamapps`, not the account directory. Put the authorized offline package directly in `~/gamer-build/matrix-quarantine/Repack` for inventory only. The runner refuses guest tests with `matrix-tree/Repack` present because the mock serves the entire tree. Inspect installers in isolation, never on the host desktop. An archive or app manifest alone does not enable a game test.
 
 ## Linux Spot prerequisites
+
+**No paid runs are authorized.** Use preview or `--prepare` only. The execution details below are for a separately authorized campaign, not permission to run one.
 
 The [Linux coordinator](../testing/matrix/linux_spot.py) is separate from `check`, `fast`, `full` and the timed profiles. Those profiles never provision a VM. Preview the command with `python3 -B testing/matrix/linux_spot.py --project PROJECT_ID`. The preview does not call Google Cloud.
 
@@ -94,15 +123,15 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | ID | Application | Required scene or check |
 |---|---|---|
 | E01 | SameBoy | Scroll a Game Boy scene. |
-| E02 | mGBA | Play a GBA scene. Use the SHA-256 pinned official 0.10.5 ARM64 AppImage. A successful buffer swap does not prove a visible game. |
+| E02 | mGBA | Play a GBA scene. Keep the SHA-256 pinned official 0.10.5 ARM64 AppImage separate from the `d1ffd5840` development candidate. A moving intro or open pad handle does not prove controlled play. See C3. |
 | E03 | Mupen64Plus | Move through a 3D scene. Record the video plugin. |
 | E04 | Dolphin | Replay the same Pokémon Colosseum battle. |
-| E05 | Cemu | Use the SHA-256 pinned `2a7f632d2` nightly for the ARM64 guest and keep x86-64 `2.6-4` results separate. Verify the recompiler and reach moving Wii U gameplay on each API. |
+| E05 | Cemu | Use the SHA-256 pinned `2a7f632d2` nightly for the ARM64 guest and keep x86-64 `2.6-4` results separate. Verify the selected CPU mode, not just the ELF header or initialization message. Use the full bundled SDL3 identifier in the [player profile](arcade-status.md#cemu-controller-profile-2026-12-18). Reach a moving battle on each API. See C2. |
 | E06 | melonDS | Verify both DS screens together and in separate windows. |
 | E07 | DeSmuME | Use the same DS scene and check both screens. |
 | E08 | Azahar | Check both 3DS screens during movement. |
 | E09 | Citra | Use the same 3DS scene. Do not count Azahar as Citra. |
-| E10 | Eden | Use the SHA-256 pinned `3726c5790d` standard GCC AppImage for each guest architecture. Play Pokémon Legends Z-A, save and resume in a fresh session. Keep v0.2.1 measurements separate. |
+| E10 | Eden | Use the SHA-256 pinned `3726c5790d` standard GCC AppImage for each guest architecture. Play Pokémon Legends Z-A, save and resume in a fresh session. Keep v0.2.1 measurements separate. Use official releases only. Do not start a cold build, rewrite shaders or bypass hardware admission. See C1 and G2 separately. |
 | E11 | Ryubing / Ryujinx | Use the same Switch scene. Track each available build separately. |
 | E12 | DuckStation | Play a PS1 scene with visible motion. |
 | E13 | PCSX2 / ARMSX2 | Use the same PS2 save. Separate the x86-64 and arm64 implementations. |
@@ -114,7 +143,9 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E19 | RetroArch | Use Gambatte and SameBoy 1.0.5 with the same Game Boy ROM. The second core requests XRGB8888 (32-bit pixels). Extract `sameboy_libretro.so` from Debian `libretro-sameboy_1.0.5+ds-1` for the guest architecture and stage it as `Cores/sameboy-1.0.5_libretro.so`. Verify the negotiated format during play. |
 | G01 | Steam game | Use Digimon Story Cyber Sleuth: Complete Edition (Steam app `1042550`). Check `app_digister/Digimon Story CS.exe` under the manifest's install directory. Pin the build and scene before comparing native Windows with Steam and Proton in the guest. Test gameplay, save and resume. |
 | G02 | Repack game | User supplies the authorized package. Test extraction, first launch, replay from a save and a second launch. |
-| P01 | Linux graphics controls | Check `glxgears` and `vkcube` separately, windowed and fullscreen. Record feature lists, buffer sharing and hardware encode. These are diagnostic, not game scores. |
+| P01 | Linux graphics | Check `glxgears` and `vkcube` separately, windowed and fullscreen. Record feature lists, buffer sharing and hardware encode. These are diagnostic, not game scores. |
+| P02 | SteamCMD | Use `fast --only steamcmd` for isolated startup and exit without credentials. This control needs network access. |
+| P03 | Steam desktop | Use `fast --only steam-libs` for offline 32-bit linkage. Check actual desktop startup and hardware output separately. |
 
 ## Protocol
 
@@ -139,4 +170,4 @@ Append one row per sample or unavailable case to the private ledger using the [r
 | `N/A` | The application itself does not offer this API or mode. Cite build evidence. A missing host feature is not N/A. |
 | `UNMATCHED` | Useful evidence exists but no comparable control. No parity claim is possible. |
 
-Absent rows mean **not run**. At round end account for every host, workload, API, lane and applicable mode. Log blocked groups explicitly with their affected cases. Record missing hosts, invalid runs and unresolved exclusions in [gaps](gaps.md). None counts as a pass.
+Absent rows mean **not run**. At round end account for every host, workload, API, lane and applicable mode. Log blocked groups explicitly with their affected cases. Record missing hosts, invalid runs and unresolved exclusions in the assigned task's notes. None counts as a pass.
