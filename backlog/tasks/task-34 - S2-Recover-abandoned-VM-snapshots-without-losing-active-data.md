@@ -4,6 +4,7 @@ title: 'S2: Recover abandoned VM snapshots without losing active data'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:31Z'
+updated_date: '2026-12-19T01:12:31Z'
 labels:
   - storage
 dependencies: []
@@ -27,3 +28,9 @@ Interrupted boots can leave large snapshots. Only the identity and pending-write
 - [ ] #1 Cancel before and after environment publication, reboot and reclaim only abandoned snapshots.
 - [ ] #2 Never unlink an active disk.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Windows recovered an interrupted snapshot in a private state directory after earlier crashes left 12.2 GB.
+<!-- SECTION:NOTES:END -->
