@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T12:49:48Z'
+updated_date: '2026-12-19T12:51:23Z'
 labels:
   - performance
 dependencies: []
@@ -43,3 +43,16 @@ Imported from c658f10: Open. Mac showed a roughly 1.4 ms fence wait on a light w
 
 At 4d33805, two private instrumented copies of the retained M4 package ran the same mGBA Ruby restoration and seven controller checkpoints with the 2263524 harness and g10 Layer setup. All seven game pictures matched the stored reference in each run. The second run showed PF-0 focused at 2400x1504 60 Hz, VRR off, in all seven samples. The guest reported Wayland DMA-BUF and a VA-API open without a CPU fallback warning, but the Mac renderer reached 3,180 and 3,240 full-size CPU texture uploads at the last paired encode checkpoints. The three capture resources were dedicated Vulkan image exports, not the window buffers handled by the existing IOSurface switch. Both trial disks passed guarded cleanup and the Mac was released. No production improvement or matched timing is claimed.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-29-mac-frame-transfer
+created: 2026-12-19T12:51:23Z
+
+---
+
+May I extend the Mac host renderer’s existing IOSurface support to compatible dedicated linear Vulkan image exports and their cross-context imports? I will test a private build before packaging. A required GPU transfer that cannot be established must fail explicitly rather than upload pixels on the CPU. No image or Punktfunk source changes are planned.
+
+---
+<!-- COMMENTS:END -->
