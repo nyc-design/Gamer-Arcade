@@ -1,0 +1,28 @@
+---
+id: TASK-44
+title: 'A6: Keep session state safe through faults and retries'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:38Z'
+labels:
+  - session
+dependencies: []
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L161
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 44000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Restart and cancellation tests do not exercise every failure across WebDAV and guest boundaries.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Verify guest restart reports loss, expired commands are refused, WebDAV outage retries safely and concurrent sessions remain separate.
+<!-- AC:END -->
