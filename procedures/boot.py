@@ -37,6 +37,23 @@ def write_descriptor(descriptor: dict) -> None:
     temporary.replace(descriptor_file)
 
 
+# STUB: boot_linux
+def boot_linux() -> None:
+    """Start or reconnect to the isolated Linux environment and publish its verified endpoint."""
+    # Refuse root execution and a missing host service. Never check the desktop user's Punktfunk as evidence of an isolated session.
+
+    # Serialize boot and shutdown in the agent state directory. Reuse a live instance only when its trusted endpoint and saved boot identity agree.
+
+    # Ask the host manager to start only the administrator-configured service for this UID. Never pass a command, image path or device list to a privileged launcher.
+
+    # Read the per-start address, SSH host key and instance identity from the protected host runtime directory. Reject stale data or an address outside the private management link.
+
+    # Pin the key before the first SSH connection. Verify the isolated boot ID, image version, writable state, user manager and Punktfunk as gamer.
+
+    # Publish the SSH descriptor atomically with user scope and return the stream address. On failure stop only the newly started instance, retaining recovery state if cleanup fails.
+    raise NotImplementedError
+
+
 if host_os == "Linux":
     # The machine is itself the environment. It is ready when the gamer user's Punktfunk runs.
     if run("systemctl", "--user", "is-active", "--quiet", "punktfunk-host.service", check=False).returncode != 0:

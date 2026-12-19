@@ -12,6 +12,21 @@ import platform
 
 from gamer_lib import *
 
+# STUB: shutdown_linux
+def shutdown_linux(force: bool) -> None:
+    """Stop the isolated Linux instance. The force flag allows stopping with pending mounts but never overrides identity checks."""
+    # Take the same lifecycle lock as boot and reread the saved endpoint. A missing instance is already stopped, not permission to power off the host.
+
+    # Match the protected instance identity and pinned SSH destination before inspecting the guest. Never target another user's service or a replacement instance.
+
+    # Check the guest user's active rclone units. Refuse pending mounts or an inconclusive mount check unless force was explicitly requested.
+
+    # Stop the fixed host service and verify that its processes, mount and endpoint disappeared. Keep the descriptor on failure so a retry can finish cleanup.
+
+    # Remove only the matching descriptor and report stopped. Never run the VM poweroff or PID kill path for a Linux endpoint.
+    raise NotImplementedError
+
+
 values = parameters()
 state = Path(os.environ["GAMER_STATE_DIR"])
 descriptor_file = state / "environment.json"
