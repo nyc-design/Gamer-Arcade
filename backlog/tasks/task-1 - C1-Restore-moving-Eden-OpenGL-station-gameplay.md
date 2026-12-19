@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T01:35:11Z'
+updated_date: '2026-12-19T02:01:50Z'
 labels:
   - compatibility
   - eden
@@ -50,4 +50,8 @@ Read project memories gamer-eden-zero-height-composite-2026-12-18 and gamer-eden
 Imported from c658f10: Partial. [Eden nightly](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#verification-record-2026-12-18) on Vulkan reached the station, moved, saved and restored on both hosts. [OpenGL remained black behind the overlays](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#station-gameplay-comparison-2026-12-18) across multiple gameplay intervals on both hosts. The composite lost the lit scene before encoding on [Windows](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-station-composite-inputs-2026-12-18) and [M4](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-station-composite-inputs-2026-12-18). On M4, [a failed vertex shader link](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-station-shader-installation-2026-12-18) left the previous program active. Windows also confirmed a failed link and stale stage. The [later OpenGL SPIR-V stall](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#station-submission-and-maintenance-decision-2026-12-18) is a separate failure.
 
 [M4 OpenGL SPIR-V](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#local-stream-forwarding-and-eden-opengl-2026-12-18) produced all 32 colored layers and continued drawing in one synchronous run. The station stayed banded. Eden issued invalid range and clear calls. Windows WSL retained 2.2 GiB after the build.
+
+December 19, 2026: Mac work is blocked. No new playable scene or production change. On 3726c5790d, M4 package ebfee51, image 57ff2d7 and loopback boot 08ee588, both restored OpenGL profiles contained no opengl.bin. With persistent shader caching confirmed off, Eden emitted the identical 1D compositor. High GPU accuracy, Accurate fence behavior and Safe DMA also left it unchanged. For the same guest shader hash, the fresh GL compilation recorded a zero handle at constant buffer 2 offset 0x20 and selected Color1D. The Vulkan shader queries and samples a single 2D texture at that slot and showed moving output. Why the GL handle is zero is not established. No supported fix found. Do not repeat either configuration or modify application shaders.
+
+Both GL sessions lost the Eden context at the 2816 MB Venus recording and object limit, despite clean runner exits. Vulkan peaked at 611 MB. Do not raise the limit. Host and guest libraries, HEVC streams, save integrity and shutdown were verified. The matching earlier hardware controls passed separately. All three new disks were reclaimed by the guard. See project memory gamer-task1-eden-compiled-null-handle-2026-12-19. A working OpenGL reference, movement, fresh playable restore and Windows verification remain outstanding. Windows G2 is separate. No Windows access used.
 <!-- SECTION:NOTES:END -->
