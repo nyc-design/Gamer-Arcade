@@ -4,6 +4,7 @@ title: 'A13: Verify LAN and remote tailnet streams'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:46Z'
+updated_date: '2026-12-19T01:12:46Z'
 labels:
   - session
   - blocked-at-import
@@ -27,3 +28,9 @@ A same-host loopback stream cannot establish a remote connection. An authorized 
 <!-- AC:BEGIN -->
 - [ ] #1 Verify same-network and remote streams, direct or relayed connection type, latency and rejoin after restart.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked pending authorized tailnet endpoint.
+<!-- SECTION:NOTES:END -->
