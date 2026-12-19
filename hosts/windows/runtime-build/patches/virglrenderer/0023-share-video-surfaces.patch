@@ -138,7 +138,7 @@ index f73f286..41736a2 100644
 
  /*
 diff --git a/src/venus/vkr_command_buffer.c b/src/venus/vkr_command_buffer.c
-index 70b4a23..823ef57 100644
+index 70b4a23..d072bd3 100644
 --- a/src/venus/vkr_command_buffer.c
 +++ b/src/venus/vkr_command_buffer.c
 @@ -4,6 +4,27 @@
@@ -149,7 +149,7 @@ index 70b4a23..823ef57 100644
 +#include "vkr_image.h"
 +#include "gamer_shared_image.h"
 +
-+/* OUTLINED: vkr_video_record_transfer */
++/* IMPLEMENTED: vkr_video_record_transfer */
 +/* Record an image ownership change in command. The source and destination families describe the barrier for image. */
 +static void
 +vkr_video_record_transfer(struct vkr_command_buffer *command, struct vkr_image *image,
@@ -448,10 +448,10 @@ index 035de43..09db196 100644
     (void)img;
  #endif
 diff --git a/src/venus/vkr_image.h b/src/venus/vkr_image.h
-index ed4842b..2c36e98 100644
+index ed4842b..ca5f188 100644
 --- a/src/venus/vkr_image.h
 +++ b/src/venus/vkr_image.h
-@@ -13,6 +13,15 @@ struct vkr_image {
+@@ -13,6 +13,16 @@ struct vkr_image {
  #ifdef _WIN32
     VkImage plain_image;
     VkImage host_image;
@@ -461,6 +461,7 @@ index ed4842b..2c36e98 100644
 +   uint32_t video_count;
 +   VkImage video_original;
 +   VkSemaphore video_timeline;
++   uint64_t video_last_signal;
 +   struct vkr_device *video_device;
 +   struct gamer_shared_image *video;
 +#endif
@@ -507,10 +508,10 @@ index b7c4420..42cecce 100644
     mtx_lock(&queue->vk_mutex);
 diff --git a/src/venus/vkr_video_submit.h b/src/venus/vkr_video_submit.h
 new file mode 100644
-index 0000000..9ffabc9
+index 0000000..678a8fa
 --- /dev/null
 +++ b/src/venus/vkr_video_submit.h
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,117 @@
 +#pragma once
 +#include "vkr_command_buffer.h"
 +#include "vkr_image.h"
@@ -522,7 +523,7 @@ index 0000000..9ffabc9
 +   struct vn_command_vkQueueSubmit2 *modern;
 +};
 +
-+/* OUTLINED: vkr_video_submit */
++/* IMPLEMENTED: vkr_video_submit */
 +/* Order the transfers in batch on the actual submitting queue. batch retains the original submit information and fence. */
 +static VkResult
 +vkr_video_submit(struct vkr_queue *queue, struct vkr_video_batch *batch)
@@ -555,6 +556,7 @@ index 0000000..9ffabc9
 +      vkr_log("video: too many shared images in one submission");
 +      return VK_ERROR_OUT_OF_HOST_MEMORY;
 +   }
++   struct vkr_image *views[VKR_VIDEO_MAX_IMAGES];
 +   struct gamer_shared_image *images[VKR_VIDEO_MAX_IMAGES];
 +   VkSemaphore waits[VKR_VIDEO_MAX_IMAGES], signals[VKR_VIDEO_MAX_IMAGES];
 +   VkPipelineStageFlags stages[VKR_VIDEO_MAX_IMAGES];
@@ -566,6 +568,7 @@ index 0000000..9ffabc9
 +      if (!image || image->base.type != VK_OBJECT_TYPE_IMAGE || !image->video ||
 +          image->video->serial != transfer->serial || image->video_device != queue->device)
 +         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      views[index] = image;
 +      images[index] = image->video;
 +      signals[index] = image->video_timeline;
 +   }
@@ -614,6 +617,7 @@ index 0000000..9ffabc9
 +   /* Publish a new release value only after successful submission and invalidate the source on ambiguous ownership or submission failure. */
 +   for (unsigned index = 0; index < transfers->count; index++) {
 +      if (result == VK_SUCCESS) {
++         views[index]->video_last_signal = next[index];
 +         images[index]->value = next[index];
 +         images[index]->released = transfers->items[index].release;
 +      } else {
@@ -627,10 +631,10 @@ index 0000000..9ffabc9
 +}
 diff --git a/src/venus/vkr_win32_video.h b/src/venus/vkr_win32_video.h
 new file mode 100644
-index 0000000..b841fdb
+index 0000000..976d7f4
 --- /dev/null
 +++ b/src/venus/vkr_win32_video.h
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,169 @@
 +#pragma once
 +#include "gamer_shared_image.h"
 +
@@ -638,7 +642,8 @@ index 0000000..b841fdb
 +static inline void
 +vkr_video_candidate(struct vkr_image *image, const VkImageCreateInfo *info)
 +{
-+   if (info->imageType != VK_IMAGE_TYPE_2D || info->mipLevels != 1 ||
++   if (info->tiling != VK_IMAGE_TILING_LINEAR ||
++       info->imageType != VK_IMAGE_TYPE_2D || info->mipLevels != 1 ||
 +       info->arrayLayers != 1 || info->samples != VK_SAMPLE_COUNT_1_BIT ||
 +       info->sharingMode != VK_SHARING_MODE_EXCLUSIVE || info->extent.depth != 1 ||
 +       (info->format != VK_FORMAT_B8G8R8A8_UNORM && info->format != VK_FORMAT_R8G8B8A8_UNORM) ||
@@ -663,13 +668,12 @@ index 0000000..b841fdb
 +   if (external) {
 +      image->video_info = *info;
 +      image->video_info.pNext = NULL;
-+      image->video_info.tiling = VK_IMAGE_TILING_LINEAR;
 +      image->video_info.queueFamilyIndexCount = 0;
 +      image->video_info.pQueueFamilyIndices = NULL;
 +   }
 +}
 +
-+/* OUTLINED: vkr_video_retire */
++/* IMPLEMENTED: vkr_video_retire */
 +/* Release the shared backing of image when its last owner finishes. */
 +static inline void
 +vkr_video_retire(struct vkr_image *image)
@@ -678,14 +682,21 @@ index 0000000..b841fdb
 +   if (!image->video)
 +      return;
 +   struct vkr_device *device = image->video_device;
-+   /* Retire outstanding operations before releasing the last texture and semaphore, including on device loss or disconnect. */
++   /* Guest work can finish before our extra signal submit. Wait only for this image's last signal at destruction. */
++   if (image->video_last_signal) {
++      VkSemaphoreWaitInfo wait = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO,
++         .semaphoreCount = 1, .pSemaphores = &image->video_timeline, .pValues = &image->video_last_signal};
++      VkResult result = device->proc_table.WaitSemaphores(device->base.handle.device, &wait, UINT64_MAX);
++      if (result != VK_SUCCESS)
++         vkr_log("video: failed to retire shared image signal: %d", result);
++   }
 +   device->proc_table.DestroySemaphore(device->base.handle.device, image->video_timeline, NULL);
 +   image->video_timeline = VK_NULL_HANDLE;
 +   gamer_image_release(image->video);
 +   image->video = NULL;
 +}
 +
-+/* OUTLINED: vkr_video_import_backing */
++/* IMPLEMENTED: vkr_video_import_backing */
 +/* Bind a dedicated image to shared storage. device owns image and allocation describes the guest memory request. */
 +static inline VkResult
 +vkr_video_import_backing(struct vkr_device *device, struct vkr_image *image,

@@ -176,12 +176,14 @@ index de52c16..ca3eaf4 100644
  /*
 diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
 new file mode 100644
-index 0000000..3f606ac
+index 0000000..b035cfe
 --- /dev/null
 +++ b/src/vrend/virgl_video_win32_direct.h
-@@ -0,0 +1,439 @@
+@@ -0,0 +1,443 @@
 +#pragma once
 +#include "virgl_direct_video.h"
++struct vrend_context;
++#include "vrend_video.h"
 +
 +/* The slot belongs to the codec, but the tracked sample can outlive the codec. */
 +struct gamer_video_slot {
@@ -273,7 +275,9 @@ index 0000000..3f606ac
 +        .InputWidth = 128, .InputHeight = 128, .OutputWidth = 128, .OutputHeight = 128,
 +    };
 +    UINT input = 0, output = 0;
-+    create_tracked_sample = (void *)GetProcAddress(GetModuleHandleW(L"mfplat.dll"), "MFCreateTrackedSample");
++    FARPROC factory = GetProcAddress(GetModuleHandleW(L"mfplat.dll"), "MFCreateTrackedSample");
++    _Static_assert(sizeof(factory) == sizeof(create_tracked_sample), "Windows function pointer size");
++    memcpy(&create_tracked_sample, &factory, sizeof(factory));
 +    bool ok = probe && create_tracked_sample &&
 +        SUCCEEDED(ID3D11Device_QueryInterface(device, &IID_ID3D11Device5, (void **)&modern)) &&
 +        SUCCEEDED(ID3D11DeviceContext_QueryInterface(g_vid.context, &IID_ID3D11DeviceContext4, (void **)&direct_context)) &&
