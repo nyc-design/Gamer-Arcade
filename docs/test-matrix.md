@@ -126,7 +126,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E02 | mGBA | Play a GBA scene. Keep the SHA-256 pinned official 0.10.5 ARM64 AppImage separate from the `d1ffd5840` development candidate. A moving intro or open pad handle does not prove controlled play. See C3. |
 | E03 | Mupen64Plus | Move through a 3D scene. Record the video plugin. |
 | E04 | Dolphin | Replay the same Pokémon Colosseum battle. |
-| E05 | Cemu | Use the SHA-256 pinned `2a7f632d2` nightly for the ARM64 guest and keep x86-64 `2.6-4` results separate. Verify the selected CPU mode, not just the ELF header or initialization message. Use the full bundled SDL3 identifier in the [player profile](arcade-status.md#cemu-controller-profile-2026-12-18). Reach a moving battle on each API. See C2. |
+| E05 | Cemu | Keep x86-64 `2.6-4` separate from the SHA-256 pinned ARM64 nightly `2a7f632d2`. Verify `CPU-Mode: 1 (gameprofile)` on x86-64 and the multi-core recompiler on ARM64. Use the full identifier from the package’s SDL library in the [player profile](arcade-status.md#cemu-controller-profile-2026-12-18). Restore the same registered save for [Single Battle at Ferrum Stadium](arcade-status.md#cemu-registration-and-battle-on-windows-2026-12-19) on each API. |
 | E06 | melonDS | Verify both DS screens together and in separate windows. |
 | E07 | DeSmuME | Use the same DS scene and check both screens. |
 | E08 | Azahar | Check both 3DS screens during movement. |

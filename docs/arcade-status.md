@@ -1,8 +1,20 @@
-# Arcade evidence log · 2026-12-18
+# Arcade evidence log · 2026-12-19
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
 **The matrix uses `21-loopback1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `08ee588`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Cemu registration and battle on Windows, 2026-12-19
+
+For TASK-3 (C2/E05), the Windows guest reached a controllable Pokkén Tournament v64 battle on both OpenGL and Vulkan. Runner `9939b02` changes the isolated x86-64 test profile for Cemu `2.6-4`, not the shared image, driver or application. The trials used g10 `57ff2d7`, runtime `52fe127` with its loaded renderer verified, the unchanged `21-loopback1` procedures (`8b2bcf5`), 5,120 MiB and a 2400×1504 HEVC stream at 60 Hz.
+
+**Registration.** At `b3963da` the Vulkan application reported signal 11 on stderr after face selection. The Cemu log still reported `CPU-Mode: 3` despite the legacy text setting. The stack points to file handling. [Cemu fixed a race in a filesystem callback](https://github.com/cemu-project/Cemu/commit/783d88a892) after 2.6, but the stack alone does not prove that race caused this crash. The numeric `cpuMode = 1` selected the single-core recompiler, not the interpreter. The game accepted the offline test name, passed face selection and partner selection, and wrote a new save. Recheck the default mode on a future package before retaining the profile.
+
+**Fresh sessions.** Two clean guests at `9939b02` independently restored all seven files by digest. Both reached the Ferrum map without registration. A private 24-binding GamePad profile used the broker and controlled keyboard input instead of continuously confirming menu items. Both runs entered Single Battle at Ferrum Stadium, paused on command and resumed. OpenGL showed a critical hit. Vulkan reached Battle Results and wrote a changed save. Both exports matched their guest hashes. Both applications remained live until the harness stopped them and exited zero. The Vulkan journal search also matched `coredump` five times without a signal number. The search alone cannot establish whether a process crashed.
+
+**Delivery.** The game used Zink over Venus for OpenGL and selected Venus on Radeon for Vulkan. Each session reported direct Wayland DMA-BUF capture, one VA-API encoder open and no reported CPU path. QEMU used the video engine. The closest central picture matches in the decoded stream appeared in order for eight OpenGL and fourteen Vulkan captures. These are functional observations, not a visual parity score or a latency measurement. Windows System activity during Vulkan boot excludes that run from timing. The controller and input driver remain private test equipment. Neither the ARM64 package nor the [M4 failure](#cemu-image-request-2026-12-18) changed.
+
+**Native control.** Windows Cemu 2.6 and the x86-64 guest both selected CPU mode 1 and Radeon. The Vulkan format query returned the same limits on both paths: 16384×16384×1, 15 levels and 2,048 layers. In both startup traces, image 37 requested 480×288×1, format `B10G11R11_UFLOAT_PACK32`, flags `0x8`, usage `0x17`, one layer and ten levels. Both created views covering levels 0–9 and separate views of levels 0, 3 and 4. This extent permits only nine levels (0–8). The driver accepted the invalid request on both paths. This does not justify raising the limit or clamping the image or view in Venus. The M4 nightly used different usage flags. Native startup was not a native gameplay or performance comparison.
 
 ## Gameplay handoff, 2026-12-18
 
