@@ -1,22 +1,26 @@
 ---
 id: TASK-3
 title: 'C2: Get Cemu through avatar registration into battle'
-status: In Progress
+status: In Review
 assignee:
   - '@task-3-cemu-registration'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T02:28:49Z'
+updated_date: '2026-12-19T03:01:05Z'
 labels:
   - compatibility
   - cemu
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L82
+  - https://github.com/nyc-design/Gamer-Arcade/pull/76
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#workloads
 modified_files:
+  - AGENTS.md
+  - docs/arcade-status.md
+  - docs/test-matrix.md
   - testing/matrix/run.py
   - testing/matrix/test_run.py
 priority: high
@@ -31,9 +35,9 @@ A mapped pad advances the introduction. Windows exits during face selection on b
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Confirm the appropriate recompiler, texture dimensions, mip and view limits against native.
-- [ ] #2 Play the same Wii U scene with correct moving output on each supported API.
-- [ ] #3 Pass avatar registration and demonstrate a moving battle with working controls, a real save and fresh reload.
+- [x] #1 Confirm the appropriate recompiler, texture dimensions, mip and view limits against native.
+- [x] #2 Play the same Wii U scene with correct moving output on each supported API.
+- [x] #3 Pass avatar registration and demonstrate a moving battle with working controls, a real save and fresh reload.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +62,12 @@ Windows b3963da, g10 57ff2d7, runtime 52fe127, loopback digest 8b2bcf5, Cemu x86
 Pushed 9939b02. Matrix setup stages the supported numeric CPU profile for the x86-64 E05 fixture only. Both API selections and ARM64 isolation are covered by the new regression. Linux passed 36 tests. Windows passed 34 with two Linux-only skips. No shared image or driver change.
 
 At 9939b02 the Windows OpenGL guest restored all seven post-registration files by digest and loaded the Ferrum map without registration. With the mapped broker and controlled guest keyboard it entered Single Battle at Ferrum Stadium, reached Field Phase, recorded a critical hit and paused and resumed on command. The decoded HEVC center matched the eight guest pictures in order. Direct Wayland DMA-BUF and QEMU video-engine activity were observed. No production image change or native match claimed.
+
+Windows 9939b02 also restored the registered save in a fresh Vulkan guest and reached Battle Results at Ferrum Stadium. The 14 closest decoded HEVC scene matches appeared in order. Pause, resume and save export succeeded. Native Windows Cemu 2.6 and guest 2.6-4 both selected CPU-Mode 1 on Radeon. Both requested 480x288x1 with ten levels at Vulkan image 37, views 0 through 9 and individual levels 0, 3 and 4. Both accepted it even though this extent permits only nine levels. No limit was relaxed. Equipment released. Reuse the private evidence in gamer-cemu-windows-battle-2026-12-19. The separate M4 issue, human visual review and matched performance remain outside the Windows result.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #76 at 1102cdd stages the numeric single-core recompiler setting in the isolated x86-64 E05 test profile. The ARM64 nightly and shared platform are unchanged. On Windows, registration wrote a real save. Two new guests restored it and played a controlled moving Single Battle over OpenGL and Vulkan. Native and guest image and view calls agreed. The matrix suite passed 36 tests on Linux and 34 on Windows, with two Windows skips. Functional Windows evidence only. The user reviews and merges.
+<!-- SECTION:FINAL_SUMMARY:END -->
