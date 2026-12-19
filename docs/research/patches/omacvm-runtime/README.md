@@ -30,6 +30,8 @@ On the pinned OmacVM revision, `OMACVM_VK_WINDOWS=iosurface` covers window buffe
 
 Each texture pair has a one-buffer pool. A write requires the same IOSurface back from that pool. Destroying the video handle cannot unlock a picture that an encoder job still owns. Two consecutive complete inline uploads can replace both planes with fresh charged storage, but a partial update cannot. This distinction lets the pinned pipeline test submit three pictures before a fence without changing an earlier frame. The old textures stay alive until the last reference is released. Retire the patch when the pinned renderer supports direct submission, protects busy storage and passes the [ownership checks](#encoder-ownership-check) and gameplay without a plane copy.
 
+For bitrate streams, the guest already sets the frame cadence. The Mac overlay follows the native Punktfunk v0.49.0 VideoToolbox settings in `crates/host/pf-encode/src/enc/macos/videotoolbox.rs`: turn off `RealTime` and prioritize encoding speed. This avoids a second pacing delay without enabling low-latency rate control, which can drop frames the guest expects back. Constant-QP sessions retain the pinned settings. Retire the override when the unmodified renderer matches the [gameplay timing](../../../arcade-status.md#mac-bitrate-encoder-latency-2026-12-19) without drops or image regressions.
+
 ## B2 regression check
 
 Run the unmodified OmacVM video tests from the retained build directory. Set `runtime` to the absolute path of a separate signed runtime copy. The loader trace must identify that copy, not the installed renderer. The threaded case deliberately delays the picture copy beyond the decoder timeout. A valid final picture alone is not a pass.

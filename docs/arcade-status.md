@@ -4,6 +4,25 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Mac bitrate encoder latency, 2026-12-19
+
+The M4's VideoToolbox session requested real-time pacing even though the guest already paced submissions. An instrumented 2400×1504 HEVC replay measured 14.10 ms median and 18.21 ms p95 from submission to the VideoToolbox callback. The render fence and callback delivery each took less than 0.03 ms at the median. The [bitrate settings](research/patches/omacvm-runtime/README.md#mac-capture-images) reduced submission-to-callback time to 5.01/5.34 ms without low-latency rate control. Neither the image nor Punktfunk changed.
+
+The full M4 package at `faefa3d` passed the pinned build, both modes of the B2 encode and decode checks, all six ownership cases and the 1080p crop check. The comparison used uninstrumented packages, the same g10 guest with 4 GiB of RAM, mGBA 0.11-9234, the same restored save, timed controller inputs, one 60 Hz output and the stock probe. All eight game captures matched byte for byte. Both applications exited zero. The loaded package files matched, and the post-disconnect journal reported Wayland DMA-BUF, one VA-API open and no fallback.
+
+The table uses the stock probe's per-picture host times over 60 seconds starting 30 seconds after the first timed picture. Each cell shows median / p95 in milliseconds. The host total runs from capture to send, not to display. Each stage has its own distribution.
+
+| Mac package | Timed pictures | Queue | Encode | Host total |
+| --- | ---: | ---: | ---: | ---: |
+| `19c3003` | 3,481 | 1.93 / 2.91 | 19.70 / 37.64 | 21.86 / 40.48 |
+| `faefa3d` | 3,536 | 1.61 / 2.19 | 6.88 / 7.71 | 8.58 / 9.97 |
+
+The original 38.60/57.03 ms result was whole-connection capture to receipt, not host processing. The stock probe estimates the clock offset at connect. On fresh boots, the guest monotonic clock changed rate relative to its raw clock. Some runs reported receipt before send or lost most timing samples. The probe excludes nonpositive capture-to-receipt samples and clamps negative transport estimates to zero. Even the controller comparison above has incomplete timing coverage. Do not score a latency delta across those clocks. The new package's 60 Hz controller run recorded 5,785 frames, zero mismatches and 5,784 timing reports. Its whole-connection capture-to-receipt estimate was 11.73/13.16 ms.
+
+Decoding every fifteenth picture of the new 60 Hz stream produced 386 observations. There were 22 transitions between the two reference poses. The same eight controller checkpoints matched at 120 and 165 Hz, and both runs exited zero with no reported mismatches. The 60-second host median / p95 was 8.80 / 9.95 ms at 120 Hz and 8.62 / 10.01 ms at 165 Hz. Over the whole connection, including setup, host p95 was higher at 20.69 and 19.00 ms respectively. The game ran at normal speed. The output settings do not establish 120 or 165 unique pictures per second.
+
+Separate runs using mGBA's scripting window reported two signal 11 exits on shutdown with the new package. An instrumented control without the change exited on signal 6. The cause is unverified. These are not clean gameplay passes. No native stream or matched throughput ratio is established.
+
 ## Direct Mac encoder input, 2026-12-19
 
 The M4 package built at `19c3003` with the [Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) passed the prerequisite check and the full pinned build. The first build at `638497d` failed the upstream `b-window` case because the new generic allocation log no longer identified successful window allocations. The replacement keeps window and image reports separate. The unchanged case passed on both drivers. All eight cross-context pixel tests passed on the incremental renderer before the logging correction.
