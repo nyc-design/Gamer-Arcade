@@ -957,10 +957,29 @@ index 01f4a0c..de52c16 100644
   * the encode implementation in one contiguous block at the bottom of the
   * file so the decoder path can ignore it, but fill_caps / create_codec /
 diff --git a/src/vrend/vrend_decode.c b/src/vrend/vrend_decode.c
-index 7774a25..b8ad2cb 100644
+index 7774a25..de60bba 100644
 --- a/src/vrend/vrend_decode.c
 +++ b/src/vrend/vrend_decode.c
-@@ -2031,6 +2031,8 @@ static const vrend_decode_callback decode_table[VIRGL_MAX_COMMANDS] = {
+@@ -1929,7 +1929,7 @@ static int vrend_decode_end_frame(struct vrend_context *ctx,
+    return 0;
+ }
+
+-#else
++#endif /* ENABLE_VIDEO */
+
+ static int vrend_unsupported(struct vrend_context *ctx,
+                                     const uint32_t *buf,
+@@ -1941,9 +1941,6 @@ static int vrend_unsupported(struct vrend_context *ctx,
+    return EINVAL;
+ }
+
+-#endif /* ENABLE_VIDEO */
+-
+-
+ typedef int (*vrend_decode_callback)(struct vrend_context *ctx, const uint32_t *buf, uint32_t length);
+
+ static int vrend_decode_dummy(struct vrend_context *ctx, const uint32_t *buf, uint32_t length)
+@@ -2031,6 +2028,8 @@ static const vrend_decode_callback decode_table[VIRGL_MAX_COMMANDS] = {
     [VIRGL_CCMD_END_FRAME] = vrend_unsupported,
  #endif
     [VIRGL_CCMD_GET_PIPE_RESOURCE_LAYOUT] = vrend_decode_get_pipe_resource_layout,
