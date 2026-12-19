@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T06:58:16Z'
+updated_date: '2026-12-19T07:05:41Z'
 labels:
   - platform
   - blocked-at-import
@@ -38,6 +38,8 @@ Exposing a device node alone left the image without usable GPU access. The headl
 1. Confirm the private display choice and an authorized Linux GPU host before changing dependencies. Test a private Cage parent for Hyprland against the real image. Require GPU buffer sharing and unmodified Punktfunk without a host desktop.
 2. Scope the launcher to hosts/linux and the shared image services. Use a read-only root, private user, mount, PID and network namespaces, private home, runtime, bus and audio, and narrowly delegated resources. Leave the agent connection to TASK-41.
 3. Test startup failures, interruption, session separation and teardown. Verify OpenGL and Vulkan pixels, native hardware encoding, streamed movement, controls, audio and fresh save restoration on amd64 and arm64. Do not claim coverage from an offscreen check.
+
+The user approved replacing the permanent per-attempt budget charge with cumulative estimated usage. Keep a full reservation while a VM could be running. Settle verified runs only, include network usage, preserve the audit trail, and stop before any more launches for handoff.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
