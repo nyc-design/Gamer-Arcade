@@ -1,10 +1,11 @@
 ---
 id: TASK-4
 title: 'G2: Restore the first Windows draw and hardware query results'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T01:12:07Z'
+updated_date: '2026-12-19T03:14:46Z'
 labels:
   - graphics
 dependencies: []
