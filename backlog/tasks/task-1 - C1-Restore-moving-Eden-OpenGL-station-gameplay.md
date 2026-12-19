@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T02:34:16Z'
+updated_date: '2026-12-19T02:53:30Z'
 labels:
   - compatibility
   - eden
@@ -42,6 +42,8 @@ I own Mac compatibility work only. I will check how the restored profile and the
 Reopen the investigation at the user’s request. Check public Eden documentation, issues and related fixes, trace the official OpenGL calls and their guest and host implementations, and distinguish advertised support from observed behavior. Focus on identifying a concrete shared defect before changing any code.
 
 Check whether maintained Mesa queue controls prevent the separate Venus recording refusal under sustained OpenGL work. Verify the actual extension list and function resolution on the same guest.
+
+Privately test early release of stale Zink query references on query reuse. Require a separate regression and the same live station scene. Do not change either host limit or ship a settings override.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -60,4 +62,6 @@ December 19, 2026: Mac work is blocked. No new playable scene or production chan
 Both GL sessions lost the Eden context at the 2816 MB Venus recording and object limit, despite clean runner exits. Vulkan peaked at 611 MB. Do not raise the limit. Host and guest libraries, HEVC streams, save integrity and shutdown were verified. The matching earlier hardware controls passed separately. All three new disks were reclaimed by the guard. See project memory gamer-task1-eden-compiled-null-handle-2026-12-19. A working OpenGL reference, movement, fresh playable restore and Windows verification remain outstanding. Windows G2 is separate. No Windows access used.
 
 December 19, 2026: The M4 API audit of 3726c5790d observed 118 of 196 OpenGL commands through pass 108 on GL 4.6 compatibility. Both stages linked. The original program pair stayed bound while the input changed from 1×1 to 1920×1080. The size query still used a separate 1D texture. The Vulkan cache for the same guest shader records three variants. The first also sees a null 1D handle, but two later variants see the real 2D handle. The OpenGL graphics key in gl_shader_cache.cpp:372–407 does not distinguish these inputs. Both GLSL and SPIR-V explicitly generate a zero height for 1D. These results rule out a missing GL entry point as the source of the zero height. The public Eden tracker has separate OpenGL defects but no matching report found. Both short captures passed hardware controls, library checks and save integrity. Peaks were 2078 MB GL and 421 MB Vulkan. Longer GL runs still lose the context. Keep the 2816 MB limit.
+
+The extended M4 capture resolved 196/196 entry points and used 131 across 31,926,197 calls through pass 720. No extension-only call was used. The 303 reported extensions include GL_ARB_gl_spirv, GL_ARB_shader_viewport_layer_array and GL_ARB_multi_bind. The guest requested 32,960 live occlusion slots against 32,768 available when vkCmdBeginQuery lost the Venus context. Synchronous queue submission kept host recordings under 1 GB but did not correct the zero-height compositor. A separate title-only capture failed the controller precondition and is not a gameplay result.
 <!-- SECTION:NOTES:END -->
