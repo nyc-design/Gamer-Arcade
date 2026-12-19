@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T06:21:11Z'
+updated_date: '2026-12-19T06:41:56Z'
 labels:
   - graphics
 dependencies: []
@@ -78,6 +78,8 @@ All three checks are proved for the test candidate only. The installed Windows V
 December 19: The M4 gameplay check passed on runner 2263524 with g10 57ff2d7, Layer 5f84ebf and host ebfee51. Official mGBA d1ffd5840 accepted controller input, moved and saved. A fresh guest restored only the new 131088-byte save and exported identical bytes. All seven reload frames matched the TASK-2 reference pixel for pixel. Moving left and returning, opening and closing the menu, and turning off the shader restored the post-save picture. Verified candidate libraries, clean journal, exit 0, DMA-BUF and VA-API, and moving decoded 2400x1504 HEVC in both sessions. Interactive samples are not benchmarks. Both disposable disks were reclaimed after clean shutdown. The Mac is released. The Windows gameplay check is still required before promoting Layer. No release change yet.
 
 Correction: PR #79 merged on main at e80cfa3 while the M4 check finished. The independent Windows TASK-2 mGBA save, fresh reload and moving hardware video used exactly g10 57ff2d7, renderer 52fe127, Layer 5f84ebf and the single process-local 25.8.1 implementation. Reuse that evidence for the second gameplay check. Windows remains reserved by the user, so do not run live Windows validation yet.
+
+Pushed 30f6711 and fa8de71 on task-4-windows-draw. The g11 recipe in image/Dockerfile takes the exact 0009 and 0010 patches from 57ff2d7 and Layer 0011 and testing/image/spirv_layer.py from 950d515. Removed only the two WSL D3D12 patches. Individually checked the new patches and applied all eight in order to Mesa 26.3.2 with zero fuzz. Updated the Mesa workflow to avoid overwriting packages. Both package jobs started in run 50454443043. The boot procedure now checks one point in a fresh guest, 24 preserved neighbours and one sample. A local compatibility package is hash checked and selected only for QEMU. Version strings are not used. The matrix runner and tests use 21-draw1. Updated the contract, release instructions, evidence and test matrix. Passed 12 image tests, 15 lifecycle tests, 42 matrix tests and V-NOC checks. Signed and verified the 13 generated scripts with the mock key. Host checks for the new launcher were simulated. Still need the completed g11 packages, local images and live admission on Windows. No Windows use until the user grants it.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
