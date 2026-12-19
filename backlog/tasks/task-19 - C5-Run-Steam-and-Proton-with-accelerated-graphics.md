@@ -1,11 +1,11 @@
 ---
 id: TASK-19
 title: 'C5: Run Steam and Proton with accelerated graphics'
-status: In Review
+status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T12:15:32Z'
+updated_date: '2026-12-19T12:19:37Z'
 labels:
   - compatibility
 dependencies: []
@@ -77,6 +77,8 @@ PR 82 at 8cf7b5b removes the Windows renderer device registration limit and keep
 PR 82 at 8cf7b5b passed the worker and native Windows CI jobs. The test host loaded the new renderer and passed all four hardware graphics controls. Correction: the renderer appends to its log across boots. The old DirectX 9 trial added six full-table warnings, not thirteen. The new trial added none. With official Proton 10.0-4 the helper created a D3D11 level 11_0 device on Venus. The game setup still crashed at the same driver offset. This is not a DirectX gameplay pass.
 
 Verified PR 82 merge 05ce2eab on origin/main. With Proton 10.0-4 and the same tested renderer, Windows loaded the verified process-only AMD 24.3.1 driver instead of 25.8.1. All four graphics controls passed and the new log segment added no device-limit warnings. At 12:07:17 UTC on December 19, QEMU faulted in amdvlk64.dll (c0000005 at 0x1e5d5f) during Steam DirectX setup, before Civilization V ran. The crash journal was preserved. No test processes or listeners remained.
+
+The user requires playable Civilization V before closure. The PR 82 summary describes the first change only. Trace the setup crash, distinguish renderer and guest behavior from a host defect, then verify a playable turn with hardware rendering, streamed video and real input.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
