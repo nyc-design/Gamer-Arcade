@@ -1,16 +1,17 @@
 ---
 id: TASK-46
 title: 'A8: Protect rollback assets during authorized host cleanup'
-status: In Progress
+status: In Review
 assignee:
   - '@task-46-trial-storage'
 created_date: '2026-12-19T01:12:40Z'
-updated_date: '2026-12-19T04:45:15Z'
+updated_date: '2026-12-19T05:03:18Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L163
+  - https://github.com/nyc-design/Gamer-Arcade/pull/77
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -26,8 +27,8 @@ Trial disks and build processes can occupy resources after shutdown. Approval fo
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Preserve rollback assets.
-- [ ] #2 Only tidy confirmed obsolete artifacts with permission.
+- [x] #1 Preserve rollback assets.
+- [x] #2 Only tidy confirmed obsolete artifacts with permission.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -44,4 +45,14 @@ December 18 handoff: Read gamer-windows-build-recovery-and-firewall and gamer-ma
 Imported from c658f10: Partial. Windows Docker builds completed, but [WSL retained memory after export](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#local-stream-forwarding-and-eden-opengl-2026-12-18). [M4 test disks](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#private-trial-storage-2026-12-18) accounted for 65.71 GiB of reclaimed space.
 
 [Private trial cleanup](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#private-trial-storage-2026-12-18) reclaimed 65.71 GiB across 38 test identities. The installed agent was unaffected.
+
+Windows on December 19: With user authorization, removed 58 obsolete mock disks totaling 134.51 GiB. Verified 885 identity and configuration backups and the g9 and g10 image hashes. The original Eden station and both Cemu saves still matched. Kept all 37 other disks and all recordings. Offline inspection found 118.6 GiB allocated to the main Docker disk, which is not a measure of reclaimable cache. Nothing was pruned. Docker, WSL guests and game processes were inactive at handoff. No Mac access.
+
+PR 77 changes testing/matrix/run.py, testing/matrix/test_run.py, AGENTS.md, docs/test-matrix.md and docs/arcade-status.md. At b404d21 all 39 matrix tests passed on Linux. Windows passed 37 and skipped two. Eden preflight was ready with no VM launched. A separate private driver was verified on a synthetic ext4 trial, including negative cases. eb72627 adds the evidence record only.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The shared matrix now checks the writable volume for 32 GiB of free space. The private Windows harness also reclaims newly created disposable disks only after clean shutdown and verified recovery. The cleanup raised free space from 15.83 to about 150 GiB. No protected disk, recording or Docker volume was deleted. PR 77 awaits user review and merge.
+<!-- SECTION:FINAL_SUMMARY:END -->
