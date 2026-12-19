@@ -1,11 +1,11 @@
 ---
 id: TASK-2
 title: 'C3: Make mGBA gameplay work with shared graphics libraries'
-status: In Progress
+status: In Review
 assignee:
   - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T05:45:28Z'
+updated_date: '2026-12-19T06:11:40Z'
 labels:
   - compatibility
   - mgba
@@ -13,6 +13,7 @@ dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L83
   - https://github.com/nyc-design/Gamer-Arcade/pull/78
+  - https://github.com/nyc-design/Gamer-Arcade/pull/78#issuecomment-7862138189
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -37,7 +38,7 @@ The M4 can display a moving intro with isolated guest GL dispatch, but the offic
 <!-- AC:BEGIN -->
 - [x] #1 Verify context creation and sustained GBA gameplay using the pinned AppImage.
 - [x] #2 Confirm clean exit, correct rendering and shader placement.
-- [ ] #3 Verify mapped Start, controlled play, save and fresh reload on M4 and check Windows x86-64.
+- [x] #3 Verify mapped Start, controlled play, save and fresh reload on M4 and check Windows x86-64.
 - [ ] #4 Any production graphics dispatch works across applications without a global library override or a capability cap.
 <!-- AC:END -->
 
@@ -67,4 +68,25 @@ On December 19 the unmodified official d1ffd5840 ARM64 development AppImage reac
 The direct controller now works on the M4 development build. With an explicit gba.input.SDLC section and no pad-to-keyboard mapping, Start reached Continue. Direct A loaded the save, D-pad Up and Down reproduced the exact two previously recorded positions, Start opened the exact in-game menu, and B dismissed it. D-pad Right moved the player before a second native save. The new save differed from the original, the guest exited with code 0 and all 21 samples loaded guest graphics libraries. The stable 0.10.5 input driver uses SDLB instead of SDLC. Do not represent the development controller profile as a stable fix.
 
 PR 78 on task-2-mgba (5cda9d4) integrates the approved ARM64 development build as the separate mgba-dev case. I tested the actual runner at 878905b on the M4, with the same 21-loopback1 procedures, 57ff2d7 guest and ebfee51 host. The integrated profile supplied the game copy, controller bindings and guest GL directory. The interactive test supplied the previous native save and raw input. Direct Continue, horizontal motion, menu controls, exact restoration, tint placement, intact save, loaded libraries, 2400 by 1504 hardware HEVC and exit 0 passed. No Venus refusal occurred. All 42 matrix tests passed on Linux. The Mac passed 40 with two Linux-only skips. The Mac is released and all new guest disks were recovered through the guard. Windows remains on hold pending user authorization. No shared production dispatch was enabled. TASK-26 still needs cross-application validation.
+
+PR 78 merged as 2263524 before the Windows check. The follow-up on task-2-mgba at f4a0f79 is not part of that merge. The desktop ran 10761e6 with the .AppImage suffix recorded in f4a0f79. The unmodified official x86-64 build matched the M4 revision d1ffd5840. Both Windows sessions used TASK-4’s process-local AMD 25.8.1 and g10 Layer setup. QEMU and application library checks passed. Controller input produced a native 131,088-byte save. Continue in a fresh guest and profile reproduced the original scene and the position after moving up pixel for pixel. Moving back restored the original. The shader changed only x=72..2327, y=0..751. Decoded HEVC showed Continue, the tinted scene and both positions. Both sessions used hardware capture and encode, and the restored application exited with code zero. Both guest disks passed guarded recovery. The PC is released. Windows passed 40 tests with two skips. Linux passed 42. No performance or installed-driver result is claimed.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-2-mgba
+created: 2026-12-19T06:11:40Z
+
+---
+
+Should TASK-26 own production graphics selection under criterion 4? The Windows follow-up needs a merge decision because PR 78 already merged.
+
+---
+<!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The official mGBA development build now has separate ARM64 and Windows x86-64 pins on the task branch. Direct controls, save, fresh reload, shader placement and hardware video passed on both tested configurations. PR 78 merged the ARM64 work. The Windows follow-up is pushed for review. Production selection remains unchanged, so criterion 4 has not been demonstrated across applications.
+<!-- SECTION:FINAL_SUMMARY:END -->
