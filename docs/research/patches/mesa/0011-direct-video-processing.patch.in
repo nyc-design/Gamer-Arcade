@@ -1,0 +1,56 @@
+diff --git a/src/gallium/frontends/va/direct_video.h b/src/gallium/frontends/va/direct_video.h
+new file mode 100644
+--- /dev/null
++++ b/src/gallium/frontends/va/direct_video.h
+@@ -0,0 +1,29 @@
++#pragma once
++
++/* STUB: vlVaRegisterEncodeTargets */
++/* Associate targets with an encode context on drv. count is the number of VA surface IDs in targets. */
++static VAStatus
++vlVaRegisterEncodeTargets(vlVaDriver *drv, vlVaContext *context,
++                          const VASurfaceID *targets, int count)
++{
++   /* Keep the existing behavior unless the driver offers direct video processing for this encode context. */
++
++   /* Resolve the declared render targets under the VA handle lock and reject duplicate ownership or an invalid target. */
++
++   /* Track live surface objects rather than recyclable VA IDs and undo registrations on failed creation or destruction of either owner. */
++   return VA_STATUS_ERROR_OPERATION_FAILED;
++}
++
++/* STUB: vlVaProcessEncodeTarget */
++/* Process src for a registered encoder surface dst using the VA processing parameters in request. */
++static VAStatus
++vlVaProcessEncodeTarget(vlVaSurface *dst, struct pipe_video_buffer *src,
++                        const struct pipe_vpp_desc *request)
++{
++   /* Route only registered targets to the encoder driver and leave ordinary video processing on the existing path. */
++
++   /* Reject unsupported operations directly instead of letting the generic compositor retry a failed direct conversion. */
++
++   /* Attach the conversion fence to the target for vaSyncSurface and propagate failure before the caller returns the source. */
++   return VA_STATUS_ERROR_OPERATION_FAILED;
++}
+diff --git a/src/gallium/drivers/virgl/virgl_direct_video.h b/src/gallium/drivers/virgl/virgl_direct_video.h
+new file mode 100644
+--- /dev/null
++++ b/src/gallium/drivers/virgl/virgl_direct_video.h
+@@ -0,0 +1,17 @@
++#pragma once
++
++/* STUB: virgl_process_encode_target */
++/* Use codec to convert src into request->dst. The output fence in request covers conversion rather than compression. */
++static int
++virgl_process_encode_target(struct pipe_video_codec *codec, struct pipe_video_buffer *src,
++                            const struct pipe_vpp_desc *request)
++{
++   /* Install this callback only after negotiating the direct video capability with the renderer. */
++
++   /* Require an imported RGB resource and an NV12 encoder target with supported regions, color descriptions and processing flags. */
++
++   /* Emit the version, codec, source resource, target handle, crop, visible output bounds, matrix and ranges in the agreed wire order. */
++
++   /* Retain the source in the submission and replace the previous target fence only with the result of a successful flush. */
++   return -1;
++}
