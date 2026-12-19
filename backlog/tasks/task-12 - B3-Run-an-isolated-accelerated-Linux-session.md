@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T07:18:04Z'
+updated_date: '2026-12-19T07:35:42Z'
 labels:
   - platform
   - blocked-at-import
@@ -64,6 +64,8 @@ Branch task-12-linux-session at e6a644d preserves the corrected trial. Reproduce
 TASK-12 stays in progress. The next check needs an authorized Linux GPU machine with private namespaces. Verify native sharing, separate Hyprland output and actual hardware streaming. Input, audio, saves, reload and session teardown remain open on both architectures. No PR yet.
 
 The user approved cumulative cost accounting. Commit be003cc on task-12-linux-session updates the Spot coordinator, startup script, tests and instructions. The full hold stays in place until teardown and transfer evidence are available. Checked both previous runs against operations, network counters and resource inventories. Preserved the original entries and appended settlements privately. All 46 matrix tests passed. The startup exit handler emitted the transfer counter and preserved both success and failure locally. No new VM was launched. Use the updated branch and private campaign memory, not the previous attempt-count rule. The desktop hardware checks remain open. The user requested a compaction checkpoint before continuing.
+
+The user resumed the approved campaign after compaction. Branch task-12-linux-session at 7ef372f includes main at be7a6a4. The T4 ran the isolated UID 1000 process with no effective capabilities or new privileges. The first desktop-only run could not see the render node. Reproduced the root-only /dev/dri directory with an unprivileged local control. Explicit directory permissions restored access without changing device permissions. A separate trial failed at the read-only image mount. Added a readiness wait. The desktop path skips device-only probes entirely. Updated testing/matrix/linux-spot.sh, linux-cage.sh, linux_spot.py, test_run.py and docs/test-matrix.md. All 46 matrix and 12 image tests passed. GPU session acceptance remains open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
