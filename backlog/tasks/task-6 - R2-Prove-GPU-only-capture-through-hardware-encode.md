@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T13:18:28Z'
+updated_date: '2026-12-19T13:31:21Z'
 labels:
   - release
 dependencies: []
@@ -43,4 +43,6 @@ Trace Windows capture buffers from guest export through host import, conversion 
 Imported from c658f10: **Open.** Direct Wayland capture and moving hardware HEVC passed on M4 and Windows. Intermediate CPU copies are not excluded. Linux hardware encoding is unverified.
 
 [Windows game capture](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-game-capture-2026-12-18) and the [M4 package](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-package-and-stream-2026-12-18) showed direct capture and moving hardware HEVC.
+
+Windows capture audit on 4d33805 with the PR 82 renderer: the recorded gameplay used WGL interop on the same adapter, without the optional pitch correction. Patch 0013 lines 568 and 599 copy Y and UV into GL interop textures and draw them again into the D3D11 NV12 texture. The encoder wraps that last texture at line 622. This is not a zero-copy path. Upstream Windows renderer HEAD matches the pinned e80354b. A native Windows control verified direct GPU BGRA-to-NV12 conversion into the exact texture wrapped by Media Foundation at 2400x1504 and 1920x1080 using synthetic black, white and black. A separate readback was used only as the test oracle. The approved GPU reports D3D11 BGRA import support in Vulkan but only sampled NV12 in the tested combinations. Live producer identity, synchronization, color correctness and per-frame transfers are not yet proven. Review the guest and renderer scope before changing the video interface.
 <!-- SECTION:NOTES:END -->
