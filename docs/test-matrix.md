@@ -43,7 +43,7 @@ Preserve `.trial/`, retained disks, source archives and rollback assets includin
 
 ### Shared graphics controls
 
-For G2, run `python3 -B testing/image/query_results.py` in a fresh process with no warm-up clear. Run `python3 -B testing/image/texel_views.py` separately. Both print the renderer. For B3, compile `cc -std=c11 -Wall -Wextra -Werror testing/image/vulkan_pixels.c -ldl -o vulkan-pixels` in a temporary build directory using the source's absolute path, then run the executable with the target loader and one selected device. The Vulkan test clears and reads back an image. It does not test the lost OpenGL draw.
+For G2, run `python3 -B testing/image/query_results.py` in a fresh process with no warm-up clear. Run `python3 -B testing/image/texel_views.py` and `python3 -B testing/image/spirv_layer.py` separately. Each prints the renderer. The Layer check needs `glslangValidator` and `spirv-val` on the test path and must read red then green. For B3, compile `cc -std=c11 -Wall -Wextra -Werror testing/image/vulkan_pixels.c -ldl -o vulkan-pixels` in a temporary build directory using the source's absolute path, then run the executable with the target loader and one selected device. The Vulkan test clears and reads back an image. It does not test the lost OpenGL draw.
 
 Use `--device` on the Python probes only in an isolated environment with one EGL device. A software renderer can verify the control but never satisfies hardware acceptance. Reuse matching results in [the log](arcade-status.md#shared-graphics-controls-2026-12-18).
 

@@ -27,8 +27,30 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
+      - name: Check for packages already published from these inputs
+        id: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mesa_build=$(sed -n 's/^ARG MESA_BUILD=//p' image/Dockerfile)
+          tag="gamer-mesa-$mesa_build"
+          asset="gamer-mesa-${{ matrix.arch }}.tar"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag"; then
+            git fetch --depth=1 origin "refs/tags/$tag"
+            git diff --exit-code FETCH_HEAD HEAD -- image/Dockerfile 'docs/research/patches/mesa/*.patch'
+            assets=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            if grep -Fxq "$asset" <<< "$assets"; then
+              echo 'published=true' >> "$GITHUB_OUTPUT"
+            fi
+          else
+            # Only a missing tag allows a new release. Network failures must stop publication.
+            test "$?" = 2
+          fi
       - uses: docker/setup-buildx-action@v3
+        if: steps.packages.outputs.published != 'true'
       - name: Build the Mesa packages
+        if: steps.packages.outputs.published != 'true'
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -40,11 +62,14 @@ jobs:
           cache-from: type=gha,scope=gamer-mesa-${{ matrix.arch }}
           cache-to: type=gha,scope=gamer-mesa-${{ matrix.arch }},mode=max
       - name: Publish
+        if: steps.packages.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          tag: ${{ steps.packages.outputs.tag }}
         run: |
-          mesa_build=$(sed -n 's/^ARG MESA_BUILD=//p' image/Dockerfile)
-          tag="gamer-mesa-$mesa_build"
           tar -cf "gamer-mesa-${{ matrix.arch }}.tar" -C mesa-out .
-          gh release view "$tag" > /dev/null 2>&1 || gh release create "$tag" --prerelease --target "${{ github.sha }}" --title "$tag" --notes "Patched Mesa packages for the Gamer guest image (image)" || true
-          gh release upload "$tag" "gamer-mesa-${{ matrix.arch }}.tar" --clobber
+          # The other architecture may create the release while this job builds.
+          gh release create "$tag" --prerelease --target "${{ github.sha }}" --title "$tag" --notes "Patched Mesa packages for the Gamer guest image (image)" || gh release view "$tag"
+          git fetch --depth=1 origin "refs/tags/$tag"
+          git diff --exit-code FETCH_HEAD HEAD -- image/Dockerfile 'docs/research/patches/mesa/*.patch'
+          gh release upload "$tag" "gamer-mesa-${{ matrix.arch }}.tar"

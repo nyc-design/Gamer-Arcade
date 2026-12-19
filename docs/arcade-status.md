@@ -4,6 +4,14 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-loopback1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `08ee588`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## First draw and layered rendering, 2026-12-19
+
+TASK-4 tested guest `57ff2d7` with the [Layer patch](research/patches/mesa/0011-zink-fragment-layer.patch) from `950d515` (SHA-256 prefix `5f84ebff`). On the Ryzen 5800H the installed Windows Vulkan implementation lost the first point even without a query. The isolated AMD 25.8.1 implementation passed with the same system driver. The DLL version and reported Vulkan version were identical across passing and failing implementations. Selecting only a manifest loaded two AMD drivers. Disabling the switchable graphics layer in the isolated process left one verified driver and renderer `52fe127`. With that driver, stock g10 passed the point but read red twice from the layered test.
+
+With the Layer correction, the M4 (`ebfee51`) and Windows guest each rendered one white center pixel and preserved all 24 blue neighbours without a warm-up. Separate processes passed texel views, 15/16/17/31/32/33/513/1 samples and red then green. Both hosts presented moving Vulkan and OpenGL over 2400×1504 HEVC with direct DMA-BUF and VA-API. No CPU path was reported. These checks do not measure throughput.
+
+On the M4, runner `2263524` and mGBA `d1ffd5840` restored a save, accepted movement and menu input, and wrote a new 131,088-byte save. A fresh guest loaded only that save. All seven captures matched the [reference](#mgba-gameplay-on-the-m4-2026-12-19) pixel for pixel. Movement, the menu and the shader were reversible. Both streams decoded with motion and both sessions exited cleanly. The [matching Windows gameplay test](#mgba-gameplay-on-windows-2026-12-19) used the same candidate. These were staged libraries, not the packaged g11 image or the production launcher.
+
 ## Windows trial storage, 2026-12-19
 
 TASK-46 found 95 Windows test disks using 194.15 GiB of allocated space. The authorized cleanup removed 58 obsolete mock disks after checking the filesystem, sessions, pending work, package hashes and exclusive access. A separate pass verified 885 recovered identity and configuration files. The disks released 134.51 GiB. Free space rose from 15.83 to 150.24 GiB. The other 37 disks, recordings and Docker storage were preserved. The g9 and g10 image digests and the Eden station save still matched.
