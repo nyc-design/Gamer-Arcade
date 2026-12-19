@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T07:55:05Z'
+updated_date: '2026-12-19T08:10:51Z'
 labels:
   - platform
   - blocked-at-import
@@ -70,6 +70,8 @@ The user approved cumulative cost accounting. Commit be003cc on task-12-linux-se
 The user resumed the approved campaign after compaction. Branch task-12-linux-session at 7ef372f includes main at be7a6a4. The T4 ran the isolated UID 1000 process with no effective capabilities or new privileges. The first desktop-only run could not see the render node. Reproduced the root-only /dev/dri directory with an unprivileged local control. Explicit directory permissions restored access without changing device permissions. A separate trial failed at the read-only image mount. Added a readiness wait. The desktop path skips device-only probes entirely. Updated testing/matrix/linux-spot.sh, linux-cage.sh, linux_spot.py, test_run.py and docs/test-matrix.md. All 46 matrix and 12 image tests passed. GPU session acceptance remains open.
 
 At 7ef372f the real amd64 image 27 session passed native GPU buffer sharing and launched Cage. Root-owned shared memory blocked the DMA-BUF format table. At b2d9373 the session got a private writable /dev/shm, and the timeout on compositor failure was eliminated. The isolated UID 1000 session passed native sharing and started Cage with NVIDIA GLES 3.2 on Tesla T4. Hyprland 0.57.2 then aborted because Aquamarine binds xdg_wm_base v6 but stock Cage 0.3.1 advertises v5. The existing unmerged Cage change 539 addresses this mismatch. No CPU fallback or host desktop was used. Updated hosts/linux/cage-session.sh, testing/matrix/linux-cage.sh and testing/matrix/test_run.py. All 46 matrix tests and payload checks passed. All resource inventories are empty. Do not repeat the unchanged hardware trial. Both architectures still need Hyprland, hardware encoding, audio, input, streamed motion, saves, fresh restore and successful teardown. A native ARM64 Linux GPU host is needed. No production image changes and no PR yet.
+
+The user approved the disposable test of Cage PR 539. On b2d9373 with Cage bb90d095 and wlroots 0.20.3 temporarily mounted on amd64 image 27, the isolated Tesla T4 session passed native sharing, accelerated Cage, a separate Hyprland display with a monitor, PipeWire control and the Punktfunk 0.49.0 compositor probe. Stock Cage had aborted at Wayland version negotiation. Direct GPU capture opened PF-0 at 1280 by 720, but the first frame failed with buffer constraints (reason 1) after a config reload. The session hit its timeout. No verified encode, client frames, audio playback, controls, save reload or graceful session teardown yet. All cloud resources were removed. No production change or private binary was committed. The user asked to use a new GCP VM for ARM64. The available native ARM64 GPU machines each require four GPUs, exceeding the project quota. No ARM64 machine was requested. Do not repeat the unchanged trial.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
