@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T08:05:03Z'
+updated_date: '2026-12-19T08:21:07Z'
 labels:
   - compatibility
 dependencies: []
@@ -38,6 +38,8 @@ Working ELF32 controls do not prove that the desktop, translation layer and game
 2. Start the unmodified Steam desktop with a private guest profile and the existing session launcher. Have Steam supply Proton and its matching runtime. Keep sign-in and account data outside captures, exports and the shared mount.
 3. Verify the installed build and executable for 1042550. Exercise DirectX through Proton and confirm the selected GPU, moving game, controller response, hardware-streamed picture, save and restoration in a fresh session. Fix shared failures with focused regressions and preserve the original evidence.
 4. Assess ARM64 execution separately before reserving the Mac. Keep G02 isolated pending an authorized fixture. Defer performance measurements until explicit idle confirmation.
+
+Verify command-secret delivery with a mock, check for a supported desktop token exchange, then test the official client remembering an owner-approved login on a protected profile across guest replacement. Keep private data out of tests, exports and the shared mount.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -52,6 +54,8 @@ At be7a6a4 the matrix blocks G01 even for a valid host manifest. The existing de
 Windows 5800H: be7a6a4 launcher, 57ff2d7 guest with Layer candidate, 52fe127 renderer and process-only 25.8.1 driver. All four graphics controls passed. The signed launch ran Valve steam.sh in a private writable copy of the cached bootstrap. Steam updated to 1797451042 and displayed its sign-in window. The running 64-bit Steam client and web helper both opened the render node and mapped the verified Gallium and Venus libraries. This is desktop startup, not a game or a performance result. Account authentication is required before exercising the licensed game.
 
 Windows 5800H: The user authenticated and accepted the game license. Steam installed G01 build 23932740, Proton Experimental 27263902 and Steam Linux Runtime 4 build 26572300 in the guest. Digimon used opengl32.dll, Zink and hardware Venus, not DirectX. Two launches loaded the same existing Chapter 18 save. Keyboard worked. A brokered controller added during play was ignored. With the same pad present before the second launch Wine opened the device, A restored the save, Y opened the party menu and D-pad Down selected Items. The seven existing save files remained byte-identical. The unrecorded HEVC session reported only direct DMA-BUF, one VA-API open, no CPU route, an unknown fallback peak and host video activity. No crash reports. Steam exited 0 and the guest and mocks closed. No matched score, decoded game capture, fresh new save, DXVK, ARM or G02 claim.
+
+The user approved testing both token delivery and an encrypted private Steam profile on the Windows test machine. They authorized one new save only in an empty slot. Do not overwrite any existing saves.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
