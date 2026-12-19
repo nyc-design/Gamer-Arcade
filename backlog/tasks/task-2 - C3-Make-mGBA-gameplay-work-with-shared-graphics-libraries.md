@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T04:15:24Z'
+updated_date: '2026-12-19T04:44:27Z'
 labels:
   - compatibility
   - mgba
@@ -29,7 +29,7 @@ The M4 can display a moving intro with isolated guest GL dispatch, but the offic
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Verify context creation and sustained GBA gameplay using the pinned AppImage.
-- [ ] #2 Confirm clean exit, correct rendering and shader placement.
+- [x] #2 Confirm clean exit, correct rendering and shader placement.
 - [ ] #3 Verify mapped Start, controlled play, save and fresh reload on M4 and check Windows x86-64.
 - [ ] #4 Any production graphics dispatch works across applications without a global library override or a capability cap.
 <!-- AC:END -->
@@ -48,4 +48,6 @@ December 18 handoff: On M4 the official d1ffd5840 development build with isolate
 Imported from c658f10: Open. The [official ARM64 mGBA AppImage](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-mgba-context-selection-2026-12-18) exited after presenting black frames with bundled GLES. The system-library diagnostic rejected ES 3.2 and did not confirm a clean application exit.
 
 [The official M4 AppImage](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-mgba-context-selection-2026-12-18) swapped black frames with bundled GLES. It rejected the valid ES 3.2 context with guest libraries.
+
+On December 19 the unmodified official d1ffd5840 ARM64 development AppImage reached controlled Pokémon Ruby gameplay on the M4. The default pad reached the broker but did not reliably advance the title. The existing apply.pad mapping sent Start to Enter, A to X, B to Z and four buttons to the arrow keys. The game wrote a native save. A fresh VM and profile received only a verified copy of that save. Continue restored the identical truck scene. A step up shifted the scene by 150 pixels and moving back restored it. Both positions matched the first session pixel for pixel at 2400 by 1504. Enabling the test shader changed only the upper 2256 by 752 pixels of the game, starting at x=72. The lower half and side borders were unchanged. Re-enabling restored the exact tinted frame. The shader acknowledged the preset. The second session reported a normal application exit with code 0. The first session flushed and shut down but its post-exit journal collector failed. All 60 guest samples showed guest graphics dispatch, Mesa and Venus. Both host libraries were verified, and neither run reported a Venus refusal. The restored session reported DMA-BUF capture and hardware HEVC. The stable 0.10.5 pin was not changed. This isolated development result does not establish a shared production policy or Windows coverage.
 <!-- SECTION:NOTES:END -->
