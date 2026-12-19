@@ -25,6 +25,34 @@ echo 'GAMER_P01 gamer cage-build=bb90d095' >&3
 printf '%s' 'SESSION_DATA' | base64 -d >desktop/usr/cage-session.sh
 echo 'SESSION_SHA256  desktop/usr/cage-session.sh' | sha256sum -c -
 
+client_parts=CLIENT_PARTS
+phases=(spike)
+if (( client_parts )); then
+    stage=client-transfer
+    # The isolated desktop never has network access to the VM metadata server.
+    for ((part=0; part<client_parts; part++)); do
+        for attempt in {1..60}; do
+            if (( attempt % 10 == 1 )); then echo "GAMER_P01 gamer request=$part" >&3; fi
+            chunk=$(curl -fs --max-time 3 -H 'Metadata-Flavor: Google' \
+                http://169.254.169.254/computeMetadata/v1/instance/attributes/gamer-probe) || chunk=''
+            if [[ $chunk == "$part:"* ]]; then break; fi
+            sleep 1
+        done
+        [[ $chunk == "$part:"* ]] || exit 1
+        printf '%s' "${chunk#*:}" >>probe.b64
+    done
+    base64 -d probe.b64 | xz -d >desktop/usr/bin/punktfunk-probe
+    printf '%s' 'CLIENT_DATA' | base64 -d >desktop/usr/client.sh
+    printf '%s' 'GAME_DATA' | base64 -d >desktop/usr/game.py
+    sha256sum -c <<'CHECKSUMS'
+PROBE_SHA256  desktop/usr/bin/punktfunk-probe
+CLIENT_SHA256  desktop/usr/client.sh
+GAME_SHA256  desktop/usr/game.py
+CHECKSUMS
+    chmod 755 desktop/usr/bin/punktfunk-probe
+    install -d -m 700 -o 1000 -g 1000 saves
+    phases=(save restore)
+fi
 stage=desktop-driver
 version=$(< /sys/module/nvidia/version)
 # The vendor allocator is separate from Ubuntu's graphics package. Never mount the host loader.
@@ -38,6 +66,12 @@ ln -s libnvidia-allocator.so.1 desktop/usr/lib/nvidia-drm_gbm.so
 render=(/dev/dri/renderD*)
 test "${#render[@]}" = 1 && test -c "${render[0]}" || exit 1
 chmod 755 "$payload"
+for phase in "${phases[@]}"; do
+if [[ $phase != spike ]]; then
+    storage=(--bind "$payload/saves" /run/saves --setenv GAMER_TRIAL "$phase")
+else
+    storage=()
+fi
 systemd-id128 new >machine-id
 stage=desktop-namespace
 # Ubuntu restricts unprivileged namespace creation. Prepare the mapping in the VM, without changing host policy.
@@ -66,7 +100,7 @@ timeout -k 5 100 setpriv --groups="$(stat -c %g "${render[0]}"),$(getent group v
     --tmpfs /run --perms 1777 --tmpfs /tmp \
     --perms 1777 --tmpfs /home/gamer --chdir /home/gamer \
     --perms 1777 --dir /run/user --perms 1777 --dir /run/gamer --clearenv "${devices[@]}" \
-    --ro-bind "$payload/machine-id" /etc/machine-id --ro-bind "$payload/desktop/usr" /run/desktop \
+    "${storage[@]}" --ro-bind "$payload/machine-id" /etc/machine-id --ro-bind "$payload/desktop/usr" /run/desktop \
     --perms 1777 --dir /home/gamer/.config --ro-bind "$root/home/gamer/.config/hypr" /home/gamer/.config/hypr \
     --setenv PATH /run/desktop/bin:/usr/bin --setenv HOME /home/gamer --setenv USER gamer --setenv XDG_RUNTIME_DIR /run/user/1000 \
     --setenv LD_LIBRARY_PATH /run/gamer/host-gpu:/run/desktop/lib --setenv GBM_BACKENDS_PATH /run/desktop/lib \
@@ -85,6 +119,9 @@ test -x /dev/dri && test -r /dev/dri && test -r /dev/dri/renderD* && test -w /de
     exit 1
 }
 python3 -c 'import ctypes; ctypes.CDLL("libnvidia-encode.so.1")'
+if [[ -n ${GAMER_TRIAL:-} ]]; then
+    exec bash /run/desktop/cage-session.sh bash /run/desktop/client.sh
+fi
 # Launch the workload on the streamed workspace, not the private parent display.
 read -r -d '' capture <<'CAPTURE' || true
 export PUNKTFUNK_ENCODER=nvenc
@@ -129,12 +166,37 @@ echo spike=pass
 CAPTURE
 exec bash /run/desktop/cage-session.sh bash -euc "$capture"
 SESSION
+# Compare the mapped namespace, not the numeric UID shared with the VM's default account.
+# Allow the kernel to finish releasing the last process after bubblewrap returns.
+for attempt in {1..50}; do
+    survivor=''
+    for namespace in /proc/[0-9]*/ns/user; do
+        if [[ $namespace -ef /proc/self/fd/9 ]]; then
+            survivor=${namespace%/ns/user}
+            break
+        fi
+    done
+    if [[ ! $survivor ]]; then break; fi
+    sleep 0.1
+done
+if [[ $survivor ]]; then
+    echo "GAMER_P01 gamer teardown=failed process=$(head -c 16 "$survivor/comm")" >&3
+    status=1
+fi
 exec 9<&-
 {
-    grep -E '^(isolation|native-sharing|cage|hyprland|pipewire|desktop|workload|spike)=pass$' desktop.log || true
+    grep -E '^(isolation|native-sharing|cage|hyprland|pipewire|desktop|workload|spike|client|input|audio|decode|save|restore)=pass$' desktop.log || true
+    if [[ $phase != spike ]]; then
+        grep -E '^trial [a-zA-Z0-9= ._-]+$' desktop.log || true
+        grep -Eo 'libSDL3[^: ]*|SDL video unavailable|No accelerated renderer|Unexpected renderer|Unknown decoder|Unknown output format|Cannot load lib[a-z0-9.-]+|No device available|Connection refused|Permission denied|Invalid saved progress' desktop.log | sort -u || true
+    else
     grep -Ei 'bwrap:|setpriv:|error|fail|nvidia|nvenc|dma-buf|renderer|not found|permission|not permitted|cannot|denied|GBM|EGL|Traceback|Hyprland.*(exit|crash)|aquamarine|\[AQ\]|spike|encoder|zero.copy|loopback|capture|constraint|PF-0|reload' desktop.log | grep -Ev 'rtkit|bluez|system.bus|mod.rt' | tail -35 || true
     if (( status != 0 )); then tail -12 desktop.log; fi
+    fi
 } | cut -c1-200 | while read -r line; do
     echo "GAMER_P01 gamer $line" >&3
 done || true
 echo "GAMER_P01 gamer desktop exit=$status" >&3
+if (( status != 0 )); then break; fi
+done
+if [[ $phase == restore && $status == 0 ]]; then echo 'GAMER_P01 gamer teardown=pass' >&3; fi

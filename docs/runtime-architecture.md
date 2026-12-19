@@ -10,7 +10,7 @@ The [Arcade API contract](../contract/README.md) separates the backend's session
 |---|---|---|
 | Apple silicon | OmacVM's patched QEMU boots arm64 Linux. | Venus forwards Vulkan to KosmicKrisp on Metal. Video uses VideoToolbox. |
 | Windows x86-64 | The Windows QEMU fork boots amd64 Linux. | Venus forwards Vulkan to the host driver. Video uses Media Foundation. |
-| Linux | The local transport checks an existing user session. Deployment of an isolated image on an ordinary Linux host is outstanding. | Direct host GPU access is the target, not a verified result. |
+| Linux | The [isolated amd64 trial](test-matrix.md#linux-spot-prerequisites) mounts the shared image read-only under the host kernel. The agent still checks an existing user session. | A Tesla T4 passed native GPU readback and direct hardware HEVC capture. This does not establish support for other hosts. |
 
 In the VMs a boot probe tests buffer sharing with Zink (OpenGL over Vulkan). The fallback is virgl. VA-API video stays on virgl in either case. A successful probe does not certify complete GPU functionality. Do not select drivers by application, machine or vendor. Keep hardware encoding vendor-neutral, without CPU frame copies or software fallback.
 

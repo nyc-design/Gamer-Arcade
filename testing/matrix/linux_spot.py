@@ -5,6 +5,7 @@ import base64
 import gzip
 import hashlib
 import json
+import lzma
 import math
 import os
 import re
@@ -69,6 +70,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--project', required=True)
 parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
 parser.add_argument('--cage', type=Path, metavar='BINARY', help='Test the pinned amd64 Cage build on shared image 27 instead of device-only checks.')
+parser.add_argument('--client', type=Path, metavar='PROBE', help='Pair the stock amd64 reference client and verify two isolated sessions.')
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--budget', action='store_true', help='Show the local ledger without provisioning or contacting Google Cloud.')
 mode.add_argument('--prepare', action='store_true', help='Build and validate the startup payload without using Google Cloud.')
@@ -77,6 +79,20 @@ parser.add_argument('--remaining-cents', type=int, help='Unreserved shared testi
 options = parser.parse_args()
 if not re.fullmatch('[a-z][a-z0-9-]{4,28}[a-z0-9]', options.project):
     parser.error('Specify the authorized project ID.')
+
+# Only the pinned public client can travel through instance metadata. Never send a user fixture.
+parts = []
+if options.client:
+    if not options.cage:
+        parser.error('--client requires --cage BINARY')
+    client = options.client.read_bytes()
+    client_digest = hashlib.sha256(client).hexdigest()
+    if client_digest != '44173458c22074eba0ec69587ad20c157eaa1a2fb21a550e6232a2381080818c':
+        parser.error('Expected the reviewed amd64 punktfunk-probe 0.49.0 build.')
+    encoded = base64.b64encode(lzma.compress(client))
+    # One metadata value is limited to 256 KiB. Replace it only when the VM requests the next part.
+    size = 240 * 1024
+    parts = [encoded[start:start + size] for start in range(0, len(encoded), size)]
 
 # Image 21 uses the same amd64 root filesystem as the Windows VM, not its kernel or launcher.
 image = run.TARGETS['windows-x86_64']['image']
@@ -92,6 +108,13 @@ if options.cage:
     part = {'url': 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-27/gamer-amd64-rootfs.qcow2.part00',
             'sha256': '4c130d708587e37f4f6153d90556cd99f35fdca0998449d35b91cb2a685cbf0d'}
     desktop = Path(__file__).with_name('linux-cage.sh').read_text()
+    desktop = desktop.replace('CLIENT_PARTS', str(len(parts)))
+    if parts:
+        for label, filename in [('CLIENT', 'linux-client.sh'), ('GAME', 'linux-game.py')]:
+            data = Path(__file__).with_name(filename).read_bytes()
+            desktop = desktop.replace(label + '_DATA', base64.b64encode(data).decode('ascii'))
+            desktop = desktop.replace(label + '_SHA256', hashlib.sha256(data).hexdigest())
+        desktop = desktop.replace('PROBE_SHA256', client_digest)
     # Cage 0.3.1 advertises xdg_wm_base v5. Aquamarine binds v6, available in Cage PR 539.
     try:
         cage = options.cage.read_bytes()
@@ -178,13 +201,20 @@ with reservations.open('r' if options.budget else 'a+') as ledger, tempfile.Temp
     try:
         subprocess.run([*create, '--metadata-from-file=startup-script=' + str(script)], check=True, timeout=240, stdout=subprocess.DEVNULL)
         # Retain only test markers. Boot messages can precede a marker on the same serial line.
+        sent_parts = 0
         while time.monotonic() - started < 1200:
-            time.sleep(15)
+            time.sleep(2 if 0 < sent_parts < len(parts) else 15)
             serial = subprocess.run([*compute, 'instances', 'get-serial-port-output', name, zone],
                                     check=True, capture_output=True, timeout=45)
             rows = re.findall(r'GAMER_P01 (?:kernel=|hardware=|native |gamer |sent_bytes=|finished=)[^\r\n]*', serial.stdout.decode(errors='replace'))
             if rows:
                 evidence.write_text('\n'.join(rows) + '\n')
+            if sent_parts < len(parts) and f'GAMER_P01 gamer request={sent_parts}' in rows:
+                chunk = Path(temporary) / 'chunk'
+                chunk.write_bytes(str(sent_parts).encode() + b':' + parts[sent_parts])
+                subprocess.run([*compute, 'instances', 'add-metadata', name, zone,
+                                '--metadata-from-file=gamer-probe=' + str(chunk)], check=True, timeout=60, capture_output=True)
+                sent_parts += 1
             if any(row.startswith('GAMER_P01 finished=') for row in rows):
                 # A missing or ambiguous transfer counter leaves the full amount reserved.
                 counters = [row.removeprefix('GAMER_P01 sent_bytes=') for row in rows if row.startswith('GAMER_P01 sent_bytes=')]
@@ -223,10 +253,17 @@ with reservations.open('r' if options.budget else 'a+') as ledger, tempfile.Temp
 # A pixel check cannot substitute for a desktop or a hardware stream.
 if options.cage:
     required = ('isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass',
-                'pipewire=pass', 'desktop=pass', 'workload=pass', 'spike=pass', 'desktop exit=0')
-    missing = [marker for marker in required if f'GAMER_P01 gamer {marker}' not in rows]
+                'pipewire=pass', 'desktop=pass', 'desktop exit=0')
+    if options.client:
+        required += ('client=pass', 'input=pass', 'audio=pass', 'decode=pass')
+        # Both desktops must pass independently. One successful phase cannot supply both sets of markers.
+        required = required * 2 + ('save=pass', 'restore=pass', 'teardown=pass')
+    else:
+        required += ('workload=pass', 'spike=pass')
+    missing = [marker for marker in dict.fromkeys(required)
+               if rows.count(f'GAMER_P01 gamer {marker}') != required.count(marker)]
     if missing:
-        print('Desktop blocked. Missing:', ', '.join(missing))
+        print('Desktop blocked. Unexpected marker counts:', ', '.join(missing))
     raise SystemExit(int(bool(missing)))
 
 candidate = run.CANDIDATE

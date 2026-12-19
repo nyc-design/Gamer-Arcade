@@ -130,6 +130,45 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(command.call_count, 1 if flags else 2)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_client_requires_pinned_probe_and_both_sessions(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--cage', str(script), '--client', str(script),
+                     '--execute', '--remaining-cents', '199']
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.stderr', new_callable=io.StringIO), patch('signal.signal'), patch('time.sleep'),
+              patch.object(subprocess, 'check_output', return_value=b'[]'), patch.object(subprocess, 'run') as command):
+            with self.assertRaises(SystemExit) as rejected:
+                runpy.run_path(str(script))
+            self.assertEqual(rejected.exception.code, 2)
+            command.assert_not_called()
+            markers = ['isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop',
+                       'client', 'input', 'audio', 'decode', 'save', 'restore', 'teardown']
+            for missing in [*markers[6:], None]:
+                parts = []
+                rows = [f'GAMER_P01 gamer {name}=pass' for name in markers[:10]]
+                rows += [f'GAMER_P01 gamer {name}=pass' for name in markers if name != missing]
+                rows.extend(['GAMER_P01 gamer desktop exit=0'] * 2)
+                rows.extend(['GAMER_P01 sent_bytes=5000000', 'GAMER_P01 finished=0 stage=complete'])
+
+                def simulate(argv, **kwargs):
+                    if 'add-metadata' in argv:
+                        parts.append(Path(argv[-1].split('=', 2)[-1]).read_bytes())
+                    if 'get-serial-port-output' in argv:
+                        output = f'GAMER_P01 gamer request={len(parts)}' if len(parts) < 2 else '\n'.join(rows)
+                        return subprocess.CompletedProcess(argv, 0, output.encode())
+
+                command.side_effect = simulate
+                with (patch('hashlib.sha256') as digest, patch('lzma.compress', return_value=b'x' * 200000),
+                      self.assertRaises(SystemExit) as result):
+                    digest.return_value.hexdigest.side_effect = [
+                        '44173458c22074eba0ec69587ad20c157eaa1a2fb21a550e6232a2381080818c', *([CAGE_DIGEST] * 5)]
+                    runpy.run_path(str(script))
+                self.assertEqual(result.exception.code, int(missing is not None))
+                self.assertEqual([part[:2] for part in parts], [b'0:', b'1:'])
+                self.assertEqual(base64.b64decode(b''.join(part[2:] for part in parts)), b'x' * 200000)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
     def test_cage_requires_desktop_evidence_without_reporting_device_checks(self):
         script = Path(run.__file__).with_name('linux_spot.py')
         arguments = [str(script), '--project', 'test-project', '--cage', str(script), '--execute', '--remaining-cents', '199']
