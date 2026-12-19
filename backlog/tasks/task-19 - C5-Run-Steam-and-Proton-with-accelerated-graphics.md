@@ -5,12 +5,13 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T11:35:48Z'
+updated_date: '2026-12-19T11:43:50Z'
 labels:
   - compatibility
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L85
+  - https://github.com/nyc-design/Gamer-Arcade/pull/82
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -70,6 +71,8 @@ December 19, 2026, Windows x64 at be7a6a4: Recovered the failed G01 launch on th
 Windows x64, be7a6a4: Ran the official desktop through the launch procedure with a mock steam_token in the private agent secret file. The file monitor detected a control read before launch and no opens or reads by Steam across 137 seconds. The console search found the control command but no matching refresh_token, refreshtoken or steam_token command. The encrypted profile signed in. This rules out automatic consumption of that file in this run, not other integrations. No real refresh token was used. The agent removed the file, Steam exited 0, the volume locked and the guest stopped. A separate Windows game with DX9 and DX10/11 launch options is a candidate for DXVK. No new title was installed.
 
 December 19, 2026, Windows x64 at be7a6a4: The owner accepted the Civilization V agreement. Steam installed Windows build 26577625 using Proton Experimental. Both signed client launcher selections (DirectX 10/11 and DirectX 9) reached first-run setup in separate boots. QEMU exited in amdvlk64.dll twice with exception c0000005 at offset 0x1e5e2f. Neither run verified a game frame or the game renderer. Both boots passed the four graphics controls with the same renderer and driver. The Windows Vulkan translation layer reported its eight-device table was full, but a successful earlier run also had the warning. A Proton helper reported that DXVK 3.2.1 could not use the Venus adapter because VK_KHR_load_store_op_none was unavailable. Neither symptom establishes the cause of the crash. The Digimon restore check still passed after the first crash. No production change. The tested branch has no unique commits over main. Keep criterion 1 limited to the separate Digimon result. ARM and the authorized G02 fixture remain open.
+
+PR 82 at 8cf7b5b removes the Windows renderer device registration limit and keeps entries stable during removal. The standalone check failed on the original registry. The patched registry passed the check with 32 live devices. Lock validation, ordered application, shell syntax and queue fence checks passed. Windows trial pending.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
