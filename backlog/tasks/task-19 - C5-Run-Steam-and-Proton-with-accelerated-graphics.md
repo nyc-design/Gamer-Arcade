@@ -1,10 +1,11 @@
 ---
 id: TASK-19
 title: 'C5: Run Steam and Proton with accelerated graphics'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T01:12:19Z'
+updated_date: '2026-12-19T07:14:29Z'
 labels:
   - compatibility
 dependencies: []
