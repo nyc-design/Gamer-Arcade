@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T08:10:51Z'
+updated_date: '2026-12-19T08:14:13Z'
 labels:
   - platform
   - blocked-at-import
@@ -44,6 +44,8 @@ The user approved replacing the permanent per-attempt budget charge with cumulat
 The user resumed the approved Cage trial after the checkpoint. Reuse prior device-only evidence. Test the mapped namespaces first, then the shared image desktop, encoding and session lifecycle on authorized hardware. Keep usage below the cumulative limit and verify cleanup after every attempt.
 
 The user authorized a disposable test of Cage PR 539. Check the exact revision and build it privately. Keep the published root unchanged. Use the authorized GPU coordinator after preview and budget review. Check whether any native ARM64 GPU machine can fit the same project quota and budget before requesting one.
+
+The user deferred ARM64. Focus on native amd64 streaming with no CPU fallback. Keep Punktfunk unmodified. Compare the capture constraints with the working VM path and verify supported GPU-only settings in the isolated session. Verify capture, frame production and clean exit separately.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
