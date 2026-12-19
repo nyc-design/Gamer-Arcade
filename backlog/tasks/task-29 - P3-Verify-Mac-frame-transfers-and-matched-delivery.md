@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T23:51:37Z'
+updated_date: '2026-12-19T23:53:23Z'
 labels:
   - performance
 dependencies: []
@@ -59,6 +59,8 @@ On December 19 the user confirmed the M4 was idle and reserved it for TASK-29. R
 The user prioritized fixing Mac latency with minimal overhead. No custom streaming reference was built. The published task branch now includes faefa3d, which changes the VideoToolbox bitrate settings in hosts/macos/patches/virgl-encoder-iosurface-planes.patch. No image or Punktfunk changes were necessary. The full M4 package and B2, ownership and crop tests passed. Matched controller inputs on the two packages at 2400×1504 HEVC 60 Hz gave capture-to-send median/p95 of 21.86/40.48 ms before and 8.58/9.97 ms after over a 60-second interval. The 120 and 165 Hz settings gave 8.80/9.95 and 8.62/10.01 ms during the same workload. All eight game checkpoints matched across all four runs. All four cleanly exited. Clock drift affects receipt data and two separate scripting-window trials exited on signal 11 at shutdown. See docs/arcade-status.md. Commit cb4b0dd updates testing/matrix/run.py and test_run.py to preserve timing breakdowns and sample counts, plus the patch notes and AGENTS.md. All 49 matrix tests passed. The Mac was released and all 15 temporary disks reclaimed by their guards. Native R3 comparison remains blocked, so criterion 2 is unchecked and no PR is open.
 
 The user requested merging the verified Mac capture and latency fixes to main. PR 84 covers the branch through cb4b0dd. Merging the fixes does not certify matched native delivery.
+
+PR 84 merged through GitHub at 30f3b21 on December 19, 2026 at the user’s request. Verified that origin/main contains cb4b0dd and the tree matches it. All 49 matrix tests, V-NOC and diff checks passed locally. No PR checks were configured for these paths. The closest published Apple M4 1440p HEVC standalone test in Sunshine issue 5814 reports 5.0 ms per frame with low-latency rate control disabled. This is comparable only to the observed 5.01 ms VideoToolbox submission-to-callback median, not the 8.58 ms capture-to-send median. No matched native stream has been established. Keep criterion 2 open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
