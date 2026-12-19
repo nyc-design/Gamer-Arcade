@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T05:58:44Z'
+updated_date: '2026-12-19T06:04:46Z'
 labels:
   - graphics
 dependencies: []
@@ -38,6 +38,8 @@ A draw can disappear before any query, even outside the VM. Hardware admission f
 1. Reuse the native and guest failures, the working second-driver comparison and the original no-clear controls. Test whether explicit Vulkan state, image allocation or submission choices restore the first point without changing its pixels or shaders. 2. Apply only a supported, shared correction that also works on independent operations. Keep TASK-1 changes separate. 3. Verify a fresh draw with 24 untouched neighbours, texel views, all query counts through 513 and reuse, layered red then green, presentation and VA-API. Reuse unchanged Mac evidence or request a Mac window for affected checks. No warm-up clear, installation, fallback or weakened gate.
 
 The user approved a Windows desktop driver comparison. Check official packages for the same GPU model and use an isolated signed Vulkan implementation for the frozen point test before considering system changes. Verify the loaded module and feature support, then run the unchanged guest gates if a native candidate passes. Do not downgrade the desktop system to explore a hypothesis.
+
+The user approved a Windows compatibility preflight and a separately configured, verified Vulkan implementation for the test VM process only. Keep working systems on the default driver. Do not bundle drivers, install packages or change system settings. Verify gameplay, controls, saving and a fresh reload with the shared graphics candidate on the Mac. The user reserved the Windows PC for another chat, so defer all live Windows checks until access is granted. The Eden OpenGL exception covers the Mac only.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
