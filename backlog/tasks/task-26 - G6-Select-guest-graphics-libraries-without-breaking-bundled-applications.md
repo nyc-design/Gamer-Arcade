@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-26-guest-graphics'
 created_date: '2026-12-19T01:12:23Z'
-updated_date: '2026-12-19T06:19:08Z'
+updated_date: '2026-12-19T06:25:04Z'
 labels:
   - graphics
 dependencies: []
@@ -30,6 +30,12 @@ Bundled graphics stacks may bypass the boot-selected driver. A broad library ove
 - [ ] #2 Preserve unrelated libraries and native launch behavior.
 - [ ] #3 Verify real pictures, not process maps alone.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Reuse the Mesa-only directory and supported SHARUN_MESA_PATH mechanism from PR 50. Keep native, virgl, explicit environment settings and older images unchanged. Rebuild the signed launch procedure input and pin a separate matrix candidate. Verify the guest library hashes, bundled application dependencies, guest pictures and decoded video for Azahar, Dolphin and an unbundled control on the Windows desktop. Use the TASK-4 process-local driver and Layer control. Preserve the separate mGBA GL frontend test and re-use prior Mac results where identical. Do not use the Mac.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
