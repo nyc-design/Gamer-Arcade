@@ -11,7 +11,9 @@ Use the [shared board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/b
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
-The `21-draw2` procedures check the first hardware draw on Windows before readiness. The check looks up the guest display sockets because systemd may not pass them to the probe. Keep `21-draw1` at `fa8de71` separate. The frozen image and runtime still come from `testing/21-storage2.json`. To replay `21-loopback1`, `21-storage3` or `21-storage2`, use separate worktrees at `e80cfa3`, `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
+The `21-draw3` procedures combine the Mesa provider launch logic with the Windows hardware first-draw check. The probe looks up guest display sockets because systemd may not pass them to the probe. The image and runtime still come from `testing/21-storage2.json`. The launcher leaves older images without a provider unchanged. The new Windows check still requires hardware Zink over Venus.
+
+Keep `21-mesa1` at `be7a6a4`, `21-draw2` at `55d5d79` and `21-draw1` at `fa8de71` separate. To replay `21-loopback1`, `21-storage3` or `21-storage2`, use separate worktrees at `e80cfa3`, `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
 
 ## Reuse verification
 
