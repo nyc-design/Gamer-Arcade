@@ -4,6 +4,7 @@ title: 'A12: Measure native-size replay recording overhead'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:45Z'
+updated_date: '2026-12-19T01:12:45Z'
 labels:
   - session
 dependencies: []
@@ -28,3 +29,9 @@ Short recordings do not establish tail latency under repeated saves.
 - [ ] #2 Save once a minute.
 - [ ] #3 Compare latency percentiles, distinct frames and variability.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. [Short replay captures](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/session-tooling.md) worked at stream size. Tail latency remains uncertain.
+<!-- SECTION:NOTES:END -->
