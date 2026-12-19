@@ -4,6 +4,7 @@ title: 'B8: Make Windows tint capture reliable at the existing timeout'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:17Z'
+updated_date: '2026-12-19T01:12:17Z'
 labels:
   - platform
 dependencies: []
@@ -28,3 +29,9 @@ A missing capture can be a harness failure rather than a black game picture.
 - [ ] #2 Require complete captures or identify and correct the failed action.
 - [ ] #3 Never score a missing image.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Four Windows tint cases captured on retry. The runner reports the failing action and probe state.
+<!-- SECTION:NOTES:END -->
