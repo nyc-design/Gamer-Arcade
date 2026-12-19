@@ -1,10 +1,11 @@
 ---
 id: TASK-12
 title: 'B3: Run an isolated accelerated Linux session'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T01:12:13Z'
+updated_date: '2026-12-19T06:03:26Z'
 labels:
   - platform
   - blocked-at-import
