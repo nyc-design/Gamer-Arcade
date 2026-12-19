@@ -5,12 +5,13 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T23:47:09Z'
+updated_date: '2026-12-19T23:51:37Z'
 labels:
   - performance
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L103
+  - https://github.com/nyc-design/Gamer-Arcade/pull/84
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -56,6 +57,8 @@ The clean M4 package at 19c3003 passed the full pinned build, both B2 modes and 
 On December 19 the user confirmed the M4 was idle and reserved it for TASK-29. Rechecked the 2400×1504 functional evidence at 0815c8b: 3,167 submissions and 75 distinct crops in 245 observations are correct. The separate idle check used the same 19c3003 package, g10 guest and pinned mGBA 0.11-9234. A fresh single 2400×1504 HEVC stream recorded 6,077 direct submissions across five buffers. The client reported 6,075 frames and zero mismatches. The intervals differ. The post-disconnect check recorded Wayland DMA-BUF, one VA-API open, no fallback report and no numeric CPU peak. All three loaded package files and sampled guest drivers matched. Decoding every fifteenth picture showed 80 transitions between the two reference poses. Four scripted game frames matched native RGB exactly in both guest runs. The 60-second core counts were 3,565 local and 3,580 streamed with video sync, not presentation counts. The whole connection including setup measured 38.597 ms p50 and 57.031 ms p95. These are not matched latency deltas. No R3 score is available. The native window geometry changed during lock. Sunshine targets displays. The unmodified macOS Punktfunk host can mirror a physical screen on virtual display failure. Neither established application-only capture, so no native stream was attempted. All trial processes stopped and six fresh disks were reclaimed by their guards. The Mac was released. Criterion 2 remains open.
 
 The user prioritized fixing Mac latency with minimal overhead. No custom streaming reference was built. The published task branch now includes faefa3d, which changes the VideoToolbox bitrate settings in hosts/macos/patches/virgl-encoder-iosurface-planes.patch. No image or Punktfunk changes were necessary. The full M4 package and B2, ownership and crop tests passed. Matched controller inputs on the two packages at 2400×1504 HEVC 60 Hz gave capture-to-send median/p95 of 21.86/40.48 ms before and 8.58/9.97 ms after over a 60-second interval. The 120 and 165 Hz settings gave 8.80/9.95 and 8.62/10.01 ms during the same workload. All eight game checkpoints matched across all four runs. All four cleanly exited. Clock drift affects receipt data and two separate scripting-window trials exited on signal 11 at shutdown. See docs/arcade-status.md. Commit cb4b0dd updates testing/matrix/run.py and test_run.py to preserve timing breakdowns and sample counts, plus the patch notes and AGENTS.md. All 49 matrix tests passed. The Mac was released and all 15 temporary disks reclaimed by their guards. Native R3 comparison remains blocked, so criterion 2 is unchecked and no PR is open.
+
+The user requested merging the verified Mac capture and latency fixes to main. PR 84 covers the branch through cb4b0dd. Merging the fixes does not certify matched native delivery.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
