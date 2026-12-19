@@ -28,7 +28,7 @@ These private trials followed the earlier local streaming checks. None changed p
 
 - **C1 and E10:** On M4, Eden `3726c5790d` generated an OpenGL SPIR-V compositor that queried a 1D texture, divided by a zero height and sampled a 2D texture at a clamped vertical coordinate. At pass 398, the five input row averages were 54, 28, 27, 27 and 25. All five output rows averaged 150. The shader already contained that logic before Zink. A stale cache has not been established as the cause.
 - **G2:** On Windows, the `5f84ebf` hardware candidate passed texel views but returned zero samples for 15 passes. All eight bytes of the expected red and green layered pixels were zero. Admission stopped before Eden. This does not explain the M4 compositor.
-- **C3 and E02:** The official `d1ffd5840` development build with isolated guest GL dispatch displayed a moving Pokémon Ruby introduction on M4 through VideoToolbox HEVC. All 20 samples showed the guest graphics libraries. Input response, gameplay, saves and reloads remain unverified. The stable pin did not change.
+- **C3 and E02:** The official `d1ffd5840` development build with isolated guest GL dispatch displayed a moving Pokémon Ruby introduction on M4 through VideoToolbox HEVC. All 20 samples showed the guest graphics libraries. That introduction did not verify input or saves. The [December 19 gameplay check](#mgba-gameplay-on-the-m4-2026-12-19) covers both. The stable pin did not change.
 - **C2 and E05:** With runner `08ee588`, Windows Cemu `2.6-4` accepted name entry but exited at face selection on both APIs. Restoring seven files in a fresh guest returned to name entry. That is not a gameplay save.
 
 ## Local stream forwarding and Eden OpenGL, 2026-12-18
@@ -78,6 +78,16 @@ After stream connection, a private setup check used the pinned package’s SDL3 
 Cemu held the matching event device in all 39 samples where the process was present, compared with none of 33 previously. Both face buttons registered in 39 of 40 two-second intervals. The probe logged eight snapshot reports but no completion marker. The 4,480-frame HEVC recording showed the introduction by frame 1,080. Dialogue advanced to the trainer name prompt, which required the Wii U GamePad at frames 4,080, 4,200, 4,320 and 4,440. This demonstrates input response, not battle gameplay or save restoration.
 
 The graphics controls and loaded package checks passed. The application log reported OpenGL, the multi-core recompiler and 20 unclassified shader warnings. No signal was observed. The application exited, the VM flushed, unmounted and stopped, and guarded recovery reclaimed 1,688,555,520 bytes. The result remains `UNMATCHED`. Use supported GamePad text entry or a verified post-registration save to reach a battle. The Vulkan image request remains a separate failure.
+
+## mGBA gameplay on the M4, 2026-12-19
+
+TASK-2 (C3/E02) used runner `878905b`, the `21-loopback1` procedures (digest `8b2bcf5051d6977459457a7bafdd37985cb1e8fd9c2188def9ec95ea3eb697b6`), guest `57ff2d7`, host package `ebfee51` and 4,096 MiB of guest memory. `check --only mgba-dev --lane gamer` expects the official `mGBA-0.11-9234-d1ffd5840-arm64.appimage` with SHA-256 `4219046c1eb6654d0aeb0b5ed47f86ace6add62db8dbb8e69ccc81038d160ab2`. The development build accepts the guest ES 3.2 context that [0.10.5 rejected](#mac-mgba-context-selection-2026-12-18). Neither build was patched.
+
+The runner stages a private game copy because mGBA writes saves beside the game. It selects the Qt OpenGL display and maps SDL controller buttons with `[gba.input.SDLC]`. The guest graphics directory exposes only GL frontends to the selected test process. All eleven samples showed guest GLES, Mesa EGL, Gallium, Venus and the OpenGL hook alongside bundled libepoxy. Both loaded host libraries matched the package. There was no global library override or graphics version cap.
+
+The interactive test supplied a copy of a 131,088-byte in-game save from the earlier direct controller session. It supplied no previous profile or emulator state. Start reached Continue and A restored the truck scene pixel for pixel. Moving left shifted the scene by 150 pixels. Moving right restored it exactly. Start opened the menu and B closed it. The top-half preset changed only the upper 2,256 by 752 pixels of the game at x=72. The lower half and both side borders were unchanged. The guest reported Wayland DMA-BUF capture and one VA-API open. The host encoded 2400 by 1504 HEVC. The save digest was unchanged after reload, the application exited with code zero and the guest shut down without a Venus refusal.
+
+The interactive driver provided the controller events, save transfer and frame comparisons. The matrix alone does not automate gameplay or award a pass. This result does not establish Windows coverage, performance or a production graphics policy for other applications.
 
 ## Mac mGBA context selection, 2026-12-18
 

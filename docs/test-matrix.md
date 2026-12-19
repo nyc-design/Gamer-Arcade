@@ -127,7 +127,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | ID | Application | Required scene or check |
 |---|---|---|
 | E01 | SameBoy | Scroll a Game Boy scene. |
-| E02 | mGBA | Play a GBA scene. Keep the SHA-256 pinned official 0.10.5 ARM64 AppImage separate from the `d1ffd5840` development candidate. A moving intro or open pad handle does not prove controlled play. See C3. |
+| E02 | mGBA | Use `--only mgba-dev --lane gamer` for the [ARM64 development candidate](arcade-status.md#mgba-gameplay-on-the-m4-2026-12-19). The default `mgba` case keeps 0.10.5 as a separate reference. Verify Start, movement, an in-game save and Continue in a fresh guest. A moving intro or open pad handle does not prove controlled play. |
 | E03 | Mupen64Plus | Move through a 3D scene. Record the video plugin. |
 | E04 | Dolphin | Replay the same Pokémon Colosseum battle. |
 | E05 | Cemu | Keep x86-64 `2.6-4` separate from the SHA-256 pinned ARM64 nightly `2a7f632d2`. Verify `CPU-Mode: 1 (gameprofile)` on x86-64 and the multi-core recompiler on ARM64. Use the full identifier from the package’s SDL library in the [player profile](arcade-status.md#cemu-controller-profile-2026-12-18). Restore the same registered save for [Single Battle at Ferrum Stadium](arcade-status.md#cemu-registration-and-battle-on-windows-2026-12-19) on each API. |
