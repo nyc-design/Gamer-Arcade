@@ -4,6 +4,7 @@ title: 'R3: Verify the separate 95% native throughput gates'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:08Z'
+updated_date: '2026-12-19T01:12:09Z'
 labels:
   - release
   - blocked-at-import
@@ -32,3 +33,9 @@ A fast local renderer can still deliver too few unique pictures. Require the ful
 - [ ] #5 Check normal and uncapped modes, 60 and 165 Hz and highest mutual mode.
 - [ ] #6 No averaging failures away.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: **Blocked by P1–P6 and B5.** No accepted matched pair across all required metrics.
+<!-- SECTION:NOTES:END -->
