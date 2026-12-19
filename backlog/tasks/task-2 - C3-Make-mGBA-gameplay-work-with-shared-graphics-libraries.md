@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T04:54:46Z'
+updated_date: '2026-12-19T05:03:54Z'
 labels:
   - compatibility
   - mgba
@@ -40,6 +40,8 @@ The M4 can display a moving intro with isolated guest GL dispatch, but the offic
 Reuse the verified M4 development AppImage and the existing hardware path. Verify the broker mapping with Start, then control Pokémon Ruby, create a game save and restore it in a fresh session. Verify shader placement, library identity, stream output and clean exit. Keep the stable fixture separate. Assess shared graphics library selection against other applications before any promotion. Leave Windows idle for TASK-4 until the user makes it available.
 
 Check the mGBA SDLC input configuration in a new profile against the known save with no keyboard mapping. If verified, stage the supported controller configuration in the matrix recipe and test it without changing the stable fixture or the production library path.
+
+The user approved the official development build on December 19. Add a separately pinned ARM64 development case to testing/matrix/run.py with the demonstrated SDL profile and an isolated guest graphics library selection. Keep the existing stable reference, Windows and native defaults unchanged. Cover staging and pin separation in testing/matrix/test_run.py and update the matrix and evidence log. Do not use Windows until the user makes it available.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
