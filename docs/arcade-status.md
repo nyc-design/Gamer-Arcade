@@ -4,6 +4,23 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Direct Mac encoder input, 2026-12-19
+
+The M4 package built at `19c3003` with the [Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) passed the prerequisite check and the full pinned build. The first build at `638497d` failed the upstream `b-window` case because the new generic allocation log no longer identified successful window allocations. The replacement keeps window and image reports separate. The unchanged case passed on both drivers. All eight cross-context pixel tests passed on the incremental renderer before the logging correction.
+
+The same package passed the unmodified polled and threaded encode and asynchronous decode suites with the loaded library verified. Both encoder modes exercised a buffer registered before its codec. The pipeline decoded all 12 pictures in order for each codec. The [six ownership checks](research/patches/omacvm-runtime/README.md#encoder-ownership-check) at `ba6da7b` rejected a busy partial write after handle destruction, incorrect plane formats and sizes, and a replaced handle. The encoder completed a valid picture after both resources were released.
+
+The initial attempt to send 320×240 directly to a 304×232 session scaled the picture. Both codecs decoded at the requested size but the lowest luma PSNR was only 23.5 dB. Encoding the full surface and changing the crop offsets in the sequence header gave 53.6 dB for H.264 and 69.9 dB for HEVC. A separate 1920×1088 HEVC pattern decoded at 1920×1080. The last white row, first grey row, last grey row and first black row had mean luma 230, 114, 111.9 and 16.1. The bright bottom padding was absent.
+
+The two fresh mGBA 0.11-9234 gameplay sessions used the same g10 Layer setup and `2263524` harness as the [sampling controls](#direct-mac-capture-sampling-2026-12-19). The loaded OmacVM, renderer and KosmicKrisp matched the unpacked package after resolving paths. Each session recorded Wayland DMA-BUF capture, one VA-API open and no fallback report. The streaming context sampled the Vulkan IOSurface directly. Two shader draws convert each picture into the encoder's own NV12 planes. No row repack, CPU frame upload, plane blit or rejected encode was observed. The guest journal did not give a numerical CPU fallback peak. These checks cover the renderer handoff, not VideoToolbox internals.
+
+| Guest output | Direct encoder submissions across five buffers | HEVC packets in the client recording | Distinct centre crops at two samples per second |
+| --- | ---: | ---: | ---: |
+| 2400×1504 | 3,167 | 3,059 | 75 of 245 |
+| 1920×1080 | 3,210 | 3,101 | 76 of 248 |
+
+All seven input checkpoints matched the control at each resolution. The restored save matched in both sessions. At every checkpoint PF-0 was focused at the requested dimensions and 60 Hz with VRR off. Both sessions flushed, unmounted and stopped. The encoder and recording intervals were not aligned, so the counts do not measure dropped frames. Neither shared-use run establishes matched throughput or latency.
+
 ## Direct Mac capture sampling, 2026-12-19
 
 Two instrumented M4 controls at `4d33805` showed why the guest's Wayland DMA-BUF report is not enough. The host read a Metal heap and uploaded a 2400×1504 texture on the CPU. At the last paired checkpoints the upload and encode counters both reached 3,180 and 3,240 respectively. The resources were dedicated Vulkan images, not the transfer buffers covered by OmacVM's window switch.
