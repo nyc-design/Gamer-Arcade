@@ -823,7 +823,7 @@ print("on stderr", file=sys.stderr)
 print('::result:: {"ok": true}')
 sys.exit(4)
 "#;
-    let long_script = "import time\nprint('::progress:: {\"started\": true}')\ntime.sleep(300)\n";
+    let long_script = "import time\nprint('::progress:: {\"started\": true}')\ntime.sleep(5)\nprint('::progress:: {\"resumed\": true}')\ntime.sleep(300)\n";
     let secrets = json!({"webdav_token": SECRET});
     harness.fake(|fake| {
         fake.commands.push(command(
@@ -872,22 +872,6 @@ sys.exit(4)
     let report = harness.wait_finished(&cancelled).await;
     assert_eq!(report["reason"], "cancelled", "{report}");
 
-    harness.wait_marker(&lost).await;
-    harness.kill_agent();
-    harness.start_agent();
-    let slice = systemctl(&[
-        "show",
-        &format!("gamer-{lost}.service"),
-        "--property=Slice",
-        "--value",
-    ])
-    .await;
-    assert_eq!(slice, "gamer-s1.slice");
-    // Stopping the unit behind the agent's back removes it without a result.
-    systemctl(&["stop", &format!("gamer-{lost}.service")]).await;
-    let report = harness.wait_finished(&lost).await;
-    assert_eq!(report["reason"], "lost", "{report}");
-
     // The agent removes a unit after it has reported it.
     for command_id in [&quick, &cancelled] {
         let unit = format!("gamer-{command_id}.service");
@@ -901,6 +885,33 @@ sys.exit(4)
         .await
         .unwrap();
     }
+    harness.wait_marker(&lost).await;
+    harness.kill_agent();
+    let unit = format!("gamer-{lost}.service");
+    assert_eq!(
+        systemctl(&["show", &unit, "--property=Slice", "--value"]).await,
+        "gamer-s1.slice"
+    );
+    harness.start_agent();
+    harness
+        .wait_for("the marker after restart", |fake| {
+            fake.markers[&lost]
+                .iter()
+                .any(|marker| marker["data"]["resumed"] == true)
+                .then_some(())
+        })
+        .await;
+    // A running observer can legitimately see the exit status during stop. Remove the unit while disconnected.
+    harness.kill_agent();
+    systemctl(&["stop", &unit]).await;
+    systemctl(&["reset-failed", &unit]).await;
+    assert_eq!(
+        systemctl(&["show", &unit, "--property=LoadState", "--value"]).await,
+        "not-found"
+    );
+    harness.start_agent();
+    let report = harness.wait_finished(&lost).await;
+    assert_eq!(report["reason"], "lost", "{report}");
     for file in files_under(harness.state_dir()) {
         let content = String::from_utf8_lossy(&std::fs::read(&file).unwrap()).into_owned();
         assert!(

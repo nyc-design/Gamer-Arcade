@@ -98,7 +98,7 @@ if options.client:
         bundle = io.BytesIO()
         with tarfile.open(fileobj=bundle, mode='w') as archive:
             for filename, expected in [('agent', 'af05ac4273357fe1b982576895d77c89bd0adf18a82efe9ad608397853b2f61b'),
-                                       ('integration', 'd1c93b3f02d9f305279b9eec19b004c8d3d029d7adef04219a50d55c4a4e92d7'),
+                                       ('integration', '840c91e7e3e005a0222508c95dbd6d09e103c6dd2c4921b9e4a31725d57ae685'),
                                        ('punktfunk-probe', client_digest)]:
                 payload = client if filename == 'punktfunk-probe' else (options.endpoint / filename).read_bytes()
                 if hashlib.sha256(payload).hexdigest() != expected:

@@ -83,7 +83,7 @@ for phase in save restore; do
     kill "$observer" 2>/dev/null || true
     stage=endpoint-agent
     if ! "${as_agent[@]}" ./integration --ignored --exact environment_commands_run_as_real_systemd_units >agent.log 2>&1; then
-        grep -Eo 'panicked at [^ ]+|timed out waiting for [a-z ]+|inactive endpoint|Connection refused|Permission denied|Host key verification failed|not found|No such file|lost|refused' agent.log | head -8 | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
+        grep -Eo 'panicked at [^ ]+|timed out waiting for [a-z ]+|inactive endpoint|Connection refused|Permission denied|Host key verification failed|not found|No such file|lost|refused|exited|cancelled|not-found|loaded|[Ll]eft: [a-zA-Z0-9]+|[Rr]ight: [a-zA-Z0-9]+' agent.log | head -8 | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
         exit 1
     fi
     grep -q '1 passed' agent.log
@@ -95,6 +95,9 @@ for phase in save restore; do
         -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$runtime/hosts-$instance" -o GlobalKnownHostsFile=/dev/null \
         gamer@169.254.41.2 "systemd-run --user --wait --pipe --setenv=GAMER_MANAGED_TEST=1 --setenv=GAMER_TRIAL=$phase bash /run/desktop/client.sh" >client.log 2>&1 || status=$?
     grep -E '^(client|input|audio|decode|save|restore)=pass$|^trial [a-zA-Z0-9= ._-]+$' client.log | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
+    if (( status )); then
+        grep -Eio 'permission denied|no such file|unit failed|failed to connect|not found|no accelerated renderer|unexpected renderer|could not|no entries|activation failed|invalid argument|not permitted|no decoded player movement' client.log | sort -u | head -8 | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
+    fi
     echo "GAMER_P01 gamer desktop exit=$status" >&3
     test "$status" = 0
     stage=endpoint-stop
