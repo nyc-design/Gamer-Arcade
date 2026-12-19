@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T01:31:56Z'
+updated_date: '2026-12-19T01:35:11Z'
 labels:
   - compatibility
   - eden
@@ -33,6 +33,12 @@ The station is playable on Vulkan, but a visible overlay hides black or banded 3
 - [ ] #3 Do not infer an Eden cause from G2.
 - [ ] #4 Verify layered pixels, loaded libraries, hardware streaming, intact saves and no Venus refusal without rewriting application shaders or weakening validation.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+I own Mac compatibility work only. I will check how the restored profile and the official shader compiler select texture dimensions, then isolate a supported configuration that changes the faulty composition. If the cache is excluded, I will compare the corresponding Vulkan operation and check maintained release options. I will verify any working path against the saved station, real controls, layered pixels, loaded libraries, stream and fresh recovery. I will stop for host coordination before Windows or if the remaining solution would require application changes. No benchmarks, application changes or validation bypasses.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
