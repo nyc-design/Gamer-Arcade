@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T11:43:50Z'
+updated_date: '2026-12-19T12:01:52Z'
 labels:
   - compatibility
 dependencies: []
@@ -73,6 +73,8 @@ Windows x64, be7a6a4: Ran the official desktop through the launch procedure with
 December 19, 2026, Windows x64 at be7a6a4: The owner accepted the Civilization V agreement. Steam installed Windows build 26577625 using Proton Experimental. Both signed client launcher selections (DirectX 10/11 and DirectX 9) reached first-run setup in separate boots. QEMU exited in amdvlk64.dll twice with exception c0000005 at offset 0x1e5e2f. Neither run verified a game frame or the game renderer. Both boots passed the four graphics controls with the same renderer and driver. The Windows Vulkan translation layer reported its eight-device table was full, but a successful earlier run also had the warning. A Proton helper reported that DXVK 3.2.1 could not use the Venus adapter because VK_KHR_load_store_op_none was unavailable. Neither symptom establishes the cause of the crash. The Digimon restore check still passed after the first crash. No production change. The tested branch has no unique commits over main. Keep criterion 1 limited to the separate Digimon result. ARM and the authorized G02 fixture remain open.
 
 PR 82 at 8cf7b5b removes the Windows renderer device registration limit and keeps entries stable during removal. The standalone check failed on the original registry. The patched registry passed the check with 32 live devices. Lock validation, ordered application, shell syntax and queue fence checks passed. Windows trial pending.
+
+PR 82 at 8cf7b5b passed the worker and native Windows CI jobs. The test host loaded the new renderer and passed all four hardware graphics controls. Correction: the renderer appends to its log across boots. The old DirectX 9 trial added six full-table warnings, not thirteen. The new trial added none. With official Proton 10.0-4 the helper created a D3D11 level 11_0 device on Venus. The game setup still crashed at the same driver offset. This is not a DirectX gameplay pass.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
