@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T08:21:07Z'
+updated_date: '2026-12-19T08:38:07Z'
 labels:
   - compatibility
 dependencies: []
@@ -56,6 +56,8 @@ Windows 5800H: be7a6a4 launcher, 57ff2d7 guest with Layer candidate, 52fe127 ren
 Windows 5800H: The user authenticated and accepted the game license. Steam installed G01 build 23932740, Proton Experimental 27263902 and Steam Linux Runtime 4 build 26572300 in the guest. Digimon used opengl32.dll, Zink and hardware Venus, not DirectX. Two launches loaded the same existing Chapter 18 save. Keyboard worked. A brokered controller added during play was ignored. With the same pad present before the second launch Wine opened the device, A restored the save, Y opened the party menu and D-pad Down selected Items. The seven existing save files remained byte-identical. The unrecorded HEVC session reported only direct DMA-BUF, one VA-API open, no CPU route, an unknown fallback peak and host video activity. No crash reports. Steam exited 0 and the guest and mocks closed. No matched score, decoded game capture, fresh new save, DXVK, ARM or G02 claim.
 
 The user approved testing both token delivery and an encrypted private Steam profile on the Windows test machine. They authorized one new save only in an empty slot. Do not overwrite any existing saves.
+
+Steam desktop 1797451042: the owner authorized the official Linux client once. Steam exited 0, the encrypted volume locked, and QEMU and the mocks stopped. A new VM boot and session with a separate game library unlocked the same protected profile and reached Steam, Friends and the owned Digimon install dialog without another Steam Guard prompt. The new library still requested the game EULA. This verifies one machine and reused data volume only. A synthetic steam_token reached the private guest runtime file and was removed, absent from parameters and environment values. The client launcher scripts have no direct token input. No real desktop token exchange or cross-machine claim.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
