@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T03:12:12Z'
+updated_date: '2026-12-19T03:18:18Z'
 labels:
   - compatibility
   - eden
@@ -44,6 +44,8 @@ Reopen the investigation at the user’s request. Check public Eden documentatio
 Check whether maintained Mesa queue controls prevent the separate Venus recording refusal under sustained OpenGL work. Verify the actual extension list and function resolution on the same guest.
 
 Privately test early release of stale Zink query references on query reuse. Require a separate regression and the same live station scene. Do not change either host limit or ship a settings override.
+
+The user approved a single private cold build of 3726c5790d. Compare the same executable with and without an OpenGL texture dimensionality check against the same station save on the M4. Keep release assets and production unchanged. Check the loaded driver, query results, output detail, movement, context lifetime and save integrity.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
