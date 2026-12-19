@@ -4,6 +4,7 @@ title: 'E19: Verify RetroArch gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:10Z'
+updated_date: '2026-12-19T01:13:11Z'
 labels:
   - workload
 dependencies:
@@ -30,3 +31,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 - [ ] #1 Verify Gambatte and SameBoy separately on the same ROM.
 - [ ] #2 Meet G3.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. RetroArch demonstrated Pokémon Blue input and saves.
+<!-- SECTION:NOTES:END -->
