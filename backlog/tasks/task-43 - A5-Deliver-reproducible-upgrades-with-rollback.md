@@ -4,6 +4,7 @@ title: 'A5: Deliver reproducible upgrades with rollback'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:38Z'
+updated_date: '2026-12-19T01:12:38Z'
 labels:
   - session
 dependencies: []
@@ -26,3 +27,9 @@ Fetching a hashed artifact does not prove update discovery or recovery after a c
 <!-- AC:BEGIN -->
 - [ ] #1 Publish reproducible runtimes and images, verify upgrade discovery and clean fetch, reject corrupt files and exercise rollback.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. `boot.py` can fetch and hash manifest artifacts.
+<!-- SECTION:NOTES:END -->
