@@ -29,6 +29,7 @@ static int shared_image_content(VkImageCreateFlags flags) {
    const VkImageUsageFlags usage = S | TS | TD | CA | IA;
    const uint64_t linear = 0;
    const uint32_t resource = 73;
+   const bool iosurface = vkr_iosurface_windows_wanted();
    for (int importing = 0; importing <= 1; importing++) {
       if (importing)
          setup();
@@ -125,12 +126,21 @@ static int shared_image_content(VkImageCreateFlags flags) {
          REQUIRE(memory.memoryTypeBits == predicted.memoryRequirements.memoryTypeBits);
       }
 
-      /* Export a padded image as a Metal heap from the first Venus context and import the same heap into an independent context. */
+      /* The second context must use the producer's storage and a compatible memory type. */
       if (importing) {
          REQUIRE(memory.size == exported_size);
-         REQUIRE(vkr_context_import_resource_metal_shared(ctx, resource, blob.type, blob.u.metal_heap,
-                                                          memory.size));
-         REQUIRE(vkr_context_get_resource(ctx, resource)->u.metal_heap == blob.u.metal_heap);
+         void *storage = iosurface ? blob.u.iosurface : blob.u.metal_heap;
+         REQUIRE(vkr_context_import_resource_metal_shared(ctx, resource, blob.type, storage, memory.size));
+         const struct vkr_resource *imported = vkr_context_get_resource(ctx, resource);
+         REQUIRE(imported && imported->fd_type == blob.type);
+         REQUIRE((iosurface ? imported->u.iosurface : imported->u.metal_heap) == storage);
+         VkMemoryResourcePropertiesMESA properties = {.sType = VK_STRUCTURE_TYPE_MEMORY_RESOURCE_PROPERTIES_MESA};
+         struct vn_command_vkGetMemoryResourcePropertiesMESA resource_query = {
+             .device = (VkDevice)dev, .resourceId = resource, .pMemoryResourceProperties = &properties};
+         D->dispatch_vkGetMemoryResourcePropertiesMESA(D, &resource_query);
+         CHECK(resource_query.ret);
+         memory.memoryTypeBits &= properties.memoryTypeBits;
+         REQUIRE(memory.memoryTypeBits);
       }
       VkImportMemoryResourceInfoMESA receive = {.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_RESOURCE_INFO_MESA,
                                                 .resourceId = resource};
@@ -157,12 +167,19 @@ static int shared_image_content(VkImageCreateFlags flags) {
          exported_size = memory.size;
          REQUIRE(vkr_context_create_resource(ctx, resource, id, memory.size,
                                              VIRGL_RENDERER_BLOB_FLAG_USE_SHAREABLE, &blob));
-         REQUIRE(blob.type == VIRGL_RESOURCE_METAL_HEAP && blob.u.metal_heap);
+         if (iosurface) {
+            REQUIRE(blob.type == VIRGL_RESOURCE_IOSURFACE && blob.u.iosurface);
+            REQUIRE(backing->iosurface == blob.u.iosurface);
+         } else {
+            REQUIRE(blob.type == VIRGL_RESOURCE_METAL_HEAP && blob.u.metal_heap);
+         }
          VkImageSubresource sub = {.aspectMask = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT};
          dev->proc_table.GetImageSubresourceLayout(device, image, &sub, &plane);
          printf("rowPitch=%llu size=%llu\n", plane.rowPitch, memory.size);
          REQUIRE(plane.rowPitch > 61 * 4);
          plane.size = plane.arrayPitch = plane.depthPitch = 0;
+      } else if (iosurface) {
+         REQUIRE(backing->iosurface == blob.u.iosurface);
       }
       /* Draw an asymmetric pattern on the producer and read the imported input attachment without clearing it, using an sRGB view for mutable images. */
       VkImageViewCreateInfo view_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
@@ -445,7 +462,7 @@ static int shared_image_content(VkImageCreateFlags flags) {
       dev->proc_table.FreeMemory(device, destination_memory, NULL);
       dev->proc_table.DestroyImageView(device, view, NULL);
 
-      /* Fail on any incorrect pixel, skipped operation, software driver, different heap, or unexpected success creating a two-layer modifier image. */
+      /* Reject incorrect pixels and unexpected support for a two-layer modifier image. */
       REQUIRE(mismatches == 0 && !vkr_context_get_fatal(ctx));
       info = image_info(format, DRM, usage);
       info.arrayLayers = 2;
