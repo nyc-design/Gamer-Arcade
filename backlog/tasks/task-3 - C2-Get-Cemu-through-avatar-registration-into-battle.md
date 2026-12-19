@@ -4,6 +4,7 @@ title: 'C2: Get Cemu through avatar registration into battle'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:06Z'
+updated_date: '2026-12-19T01:12:06Z'
 labels:
   - compatibility
   - cemu
@@ -30,3 +31,13 @@ A mapped pad advances the introduction. Windows exits during face selection on b
 - [ ] #2 Play the same Wii U scene with correct moving output on each supported API.
 - [ ] #3 Pass avatar registration and demonstrate a moving battle with working controls, a real save and fresh reload.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+December 18 handoff: On Windows at 08ee588, Cemu 2.6-4 accepted a mock name with 24 bindings and the held-Tab sequence. Both APIs exited 1 at Choose a Face. Seven files restored in a fresh guest but did not bypass registration. The application log at ~/.local/share/Cemu/log.txt remains unchecked. Reuse the mapped profile and keyboard sequence. Do not repeat unmapped or unchanged selection trials. Read gamer-cemu-windows-registration-2026-12-18 and gamer-cemu-profile-2026-12-18.
+
+Imported from c658f10: Open. The Mac [arm64 nightly requested ten levels](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-image-request-2026-12-18) before Venus for a 480×288 image that permits nine. The [pinned ARM64 nightly](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-recompiler-selection-2026-12-18) avoids the old package selection problem. A [configured controller](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-controller-profile-2026-12-18) advanced the introduction. Recompiler correctness during battle is unverified. Windows Vulkan acknowledged tint. One off-white OpenGL picture cannot establish a gameplay defect.
+
+The [M4 controller profile](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-controller-profile-2026-12-18) advanced OpenGL through dialogue to trainer registration. Cemu held the broker device in 39 of 39 application samples.
+<!-- SECTION:NOTES:END -->
