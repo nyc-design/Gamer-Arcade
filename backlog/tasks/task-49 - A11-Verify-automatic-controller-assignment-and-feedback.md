@@ -1,0 +1,29 @@
+---
+id: TASK-49
+title: 'A11: Verify automatic controller assignment and feedback'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:44Z'
+labels:
+  - session
+dependencies: []
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L166
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 49000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Correct broker events do not guarantee that the application opened the intended controller after hotplug.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Verify automatic assignment, analog movement, remapping, rumble, multiple clients and DualSense.
+- [ ] #2 Record gyro and touchpad limitations explicitly.
+<!-- AC:END -->
