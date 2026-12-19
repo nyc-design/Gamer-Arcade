@@ -14,6 +14,8 @@ its `bin` holds QEMU) and `image_dir` (vmlinuz, initramfs.img, rootfs.qcow2) nam
 already on the machine and take the place of the manifest's entry. Optional: `maximum_memory_mb` (default: no limit beyond what the machine can give), `data_disk_gb`
 (default 64), `show_window`. Set `local_stream_only` to true for a client on the host itself.
 This binds the stream forward to loopback instead of the default network adapter.
+On Windows only, the operator can set GAMER_WINDOWS_VULKAN_MANIFEST in the agent's launch
+context to select the verified Vulkan package for QEMU. This is not a session parameter.
 """
 
 import base64
@@ -174,6 +176,120 @@ def hide_window(pid: int) -> bool:
     return bool(found)
 
 
+# These are the manifest and signed x64 library from the same tested AMD 25.8.1 package.
+VULKAN_MANIFEST_SHA256 = "696c0f0d6437bb45bc757ad17e0a64fef184b942f228e4d3dd5f8e3312c04f84"
+VULKAN_LIBRARY_SHA256 = "bcc242dae8ccc0f0f05dbae57058b2d2a2b887d82cbc8c5ae81ccf068b8e41c1"
+
+
+# IMPLEMENTED: windows_vulkan_driver
+def windows_vulkan_driver(environment: dict) -> Path | None:
+    """Return the verified Vulkan DLL for QEMU or None for default discovery. Set loader options only in the child environment."""
+    # Leave normal discovery alone unless the host operator explicitly configured a local driver manifest.
+    configured = environment.pop("GAMER_WINDOWS_VULKAN_MANIFEST", None)
+    if configured is None:
+        return None
+    manifest = Path(configured)
+    if (not manifest.is_absolute() or manifest.drive.startswith("\\\\") or ";" in configured
+            or manifest.name.lower() != "amd-vulkan64.json"):
+        fail("GAMER_WINDOWS_VULKAN_MANIFEST must name one absolute local amd-vulkan64.json file.")
+
+    # Verify the exact manifest and adjacent library before QEMU can load either one. Version numbers do not distinguish the broken driver.
+    library = manifest.with_name("amdvlk64.dll")
+    for path, expected in ((manifest, VULKAN_MANIFEST_SHA256), (library, VULKAN_LIBRARY_SHA256)):
+        try:
+            if not path.is_file() or path.resolve(strict=True) != path:
+                fail(f"The local Vulkan file {path.name} is missing or redirected.")
+            with path.open("rb") as source:
+                if hashlib.file_digest(source, "sha256").hexdigest() != expected:
+                    fail(f"The local Vulkan file {path.name} does not match the verified package.")
+        except (OSError, RuntimeError):
+            fail(f"Cannot verify the local Vulkan file {path.name}.")
+
+    # Restrict the loader to this manifest and disable the implicit layer that would also load the installed driver.
+    environment.update(VK_DRIVER_FILES=str(manifest), DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1="1")
+    return library
+
+
+# Run inside the VM, not in QEMU's host context. A clear alone passes even on the affected driver.
+WINDOWS_FIRST_DRAW = """
+import ctypes as c
+import sys
+
+egl = c.CDLL('libEGL.so.1')
+gl = c.CDLL('libGL.so.1')
+egl.eglGetDisplay.restype = egl.eglCreateContext.restype = egl.eglCreatePbufferSurface.restype = c.c_void_p
+display = c.c_void_p(egl.eglGetDisplay(None))
+if not display or not egl.eglInitialize(display, None, None) or not egl.eglBindAPI(0x30A2):
+    sys.exit('EGL initialization failed')
+
+# Match the RGBA pbuffer and OpenGL 4.3 compatibility context used by the query and texel checks.
+config, count = c.c_void_p(), c.c_int()
+attributes = (c.c_int * 13)(0x3033, 1, 0x3040, 8, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3038)
+if not egl.eglChooseConfig(display, attributes, c.byref(config), 1, c.byref(count)) or not count.value:
+    sys.exit('No RGBA pbuffer')
+size = (c.c_int * 5)(0x3057, 5, 0x3056, 5, 0x3038)
+profile = (c.c_int * 7)(0x3098, 4, 0x30FB, 3, 0x30FD, 2, 0x3038)
+surface = c.c_void_p(egl.eglCreatePbufferSurface(display, config, size))
+context = c.c_void_p(egl.eglCreateContext(display, config, None, profile))
+if not surface or not context or not egl.eglMakeCurrent(display, surface, surface, context):
+    sys.exit('No OpenGL compatibility context')
+gl.glGetString.restype = c.c_char_p
+renderer = (gl.glGetString(0x1F01) or b'').lower()
+if b'zink' not in renderer or b'venus' not in renderer or any(name in renderer for name in (b'llvmpipe', b'softpipe', b'swrast', b'software', b'lavapipe')):
+    sys.exit('Hardware Zink over Venus is unavailable')
+
+# Seed the texture directly. A preliminary clear or unrelated copy masks the missing first point.
+blue = bytes((0, 0, 255, 255))
+white = bytes((255, 255, 255, 255))
+texture, framebuffer, query, samples = (c.c_uint() for _ in range(4))
+GL_TEXTURE_2D, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE = 0x0DE1, 0x8058, 0x1908, 0x1401
+GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_FRAMEBUFFER_COMPLETE = 0x8D40, 0x8CE0, 0x8CD5
+GL_POINTS, GL_SAMPLES_PASSED, GL_QUERY_RESULT = 0, 0x8914, 0x8866
+gl.glGenTextures(1, c.byref(texture))
+gl.glBindTexture(GL_TEXTURE_2D, texture)
+gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 5, 5, 0, GL_RGBA, GL_UNSIGNED_BYTE, blue * 25)
+gl.glFinish()
+gl.glGenFramebuffers(1, c.byref(framebuffer))
+gl.glBindFramebuffer(GL_FRAMEBUFFER, framebuffer)
+gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0)
+if gl.glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE:
+    sys.exit('Incomplete first-draw framebuffer')
+gl.glViewport(0, 0, 5, 5)
+gl.glGenQueries(1, c.byref(query))
+gl.glBeginQuery(GL_SAMPLES_PASSED, query)
+gl.glBegin(GL_POINTS)
+gl.glVertex2i(0, 0)
+gl.glEnd()
+gl.glEndQuery(GL_SAMPLES_PASSED)
+gl.glGetQueryObjectuiv(query, GL_QUERY_RESULT, c.byref(samples))
+pixels = (c.c_ubyte * 100)()
+gl.glReadPixels(0, 0, 5, 5, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+if gl.glGetError() or samples.value != 1 or bytes(pixels) != blue * 12 + white + blue * 12:
+    sys.exit('First point or sample count failed')
+print('first-draw-ok')
+"""
+
+
+# IMPLEMENTED: check_windows_graphics
+def check_windows_graphics(descriptor: dict, driver: Path | None) -> None:
+    """Check the first hardware draw in the new VM named by descriptor. Verify the loaded driver when a local DLL was selected instead of None."""
+    # Run the signed point check in a fresh guest process with the desktop environment before publishing readiness.
+    payload = base64.b64encode(WINDOWS_FIRST_DRAW.encode()).decode()
+    result = guest(descriptor, f"echo {payload} | base64 -d | systemd-run --user --quiet --pipe --wait --collect python3 -I -", timeout=30)
+    if result.returncode or result.stdout.strip() != "first-draw-ok":
+        if "First point or sample count failed" in result.stderr:
+            raise RuntimeError("The Windows VM lost the first point or returned an incorrect sample count. Check the driver or configure a verified GAMER_WINDOWS_VULKAN_MANIFEST.")
+        raise RuntimeError("The Windows VM could not complete its hardware graphics check. Verify that the guest has Zink over Venus and a working desktop.")
+
+    # When an override was requested, require exactly one matching module in this QEMU process.
+    if driver is not None:
+        modules = run("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                      f"(Get-Process -Id {int(descriptor['pid'])} -ErrorAction Stop).Modules | "
+                      "Where-Object ModuleName -eq 'amdvlk64.dll' | ForEach-Object FileName", timeout=10)
+        if [Path(name) for name in modules.stdout.splitlines()] != [driver]:
+            raise RuntimeError("QEMU did not load exactly the verified Vulkan driver. Check driver discovery before retrying.")
+
+
 # Hold this lock until the descriptor is published, including while QEMU is opening its snapshot.
 if host_os == "Windows":
     import msvcrt
@@ -189,6 +305,8 @@ if descriptor_file.exists():
     descriptor = json.loads(descriptor_file.read_text())
     answer = guest(descriptor, "cat /proc/sys/kernel/random/boot_id")
     if answer.returncode == 0 and answer.stdout.strip() == descriptor["boot_id"]:
+        if host_os == "Windows" and descriptor.get("first_draw_verified") is not True:
+            fail("This Windows VM predates the hardware first-draw check. Shut it down before starting a new session.")
         mark("result", status="ready", already=True)
         sys.exit(0)
     if process_runs(descriptor.get("pid", -1)):
@@ -350,6 +468,7 @@ if host_os == "Darwin":
         *common,
     ]
 else:
+    driver = windows_vulkan_driver(environment)
     program = runtime / "bin" / "qemu-system-x86_64.exe"
     snapshots = vm / "snapshots"
     snapshots.mkdir(exist_ok=True)
@@ -400,6 +519,21 @@ if boot_id is None:
 # reported there is taken as its host key, and every later connection is checked against it.
 (vm / "known_hosts").write_text(f"[127.0.0.1]:{ssh_port} {key_type} {key_data}\n")
 descriptor.update(boot_id=boot_id, host_key=f"{key_type} {key_data}", image_version=guest(descriptor, "cat /etc/gamer-image-version").stdout.strip())
+if host_os == "Windows":
+    try:
+        check_windows_graphics(descriptor, driver)
+        descriptor["first_draw_verified"] = True
+    except (RuntimeError, OSError, subprocess.SubprocessError) as problem:
+        # Only this invocation's new VM is disposable. Ask the guest to sync its persistent disk before stopping QEMU.
+        try:
+            guest(descriptor, "sudo -n systemctl poweroff", timeout=10)
+            qemu.wait(timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            if qemu.poll() is None:
+                qemu.kill()
+                qemu.wait(timeout=10)
+        remove_windows_snapshots(state)
+        fail(str(problem) if isinstance(problem, RuntimeError) else "Could not verify Windows VM graphics before startup.")
 write_descriptor(descriptor)
 for kind in ("runtime", "image"):
     if f"{kind}_dir" not in values:

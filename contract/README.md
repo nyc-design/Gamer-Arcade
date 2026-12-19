@@ -109,7 +109,7 @@ The boot procedure writes `environment.json` into the agent's state folder when 
  "identity_file": "…", "host_key": "ssh-ed25519 AAAA…", "image_version": "…"}
 ```
 
-`transport` is `ssh` on a Mac or Windows arcade and `local` on a Linux arcade, where the other SSH fields are absent. `boot_id` is the guest's `/proc/sys/kernel/random/boot_id`.
+`transport` is `ssh` on a Mac or Windows arcade and `local` on a Linux arcade, where the other SSH fields are absent. `boot_id` is the guest's `/proc/sys/kernel/random/boot_id`. On Windows, `boot` also records `first_draw_verified: true` after the [hardware graphics check](../docs/release-manifest.md#windows-first-draw-check). The agent does not interpret this field. A running Windows VM without the field must be shut down before the new boot procedure can report it ready.
 
 For a command with `runs_on` = `environment` the agent uses four operations, through SSH or directly:
 

@@ -30,8 +30,8 @@ BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
 # Only the procedure set changed. The image and runtime files still match the storage2 manifest.
-CANDIDATE = '21-loopback1'
-PROCEDURE_DIGEST = '8b2bcf5051d6977459457a7bafdd37985cb1e8fd9c2188def9ec95ea3eb697b6'
+CANDIDATE = '21-draw1'
+PROCEDURE_DIGEST = '1be656dd0f9c329337064ee3e26ba6d3cb7017e44ca21ed0acbc4d0fc3059c4f'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
