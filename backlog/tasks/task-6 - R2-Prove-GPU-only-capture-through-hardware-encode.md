@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T13:53:38Z'
+updated_date: '2026-12-19T14:11:20Z'
 labels:
   - release
 dependencies: []
@@ -35,6 +35,8 @@ Moving HEVC alone does not exclude a CPU upload between the application and the 
 
 <!-- SECTION:PLAN:BEGIN -->
 Trace Windows capture buffers from guest export through host import, conversion and hardware encoder input. Verify frame transfers independently of encoder selection. Remove redundant transfers where shared backing is supported and reject unsupported paths rather than uploading frames. Use focused controls and a moving game on the Windows host. Do not run benchmarks. Mac work remains with TASK-29.
+
+Windows will match shared allocations by adapter and resource identity. Track the actual submitting queue for each external ownership release, not the device that allocated the buffer. Use a shared timeline fence and carry direct video requests only for targets registered to an encode context. Require completion through the existing VA synchronization call and hold each output until the encoder releases it. Verify the two protocol headers agree before building either component.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -47,4 +49,6 @@ Imported from c658f10: **Open.** Direct Wayland capture and moving hardware HEVC
 Windows capture audit on 4d33805 with the PR 82 renderer: the recorded gameplay used WGL interop on the same adapter, without the optional pitch correction. Patch 0013 lines 568 and 599 copy Y and UV into GL interop textures and draw them again into the D3D11 NV12 texture. The encoder wraps that last texture at line 622. This is not a zero-copy path. Upstream Windows renderer HEAD matches the pinned e80354b. A native Windows control verified direct GPU BGRA-to-NV12 conversion into the exact texture wrapped by Media Foundation at 2400x1504 and 1920x1080 using synthetic black, white and black. A separate readback was used only as the test oracle. The approved GPU reports D3D11 BGRA import support in Vulkan but only sampled NV12 in the tested combinations. Live producer identity, synchronization, color correctness and per-frame transfers are not yet proven. Review the guest and renderer scope before changing the video interface.
 
 Windows handoff at task-6-windows-frame-transfer 4d33805. The user approved guest Mesa and renderer changes. The trace with renderer 8cf7b5b identified eight dedicated BGRA images from the capture producer at 2400x1504 with 9728-byte pitch. OpenGL passed. The Vulkan startup result is invalid at 15.4 seconds against 15 seconds under tracing. The runner exited zero and the test processes and listeners are gone. A separate native Vulkan control using the observed image parameters and D3D11 shared backing matched every luma row at 2400x1504 and 1920x1080 with no validation warnings or errors. The control used an explicit keyed mutex, so it does not establish live guest synchronization. Next prove producer completion and safe reuse without CPU stalls, then negotiate direct video processing into the exact encoder surface. Require per-frame verification and negative tests on the changed path. All three criteria remain open. Production is unchanged. Windows only, no benchmark without explicit idle approval.
+
+The Windows native shared-fence control now passes without a keyed mutex or a per-frame CPU queue wait. Three frames were queued before test readback at each of 2400x1504, 1920x1080 and 1280x720. All luma rows matched. The final GL view matched at each size with its own retained handle. Closing a shared handle early had produced an access violation during the 1080p test. The corrected control exited zero without Vulkan validation warnings or errors. This is not a live guest or encoder submission result. The live trace shows the capture allocator did not submit the ownership releases. Mesa and renderer disagree on the first free command number because only Mesa reserves the GBM query.
 <!-- SECTION:NOTES:END -->
