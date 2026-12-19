@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-3-cemu-registration'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T02:04:27Z'
+updated_date: '2026-12-19T02:08:28Z'
 labels:
   - compatibility
   - cemu
@@ -16,6 +16,9 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#workloads
+modified_files:
+  - testing/matrix/run.py
+  - testing/matrix/test_run.py
 priority: high
 ordinal: 3000
 ---
@@ -51,4 +54,6 @@ The [M4 controller profile](https://github.com/nyc-design/Gamer-Arcade/blob/c658
 Recovered the actual application log contents from the stopped 08ee588 Windows trials. Both APIs recorded CPU-Mode 3 (the v2.6 multi-core recompiler). Neither recorded a fatal signal or the cause of exit 1. Vulkan selected Venus on Radeon with title update v64. The next test changes the supported CPU profile and retains application stderr independently of the journal. Runner b3963da matches 08ee588 for image, procedures and matrix. Both preflight rows are ready, not gameplay passes.
 
 Windows b3963da, g10 57ff2d7, runtime 52fe127, loopback digest 8b2bcf5, Cemu x86-64 2.6-4, v64, Vulkan. Actual CPU-Mode 3 produced signal 11 in Cemu near the filesystem callback, visible only in application stderr. Upstream 783d88a892 addresses a race there. Numeric cpuMode = 1 in the supported game profile selected the single-core recompiler and passed face selection, partner selection and registration. The game wrote a different save. All seven files matched guest hashes after shutdown. One VAAPI open and direct Wayland DMA-BUF; no CPU report. Broad journal match needs isolation. No gameplay or native pass yet.
+
+Pushed 9939b02. Matrix setup stages the supported numeric CPU profile for the x86-64 E05 fixture only. Both API selections and ARM64 isolation are covered by the new regression. Linux passed 36 tests. Windows passed 34 with two Linux-only skips. No shared image or driver change.
 <!-- SECTION:NOTES:END -->
