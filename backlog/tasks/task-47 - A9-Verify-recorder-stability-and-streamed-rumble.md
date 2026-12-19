@@ -4,6 +4,7 @@ title: 'A9: Verify recorder stability and streamed rumble'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:42Z'
+updated_date: '2026-12-19T01:12:43Z'
 labels:
   - session
 dependencies: []
@@ -26,3 +27,9 @@ Short checks can miss descriptor growth or failure to deliver rumble to a real c
 <!-- AC:BEGIN -->
 - [ ] #1 Verify the built images, client rumble and stable recorder and Punktfunk descriptor counts over sustained streams.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Pad checks and short recorder checks passed.
+<!-- SECTION:NOTES:END -->
