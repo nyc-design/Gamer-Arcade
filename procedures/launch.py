@@ -37,6 +37,16 @@ OPENGL_SHADER_HOOK = "/usr/lib/gamer/libgamer_opengl_shader.so"
 environment = display_environment()
 environment.update({name: fill(current, value) for name, value in values.get("environment", {}).items()})
 
+# Only the VM's successful Zink probe authorizes replacing bundled Mesa with the image's drivers.
+mesa_provider = Path("/usr/lib/gamer/mesa")
+if mesa_provider.is_dir() and "SHARUN_MESA_PATH" not in environment:
+    try:
+        driver = Path("/run/gamer/opengl-driver").read_bytes().strip()
+    except OSError:
+        driver = None
+    if driver == b"zink":
+        environment["SHARUN_MESA_PATH"] = str(mesa_provider)
+
 appearance = values.get("appearance")
 if appearance:
     environment["GAMER_SHADER_PRESET"] = fill(current, appearance["preset"])

@@ -2,7 +2,19 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-loopback1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `08ee588`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-mesa1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `5bc51b1`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Shared Mesa selection on Windows, 2026-12-19
+
+TASK-26 tested `5bc51b1` with `21-mesa1` (procedure digest `4276520d9f0a32bfcf628ac443728489333e2164bd33006b645871ebcd58c956`). The [provider from PR 50](#shared-mesa-provider-2026-12-17) and `launch.py` match `57ff2d7`. The test reused that g10 image on the Ryzen 5800H desktop. It verified all 111 provider links against the two guest packages. The image definition on this branch still selects g9. This test did not rebuild the image or change a release.
+
+Each disposable guest used 5,120 MiB. QEMU loaded renderer `52fe127` and only the process-local AMD 25.8.1 Vulkan driver. The point, query, texel and layer checks passed with TASK-4’s `5f84ebf` candidate. The trial mounted that Gallium file over the matching guest library inside the temporary VM. Venus already matched. Neither bundled application received a test driver path. The generated launch procedure selected the image provider.
+
+- Azahar 2127.1 and Dolphin 2609b each loaded the expected Mesa EGL, Gallium and Venus libraries in three OpenGL samples. Both retained their own EGL and GLX dispatch libraries, Qt, libpng and C++ runtime. Two samples of the unbundled `glxgears` control showed guest GLX Mesa, Gallium and Venus.
+- The decoded streams showed Pokémon X’s language selection, Pokémon Colosseum’s memory card prompt and Story Mode menu, and moving gears. Dolphin’s original configured input movie selected Vulkan despite the OpenGL request. That run loaded Venus without Gallium. For the OpenGL comparison, a copy changed only the movie’s 16-byte `videoBackend` field to `OGL`. The first OpenGL sample was black during startup. The later two scenes matched the decoded stream. These menu checks do not certify gameplay in either emulator.
+- The separate mGBA development case restored the [Windows native game save](#mgba-gameplay-on-windows-2026-12-19). Both positions, the return step, the open menu and the closed menu matched the earlier guest pictures pixel for pixel. The decoded stream showed Continue and both positions. The separate GL frontend selection was still in effect.
+
+All five 2400 by 1504 HEVC streams reported Wayland DMA-BUF capture and VA-API encoding without a reported CPU path. The application rows remain `UNMATCHED` because the picture comparisons were external. The launcher cancelled Azahar and Dolphin during teardown. The gears process returned 1 and mGBA returned 0. No application window survived cleanup. The guard reclaimed all three temporary disks. The tests do not establish performance, stock Windows driver support or a fresh Mac result.
 
 ## Windows trial storage, 2026-12-19
 
