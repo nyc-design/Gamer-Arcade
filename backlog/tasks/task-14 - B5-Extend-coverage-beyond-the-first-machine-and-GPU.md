@@ -4,6 +4,7 @@ title: 'B5: Extend coverage beyond the first machine and GPU'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:15Z'
+updated_date: '2026-12-19T01:12:15Z'
 labels:
   - platform
   - blocked-at-import
@@ -29,3 +30,9 @@ One host per OS cannot establish portable behavior. Record hardware and access r
 - [ ] #2 Include low-memory refusal and the Legion Go.
 - [ ] #3 Record any unavailable combination explicitly.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked. Evidence covers one M4 and one Windows Radeon, not a second machine and vendor. No complete Linux lane.
+<!-- SECTION:NOTES:END -->
