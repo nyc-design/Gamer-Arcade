@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T06:10:10Z'
+updated_date: '2026-12-19T06:44:45Z'
 labels:
   - platform
   - blocked-at-import
@@ -50,6 +50,8 @@ Imported from c658f10: Blocked. Ubuntu saw the T4 but the image with device node
 [#54](https://github.com/nyc-design/Gamer-Arcade/pull/54) integrated the Windows renderer source, Linux headless checks and shared graphics probes at `ec53aeb`. All seven original branches are preserved.
 
 At 2263524, the image starts Hyprland only on tty1. Aquamarine 11fad71 cannot allocate graphics buffers using the headless backend alone. Its Wayland backend can discover a render node from a private parent. Wolf v2026.12 quickstart uses host networking, the Docker socket and broad device access. Do not grant these to the session. The local arm64 workspace lacks GPU, FUSE, input and tunnel devices. Bubblewrap failed to configure private networking. The no-cost Spot preview ran, but --prepare lacks the amd64 cross-compiler. Both campaign reservations are consumed. No paid request or device-only rerun occurred. No code files changed. Hardware acceptance remains open.
+
+The user approved a disposable Cage trial with a separate capped GPU budget. The shared image stays unchanged. In an unprivileged ARM64 image 27 container, signed Cage 0.3.1 created and removed a private Wayland socket under UID 1000. That was a software lifecycle control, not a graphics result. On an amd64 T4, the same release used by the Windows VM passed both the OpenGL shader and Vulkan clear/readback tests with the NVIDIA adapter. The first desktop setup failed because tar interpreted a package version colon as a remote host. Reproduced and corrected with --force-local, then verified all five package hashes and extractions. The first VM and all associated resources were removed. The opt-in coordinator and tests are in testing/matrix/linux_spot.py, linux-spot.sh, linux-cage.sh and test_run.py.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
