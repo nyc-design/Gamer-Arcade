@@ -1,11 +1,11 @@
 ---
 id: TASK-46
 title: 'A8: Protect rollback assets during authorized host cleanup'
-status: In Review
+status: Done
 assignee:
   - '@task-46-trial-storage'
 created_date: '2026-12-19T01:12:40Z'
-updated_date: '2026-12-19T05:03:18Z'
+updated_date: '2026-12-19T05:06:26Z'
 labels:
   - session
 dependencies: []
@@ -54,5 +54,5 @@ PR 77 changes testing/matrix/run.py, testing/matrix/test_run.py, AGENTS.md, docs
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The shared matrix now checks the writable volume for 32 GiB of free space. The private Windows harness also reclaims newly created disposable disks only after clean shutdown and verified recovery. The cleanup raised free space from 15.83 to about 150 GiB. No protected disk, recording or Docker volume was deleted. PR 77 awaits user review and merge.
+PR 77 merged into main at f45f801 on December 19, 2026. Verified the tested branch head is an ancestor of origin/main. Windows reclaimed 134.51 GiB from 58 verified trial disks. The private driver now guards automatic reclamation and the shared matrix requires 32 GiB free. All 39 Linux matrix tests passed. Windows passed 37 and skipped two. Rollback images, saves, recordings and Docker storage were preserved.
 <!-- SECTION:FINAL_SUMMARY:END -->
