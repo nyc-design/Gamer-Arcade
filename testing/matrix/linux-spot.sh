@@ -3,7 +3,13 @@
 set -euo pipefail
 exec 3>/dev/ttyS0
 stage=cloud-init
-trap 'echo "GAMER_P01 finished=$? stage=$stage line=$LINENO" >&3' EXIT
+# Count all non-loopback traffic, including download acknowledgments, before reporting completion.
+finish() {
+    local status=$?
+    awk '$1 ~ /:$/ && $1 != "lo:" {total += $10} END {printf "GAMER_P01 sent_bytes=%.0f\n", total}' /proc/net/dev >&3 || true
+    echo "GAMER_P01 finished=$status stage=$stage" >&3
+}
+trap finish EXIT
 exec >/var/log/gamer-p01.log 2>&1
 export DEBIAN_FRONTEND=noninteractive
 timeout 120 cloud-init status --wait || test "$?" = 2
@@ -93,5 +99,3 @@ stage=cleanup
 umount /mnt
 qemu-nbd --disconnect /dev/nbd0
 stage=complete
-trap - EXIT
-echo 'GAMER_P01 finished=0 stage=complete' >&3

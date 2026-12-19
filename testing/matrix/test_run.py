@@ -114,7 +114,8 @@ class MatrixTests(unittest.TestCase):
               patch('signal.signal'), patch('time.sleep'), patch.object(subprocess, 'check_output', return_value=b'[]'),
               patch.object(run, 'report') as report, patch.object(subprocess, 'run') as command):
             for markers, status in [(desktop[:-1], 1), (desktop, 0)]:
-                rows = [*pixels, *markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 finished=0 stage=complete']
+                rows = [*pixels, *markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 sent_bytes=5000000',
+                        'GAMER_P01 finished=0 stage=complete']
                 serial = subprocess.CompletedProcess([], 0, '\n'.join(rows).encode())
                 with (patch.object(Path, 'read_bytes', return_value=b'fixture'), self.assertRaises(SystemExit) as result):
                     command.side_effect = [None, None, None, serial, None]
@@ -140,7 +141,8 @@ class MatrixTests(unittest.TestCase):
                                 'GAMER_P01 native texel-views=pass renderer=Tesla T4/PCIe/SSE2',
                                 'GAMER_P01 gamer deviceName = Tesla T4',
                                 'GAMER_P01 gamer vulkan-pixels=pass vendor=0x10005 type=4 device=llvmpipe',
-                                'GAMER_P01 gamer texel-views=pass renderer=llvmpipe (LLVM)', 'GAMER_P01 finished=0 stage=complete'])
+                                'GAMER_P01 gamer texel-views=pass renderer=llvmpipe (LLVM)',
+                                'GAMER_P01 sent_bytes=8000000', 'GAMER_P01 finished=0 stage=complete'])
                 serial = subprocess.CompletedProcess([], 0, '\n'.join(markers).encode())
                 def compile_probe(arguments, **kwargs):
                     self.assertEqual(arguments[0], 'x86_64-linux-gnu-gcc')
@@ -167,11 +169,66 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(delete[5:7], ['delete', create[6]])
                 self.assertIn('--delete-disks=all', delete)
                 self.assertEqual([call.args[0][4] for call in inventory.call_args_list[-2:]], ['instances', 'disks'])
-            self.assertEqual(len(next(Path(directory).rglob('reservations')).read_text().splitlines()), 2)
+            entries = next(Path(directory).rglob('reservations')).read_text().splitlines()
+            self.assertEqual(len(entries), 3)
+            self.assertEqual(entries[1], f'settled {entries[0].split()[3]} 1 8000000 2')
+            self.assertTrue(entries[2].endswith(' 75'))
             command.reset_mock()
             with self.assertRaises(SystemExit):
                 runpy.run_path(str(script))
             command.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_spot_budget_accounts_for_verified_runs_without_resetting_legacy_holds(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch('sys.stderr', new_callable=io.StringIO), patch.object(subprocess, 'run') as command):
+            ledger = Path(directory) / 'matrix-results/linux-spot/reservations'
+            ledger.parent.mkdir(parents=True)
+            legacy = '1 test-project us-central1-b first 75\n2 test-project us-central1-b second 75\n'
+            receipts = 'settled first 240 5000000 3\nsettled second 210 8000000 3\n'
+            for data, status, expected in [(legacy, 0, '150 reserved, 49 available'),
+                                           (legacy + receipts, 0, '6 estimated, 0 reserved, 193 available'),
+                                           (legacy + receipts * 2, 2, ''), (legacy + receipts[:-1], 2, ''),
+                                           (legacy + 'settled second 210 8000000 0\n', 2, ''), ('bad\n', 2, '')]:
+                ledger.write_text(data)
+                with (patch.object(sys, 'argv', [str(script), '--project', 'test-project', '--budget']),
+                      patch('sys.stdout', new_callable=io.StringIO) as output, self.assertRaises(SystemExit) as result):
+                    runpy.run_path(str(script))
+                self.assertEqual(result.exception.code, status)
+                self.assertIn(expected, output.getvalue())
+                self.assertEqual(ledger.read_text(), data)
+            command.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_spot_releases_only_after_verified_cleanup_and_enforces_cumulative_limit(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199']
+        serial = subprocess.CompletedProcess([], 0, b'GAMER_P01 sent_bytes=5000000\nGAMER_P01 finished=1 stage=desktop')
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.stderr', new_callable=io.StringIO), patch('signal.signal'), patch('time.sleep'),
+              patch.object(Path, 'read_bytes', return_value=b'fixture'), patch.object(subprocess, 'run') as command,
+              patch.object(subprocess, 'check_output') as inventory):
+            ledger = Path(directory) / 'matrix-results/linux-spot/reservations'
+            # A two-hour estimate is 53 cents for the VM, disk and IP, plus one cent for transfer.
+            for attempt in range(3):
+                command.side_effect = [None, None, None, serial, None]
+                inventory.side_effect = [b'[]', b'[]']
+                with patch('time.monotonic', side_effect=[0, 1, 7200]), self.assertRaisesRegex(SystemExit, 'setup or probe failed'):
+                    runpy.run_path(str(script))
+                self.assertEqual(ledger.read_text().count(' 7200 5000000 54\n'), attempt + 1)
+            command.reset_mock()
+            with self.assertRaises(SystemExit):
+                runpy.run_path(str(script))
+            command.assert_not_called()
+            # Start a separate fixture to model an unsuccessful cleanup with a surviving disk.
+            with tempfile.TemporaryDirectory() as failed, patch.object(run, 'BUILD', Path(failed)):
+                command.side_effect = [None, None, None, serial, None]
+                inventory.side_effect = [b'[]', b'[{"name":"leftover"}]']
+                with self.assertRaisesRegex(SystemExit, 'Cleanup is incomplete'):
+                    runpy.run_path(str(script))
+                self.assertNotIn('settled', next(Path(failed).rglob('reservations')).read_text())
 
     def test_fast_scope_and_resume(self):
         cases = list(run.select_cases('fast', run.FAST, set()))
