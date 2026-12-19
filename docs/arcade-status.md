@@ -12,7 +12,9 @@ With the Layer correction, the M4 (`ebfee51`) and Windows guest each rendered on
 
 On the M4, runner `2263524` and mGBA `d1ffd5840` restored a save, accepted movement and menu input, and wrote a new 131,088-byte save. A fresh guest loaded only that save. All seven captures matched the [reference](#mgba-gameplay-on-the-m4-2026-12-19) pixel for pixel. Movement, the menu and the shader were reversible. Both streams decoded with motion and both sessions exited cleanly. The [matching Windows gameplay test](#mgba-gameplay-on-windows-2026-12-19) used the same candidate. These were staged libraries, not the packaged g11 image or the production launcher.
 
-The arm64 package from `30f6711` built into an M4 VM disk at `55d5d79` before the provider merge. The `21-draw3` procedures combine the Windows first-draw check with the `21-mesa1` launch logic below. The package inputs did not change. Only the final image adds the provider links. The earlier disk does not verify those links.
+The M4 image at `8ce97c2` used the published arm64 g11 package from `30f6711`. All 112 provider links resolved to the packaged files. The `gamer` user loaded EGL, GLX and Venus through the provider. The library hashes matched the earlier disk at `55d5d79`.
+
+With `21-draw3`, the guest portion of the Windows first-draw check passed over SSH on the M4. Separate processes passed the point, texel, query and layered checks above without staging replacement libraries. `vkcube` and `glxgears` mapped the packaged guest drivers. Both runs used the verified `ebfee51` host libraries. Both produced moving 2400×1504 HEVC over Wayland DMA-BUF with one VA-API open per stream and no reported CPU path. The Mac run did not exercise Windows driver selection or rejection.
 
 ## Shared Mesa selection on Windows, 2026-12-19
 
