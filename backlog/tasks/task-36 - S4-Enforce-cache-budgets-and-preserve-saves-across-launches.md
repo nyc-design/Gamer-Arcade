@@ -4,6 +4,7 @@ title: 'S4: Enforce cache budgets and preserve saves across launches'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:32Z'
+updated_date: '2026-12-19T01:12:33Z'
 labels:
   - storage
 dependencies: []
@@ -27,3 +28,11 @@ A reused active set exceeded the nominal budget. Mutable user data cannot become
 - [ ] #1 Verify the backend budget, oversize-game behavior, changed hashes, eviction and repeat launch without mutable user data in shared cache.
 - [ ] #2 Restore an Azahar save across authorized sessions.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Two Windows boots reused the emulator and ROM. A 1 GiB budget retained a 2,131 MiB active set.
+
+[Private trial cleanup](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#private-trial-storage-2026-12-18) reclaimed 65.71 GiB across 38 test identities. The installed agent was unaffected.
+<!-- SECTION:NOTES:END -->
