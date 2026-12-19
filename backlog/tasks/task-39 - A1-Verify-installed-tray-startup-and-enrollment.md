@@ -4,6 +4,7 @@ title: 'A1: Verify installed tray startup and enrollment'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:34Z'
+updated_date: '2026-12-19T01:12:35Z'
 labels:
   - session
 dependencies: []
@@ -26,3 +27,9 @@ Staged launches do not exercise sign-in, restart or sleep recovery. Installation
 <!-- AC:BEGIN -->
 - [ ] #1 With permission verify installation, sign-in, restart, enrollment, queued boot and GPU access after display sleep on each OS.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Staged agents do not prove installed tray startup.
+<!-- SECTION:NOTES:END -->
