@@ -4,6 +4,7 @@ title: 'A6: Keep session state safe through faults and retries'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:38Z'
+updated_date: '2026-12-19T01:12:39Z'
 labels:
   - session
 dependencies: []
@@ -26,3 +27,9 @@ Restart and cancellation tests do not exercise every failure across WebDAV and g
 <!-- AC:BEGIN -->
 - [ ] #1 Verify guest restart reports loss, expired commands are refused, WebDAV outage retries safely and concurrent sessions remain separate.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. The session suite covers agent restart and launch cancellation.
+<!-- SECTION:NOTES:END -->
