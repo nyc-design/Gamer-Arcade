@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T12:19:37Z'
+updated_date: '2026-12-19T12:42:39Z'
 labels:
   - compatibility
 dependencies: []
@@ -79,6 +79,8 @@ PR 82 at 8cf7b5b passed the worker and native Windows CI jobs. The test host loa
 Verified PR 82 merge 05ce2eab on origin/main. With Proton 10.0-4 and the same tested renderer, Windows loaded the verified process-only AMD 24.3.1 driver instead of 25.8.1. All four graphics controls passed and the new log segment added no device-limit warnings. At 12:07:17 UTC on December 19, QEMU faulted in amdvlk64.dll (c0000005 at 0x1e5d5f) during Steam DirectX setup, before Civilization V ran. The crash journal was preserved. No test processes or listeners remained.
 
 The user requires playable Civilization V before closure. The PR 82 summary describes the first change only. Trace the setup crash, distinguish renderer and guest behavior from a host defect, then verify a playable turn with hardware rendering, streamed video and real input.
+
+The 25.8.1 and 24.3.1 dumps both contain the same renderer return sites in vkCreateComputePipelines. WineD3D also reached a CivilizationV.exe renderer context before the same fault. The installer was the last observed Steam state, not proof that the installer caused the crash. With host Khronos validation and a single Venus ring, the same fault followed an invalid dynamic index into an array of YCbCr samplers at set 0 binding 4 (VUID-RuntimeSpirv-None-12205). Shader origin still needs isolation. Do not attribute this to the host alone.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
