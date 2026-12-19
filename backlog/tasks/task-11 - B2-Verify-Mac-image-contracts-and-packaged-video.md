@@ -4,6 +4,7 @@ title: 'B2: Verify Mac image contracts and packaged video'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:11Z'
+updated_date: '2026-12-19T01:12:11Z'
 labels:
   - platform
 dependencies: []
@@ -28,3 +29,11 @@ Conflicting image and synchronization results required proof from the loaded pac
 - [ ] #2 A clean packaged build must pass the upstream image, command, threaded decode and encode suites.
 - [ ] #3 Verify the loaded renderer and hardware stream together.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Verified on M4. [The clean package at `ebfee51`](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-package-and-stream-2026-12-18) passed the image, command and video suites. Both packaged libraries matched during a moving HEVC stream.
+
+The [upstream ownership review](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#upstream-reuse-and-patch-ownership-2026-12-18) replaces a Mac patch with OmacVM's fix and regression. The Windows source package keeps its verified inputs.
+<!-- SECTION:NOTES:END -->
