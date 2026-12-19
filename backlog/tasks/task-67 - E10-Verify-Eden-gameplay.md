@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-19T04:42:41Z'
+updated_date: '2026-12-19T05:04:12Z'
 labels:
   - workload
 dependencies:
@@ -50,6 +50,8 @@ Imported from c658f10: Partial. Eden Vulkan restored the station on both hosts. 
 December 19, 2026, Windows at f5e1df0: The Eden matrix check reported two ready and none blocked. The official 3726c5790d amd64 GCC package, preserved station save, isolated 25.8.1 Vulkan library and 52fe127 renderer matched the expected hashes on disk. With the GPU idle and no other trial active, the desktop had 6,201 MiB available against the 6,950 MiB minimum. No guest started. Live module verification, Vulkan controls and motion, a changed game save and a fresh reload remain untested on this candidate. The dual-API criterion remains open.
 
 The user put Windows testing on hold for low storage. No new VM was started. The Windows volume has 15.83 GiB free. The project build tree contains 95 guest data images allocating 194.15 GiB and 40.33 GiB of HEVC captures. No artifacts were removed. Resume only after space is recovered and both memory and storage checks pass.
+
+TASK-46 recovered 134.51 GiB on Windows. The last reading was 150.23 GiB free and 7,211 MiB RAM available. The original station save still matches. At b404d21 the Windows Eden inventory reported two ready and none blocked. No guest ran. Repeat the live host checks immediately before gameplay and use the guarded driver with fresh state. Previous disposable Eden data disks are gone, but recordings and exported saves remain intact. The Mac remains off limits.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
