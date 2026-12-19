@@ -4,6 +4,7 @@ title: 'A7: Drive live game actions and clean stop through the agent'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:39Z'
+updated_date: '2026-12-19T01:12:40Z'
 labels:
   - session
 dependencies: []
@@ -26,3 +27,9 @@ A guest capture alone cannot establish that the agent delivered a requested acti
 <!-- AC:BEGIN -->
 - [ ] #1 Through the agent change mappings and appearance, deliver a shortcut, upload screenshots and replays, and stop a game with a confirmation dialog.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Guest captures exist. Complete agent-driven actions are unverified.
+<!-- SECTION:NOTES:END -->
