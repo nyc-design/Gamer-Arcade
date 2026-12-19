@@ -4,6 +4,7 @@ title: 'B4: Align enrollment and migrate existing agent state'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:13Z'
+updated_date: '2026-12-19T01:12:14Z'
 labels:
   - platform
 dependencies: []
@@ -27,3 +28,9 @@ The backend and the frozen client use different enrollment spellings. Existing c
 - [ ] #1 Confirm the deployed backend and agent agree.
 - [ ] #2 Exercise new enrollment and migration with existing credentials, including restart and rejection of invalid requests.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Frozen agent and mock use `enrol`. The integration contract proposed `enroll` and a state file migration.
+<!-- SECTION:NOTES:END -->
