@@ -482,7 +482,7 @@ def recipe(name, api, speed):
 PREPARE = '''# /// script
 # requires-python = ">=3.12"
 # ///
-import json, shutil, filecmp
+import json, shutil, filecmp, platform
 from pathlib import Path
 profile, mount, name, required, config = json.loads(PARAMETERS)
 home = Path(profile)
@@ -510,6 +510,12 @@ if name in ('eden','ryujinx'):
         target.symlink_to(source)
         if not target.stat().st_size:
             raise ValueError('empty firmware')
+# The x86-64 Cemu 2.6 build crashes during E05 registration with its default multi-core recompiler.
+# Use the numeric single-core recompiler setting. The ARM64 nightly keeps its own default.
+if name == 'cemu' and platform.machine() == 'x86_64':
+    game_profile = home / '.config/Cemu/gameProfiles/00050000101df400.ini'
+    game_profile.parent.mkdir(parents=True, exist_ok=True)
+    game_profile.write_text('[CPU]\\ncpuMode = 1\\n')
 if config:
     path = home / config[0]
     path.parent.mkdir(parents=True, exist_ok=True)

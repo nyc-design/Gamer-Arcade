@@ -147,6 +147,24 @@ class MatrixTests(unittest.TestCase):
                 self.assertIn('Renderer = ' + renderer, contents)
                 self.assertIn('SearchDirectory = ' + run.MOUNT + 'Firmware/Playstation BIOS', contents)
 
+    def test_cemu_registration_uses_the_single_core_recompiler_only_on_x86_64(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for machine in ('x86_64', 'aarch64'):
+                for api, renderer in [('vulkan', 1), ('opengl', 0)]:
+                    profile = Path(directory) / machine / api
+                    _, config = run.recipe('cemu', api, 'normal')
+                    settings = [str(profile), directory, 'cemu', [], config]
+                    script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+                    with patch('platform.machine', return_value=machine), patch('builtins.print'):
+                        exec(script, {})
+                    folder = profile / '.config/Cemu'
+                    self.assertIn(f'<api>{renderer}</api>', (folder / 'settings.xml').read_text())
+                    game_profile = folder / 'gameProfiles/00050000101df400.ini'
+                    if machine == 'x86_64':
+                        self.assertEqual(game_profile.read_text(), '[CPU]\ncpuMode = 1\n')
+                    else:
+                        self.assertFalse(game_profile.exists())
+
     def test_profile_settings_reference_the_staged_firmware(self):
         _, (path, config) = run.recipe('melonds', 'opengl', 'normal')
         self.assertEqual(path, '.config/melonDS/melonDS.toml')
