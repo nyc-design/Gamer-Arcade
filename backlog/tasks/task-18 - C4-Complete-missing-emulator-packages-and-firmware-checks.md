@@ -4,6 +4,7 @@ title: 'C4: Complete missing emulator packages and firmware checks'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:17Z'
+updated_date: '2026-12-19T01:12:18Z'
 labels:
   - compatibility
 dependencies: []
@@ -28,3 +29,9 @@ Missing libraries, firmware and incorrect architecture pins can mask real render
 - [ ] #2 Compare the corrupted scene from a clean start.
 - [ ] #3 Require actual play for E03, E07, E09, E14 and E16, not a substituted emulator.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. [#47](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#shared-application-libraries-2026-12-17) supplied GLU and minizip. Windows Mupen64Plus reached a battle. Rice menu corruption also appeared natively. Citra, PS3 firmware, Vita fonts and ARM fixtures remain incomplete.
+<!-- SECTION:NOTES:END -->
