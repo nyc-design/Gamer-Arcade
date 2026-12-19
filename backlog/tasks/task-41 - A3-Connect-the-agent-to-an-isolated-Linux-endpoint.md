@@ -1,11 +1,11 @@
 ---
 id: TASK-41
 title: 'A3: Connect the agent to an isolated Linux endpoint'
-status: In Review
+status: Done
 assignee:
   - '@task-41-linux-endpoint'
 created_date: '2026-12-19T01:12:36Z'
-updated_date: '2026-12-19T12:07:02Z'
+updated_date: '2026-12-19T12:14:02Z'
 labels:
   - session
   - blocked-at-import
@@ -103,5 +103,5 @@ May I use systemd-nspawn from systemd-container with an administrator-installed 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The Linux agent now runs commands in an isolated systemd user manager, not the host desktop. The administrator grants start and stop only for a fixed service. The real agent passed command, cancellation and recovery checks across two hardware-accelerated amd64 boots. The shared image and Punktfunk source are unchanged. ARM64 is deferred by the user. Other GPUs, remote clients and performance parity were not tested. PR #83 awaits review and merge.
+PR #83 merged into main at 4d33805 on December 19, 2026. Verified that origin/main contains both the merge and the reviewed head 82a6490. All four CI builds passed. The Linux agent now runs commands in an isolated systemd user manager rather than the host desktop. The administrator grants start and stop only for a fixed service. Two amd64 boots at 037afb8 passed signed commands, cancellation, recovery, OpenGL and Vulkan readbacks, hardware streaming, keyboard input, audio, save restoration and teardown. The shared image and Punktfunk source are unchanged. ARM64 hardware is deferred by the user. Other GPUs, remote clients and performance parity were not tested.
 <!-- SECTION:FINAL_SUMMARY:END -->
