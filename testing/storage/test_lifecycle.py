@@ -40,6 +40,7 @@ class LifecycleTests(unittest.TestCase):
         (self.state / 'sessions/test/work').mkdir(parents=True)
         os.environ.update(GAMER_PARAMETERS=str(options), GAMER_SESSION_ID='test')
         os.environ.pop('SHARUN_MESA_PATH', None)
+        self.enterContext(patch('os.getuid', return_value=1000, create=True))
         for selection, present, override, expected in [
             (b'zink\n', True, None, provider),
             (b'zink\n', True, '/custom', '/custom'),
