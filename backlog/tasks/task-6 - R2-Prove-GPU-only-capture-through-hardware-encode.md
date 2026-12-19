@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T15:15:28Z'
+updated_date: '2026-12-19T20:18:13Z'
 labels:
   - release
 dependencies: []
@@ -55,6 +55,8 @@ The Windows native shared-fence control now passes without a keyed mutex or a pe
 Branch task-6-windows-frame-transfer at 1b61439 contains the direct Windows video logic review, renderer drafts 0023 and 0024, Mesa draft 0011 and test-direct-video.py stubs. The drafts are not in either build. Both source trees accepted the outline patches in dry runs. C header checks confirmed command 63 on both sides and the existing Mesa command 64. All 13 note links, V-NOC and the unchanged runtime lock passed validation. Review the shared fence and encoder surface ownership flow before implementation. No production code was activated.
 
 The approved Windows path is on task-6-windows-frame-transfer at 6e4491b. Renderer patches 0023 and 0024 replace the GL plane copies and draw with a shared producer fence, one video processor conversion and a tracked NV12 texture for hardware submission. The guest command is Mesa patch 0012. Protocol checks, five trace tests, lock validation, patch application and V-NOC checks passed. Windows renderer-only run 50503115800 passed. Both archives matched their published hashes. The DLL SHA-256 is 78a1df7ee9c1a41bcb5ea82b1f0031536d6e7bd1379950db655241561c27eae1. This does not establish live gameplay transfer behavior. Mesa run 50499459893 published only arm64. Both amd64 attempts timed out downloading the upstream source before compilation. At origin/main 4d33805, patches 0009 through 0011 are still on the separate TASK-4 branch. Coordinate the combined guest package and Windows Docker build before the moving stream check. Verify the loaded DLL and driver, decoded movement, controls, per-frame trace and rejection paths. Production is unchanged.
+
+The user approved an isolated Windows build of TASK-4’s g11 inputs at 20d9c54 plus guest patch 0012 at 6e4491b. The AMD64 host downloaded and verified Mesa 26.3.2. Both Arch mirrors rejected a stale cached libclc version, so the private Mesa stage now refreshes the Arch packages before compilation. The direct renderer artifact and the DLL in a private runtime copy match the checked hashes. The trial wrapper verified the pinned QEMU and the process-only Vulkan driver before guest launch. This is preparation, not a live transfer result.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
