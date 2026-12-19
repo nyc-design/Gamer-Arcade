@@ -4,6 +4,7 @@ title: 'E07: Verify DeSmuME gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:58Z'
+updated_date: '2026-12-19T01:12:59Z'
 labels:
   - workload
 dependencies:
@@ -29,3 +30,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Meet C7 and verify the ARM fixture.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. DeSmuME plain streamed on Windows.
+<!-- SECTION:NOTES:END -->
