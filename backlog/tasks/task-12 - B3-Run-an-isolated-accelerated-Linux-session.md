@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T06:44:45Z'
+updated_date: '2026-12-19T06:58:16Z'
 labels:
   - platform
   - blocked-at-import
@@ -52,6 +52,12 @@ Imported from c658f10: Blocked. Ubuntu saw the T4 but the image with device node
 At 2263524, the image starts Hyprland only on tty1. Aquamarine 11fad71 cannot allocate graphics buffers using the headless backend alone. Its Wayland backend can discover a render node from a private parent. Wolf v2026.12 quickstart uses host networking, the Docker socket and broad device access. Do not grant these to the session. The local arm64 workspace lacks GPU, FUSE, input and tunnel devices. Bubblewrap failed to configure private networking. The no-cost Spot preview ran, but --prepare lacks the amd64 cross-compiler. Both campaign reservations are consumed. No paid request or device-only rerun occurred. No code files changed. Hardware acceptance remains open.
 
 The user approved a disposable Cage trial with a separate capped GPU budget. The shared image stays unchanged. In an unprivileged ARM64 image 27 container, signed Cage 0.3.1 created and removed a private Wayland socket under UID 1000. That was a software lifecycle control, not a graphics result. On an amd64 T4, the same release used by the Windows VM passed both the OpenGL shader and Vulkan clear/readback tests with the NVIDIA adapter. The first desktop setup failed because tar interpreted a package version colon as a remote host. Reproduced and corrected with --force-local, then verified all five package hashes and extractions. The first VM and all associated resources were removed. The opt-in coordinator and tests are in testing/matrix/linux_spot.py, linux-spot.sh, linux-cage.sh and test_run.py.
+
+The second amd64 T4 trial on the e80cfa3 base with the corrected package extraction again passed the OpenGL shader and Vulkan clear/readback controls. Setup stopped at desktop-namespace, before Cage. Both GPU reservations are consumed. Both VMs and disks were deleted. Independent inventories also showed no addresses, snapshots or forwarding rules. Do not launch again under this authorization.
+
+Branch task-12-linux-session at e6a644d preserves the corrected trial. Reproduced a partial kernel UID map write locally and verified both UID and GID maps after changing to /usr/bin/printf. The next local isolation check refused a private /proc mount. The corrected launcher has not run on GPU hardware. The new hosts/linux/cage-session.sh refused both a host display and a missing render device on the unmodified ARM64 image. The payload prepared without provisioning. All 44 matrix and 12 image tests passed. AGENTS.md and docs/test-matrix.md explain the opt-in path. No production image or VM login changed.
+
+TASK-12 stays in progress. The next check needs an authorized Linux GPU machine with private namespaces. Verify native sharing, separate Hyprland output and actual hardware streaming. Input, audio, saves, reload and session teardown remain open on both architectures. No PR yet.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
