@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T07:51:58Z'
+updated_date: '2026-12-19T07:55:05Z'
 labels:
   - platform
   - blocked-at-import
@@ -42,6 +42,8 @@ Exposing a device node alone left the image without usable GPU access. The headl
 The user approved replacing the permanent per-attempt budget charge with cumulative estimated usage. Keep a full reservation while a VM could be running. Settle verified runs only, include network usage, preserve the audit trail, and stop before any more launches for handoff.
 
 The user resumed the approved Cage trial after the checkpoint. Reuse prior device-only evidence. Test the mapped namespaces first, then the shared image desktop, encoding and session lifecycle on authorized hardware. Keep usage below the cumulative limit and verify cleanup after every attempt.
+
+The user authorized a disposable test of Cage PR 539. Check the exact revision and build it privately. Keep the published root unchanged. Use the authorized GPU coordinator after preview and budget review. Check whether any native ARM64 GPU machine can fit the same project quota and budget before requesting one.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
