@@ -14,6 +14,37 @@ import run
 
 @patch.multiple(run, WINDOWS=False, MAC=False)
 class MatrixTests(unittest.TestCase):
+    def test_guest_space_check_uses_the_writable_disk_volume(self):
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'STATE', Path(directory) / 'state'),
+              patch('shutil.disk_usage') as usage):
+            usage.return_value.free = 32 * 2**30
+            self.assertTrue(run.storage_ready())
+            usage.assert_called_once_with(run.STATE.parent)
+            run.STATE.mkdir()
+            usage.return_value.free -= 1
+            self.assertFalse(run.storage_ready())
+            usage.assert_called_with(run.STATE)
+
+    def test_low_space_stops_direct_trials_before_starting_services(self):
+        with patch.object(run, 'storage_ready', return_value=False), patch.object(run, 'start') as start:
+            with self.assertRaisesRegex(run.InvalidRun, '32 GiB'):
+                run.connect(None, {})
+            start.assert_not_called()
+
+    def test_space_lost_between_samples_blocks_the_next_guest_case(self):
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'PROBE', Path(__file__)),
+              patch.object(run, 'STATE', Path(directory) / 'state'), patch.object(run, 'connect'),
+              patch.object(run, 'preflight', return_value=([], {'eden': ({}, [])})),
+              patch.object(run, 'storage_ready', side_effect=[True, False]), patch.object(run, 'run_case') as launch,
+              patch.object(run, 'report') as report, patch('sys.stdout', new_callable=io.StringIO),
+              patch.object(sys, 'argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'eden'])):
+            launch.side_effect = lambda case, session: case.update(status='PASS')
+            self.assertEqual(run.main(), 1)
+            launch.assert_called_once()
+            blocked = report.call_args.args[0]
+            self.assertEqual((blocked['status'], blocked['notes']), ('BLOCKED', run.SPACE_WARNING))
+
     def test_manifest_pins_the_selected_runtime_from_gamer_arcade(self):
         tag = 'gamer-runtime-windows-test'
         arguments = ['make-manifest.py', 'gamer-image-test', '--windows-runtime', tag]

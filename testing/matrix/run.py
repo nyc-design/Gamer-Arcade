@@ -37,6 +37,8 @@ DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['ver
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
 SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
+MIN_FREE_GIB = 32
+SPACE_WARNING = f'need at least {MIN_FREE_GIB} GiB free on the guest state volume'
 DOLPHIN_DIR = BUILD / 'native/Dolphin-2609b'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', DOLPHIN_DIR / 'Dolphin.app/Contents/MacOS/Dolphin' if MAC else
                                     DOLPHIN_DIR / 'Dolphin-x64/Dolphin.exe' if WINDOWS else '/usr/bin/dolphin-emu'))
@@ -151,6 +153,12 @@ def available(port):
         return connection.connect_ex(('127.0.0.1', port)) == 0
 
 
+def storage_ready():
+    # A private trial can place its writable disk on a different volume from the image.
+    volume = STATE if STATE.exists() else STATE.parent
+    return volume.is_dir() and shutil.disk_usage(volume).free >= MIN_FREE_GIB * 2**30
+
+
 # IMPLEMENTED: preflight
 def preflight(host, cases):
     """Return readiness for each case in `cases` using the local paths and candidate selected by `host`."""
@@ -189,8 +197,8 @@ def preflight(host, cases):
                 stream_port.bind(('127.0.0.1', 9777))
             except OSError:
                 shared.append('stream port busy; check for an existing VM')
-        if not BASE.exists() or shutil.disk_usage(BASE).free < 10 * 2**30:
-            shared.append('need 10 GiB free for boot')
+        if not storage_ready():
+            shared.append(SPACE_WARNING)
 
     # Compare each case with the private inventory under gamer-build/matrix-tree and report missing, ambiguous or incompatible inputs together.
     inventory = {}
@@ -402,6 +410,8 @@ def start(stack, arguments, environment, output=subprocess.DEVNULL):
 
 
 def connect(stack, environment):
+    if not storage_ready():
+        raise InvalidRun(SPACE_WARNING)
     for service, arguments in [('backend', ['--redis', 'redis://127.0.0.1:6399', '--port', '18780']),
                                ('webdav', ['--root', str(ROOT), '--port', '18791', '--synced', '/outputs'])]:
         start(stack, [UV, 'run', SOURCE / f'testing/mock_{service}/server.py', *arguments], environment)
@@ -968,7 +978,7 @@ def main():
     # Reuse a verified boot and probe where safe, isolate trial state and checkpoint every result so an interruption does not lose a batch.
     STATE.mkdir(mode=0o700, exist_ok=True)
     environment = dict(os.environ, PYTHONUTF8='1', NO_COLOR='1', PUNKTFUNK_CONFIG_DIR=str(STATE / 'probe'), PATH=str(UV.parent) + os.pathsep + os.environ['PATH'])
-    before = shutil.disk_usage(BASE).free
+    before = shutil.disk_usage(STATE).free
     with ExitStack() as stack:
         # Only a retry pays for the full launch deadline, not every successful case in the first pass.
         allowance = (23 if profile == 'fast' else 53) if options.resume else (20 if WINDOWS else 10)
@@ -980,8 +990,8 @@ def main():
             print('Startup failed:', diagnostic(error))
         # Continue independent cases after a failure and stop the affected group if cleanup or measurement integrity fails.
         for case in sorted(pending, key=lambda row: (row['preset'] != 'plain', row['refresh_hz'] or 0)):
-            if not session['clean'] or shutil.disk_usage(BASE).free < 10 * 2**30:
-                case.update(status='BLOCKED', notes='environment unavailable or insufficient space', seconds=0)
+            if not session['clean'] or not storage_ready():
+                case.update(status='BLOCKED', notes=SPACE_WARNING if session['clean'] else 'environment unavailable', seconds=0)
             else:
                 try:
                     run_case(case, session)
@@ -990,7 +1000,7 @@ def main():
             report(case, output)
             failed |= case['status'] != 'PASS'
     # Release only resources this run started and report the export location and a nonzero exit for failed or incomplete required checks.
-    print(f'Host total: {time.monotonic() - started:.1f} s. Host space used: {(before - shutil.disk_usage(BASE).free) / 2**20:.1f} MiB. Export: {output.name}')
+    print(f'Host total: {time.monotonic() - started:.1f} s. Host space used: {(before - shutil.disk_usage(STATE).free) / 2**20:.1f} MiB. Export: {output.name}')
     return int(failed or (STATE / 'environment.json').exists())
 
 
