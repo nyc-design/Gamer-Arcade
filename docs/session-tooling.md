@@ -102,6 +102,12 @@ For a game with two screens, the user connects a second device, switches the emu
 
 One finding from the test: Hyprland's `window.float` dispatcher with `action='set'` turned floating off for a window that was already floating, so `gamer-screens` calls it only for a tiled window.
 
+## Graphics libraries for bundled applications
+
+A sharun AppImage can bring its own Mesa drivers and bypass the driver tested at boot. The image links only files from `mesa` and `vulkan-virtio` into `/usr/lib/gamer/mesa`. When the VM selects Zink, `launch` sets [sharun’s `SHARUN_MESA_PATH`](https://github.com/pkgforge-dev/sharun/tree/34632fbc1e7b8a6bcd3f32da1eb642a7fdac68ed) to that directory for the child process. Pointing sharun at `/usr` instead can replace the application’s Qt or C++ libraries and prevent startup.
+
+An explicit `SHARUN_MESA_PATH` takes precedence. Native Linux, virgl, a missing boot result or an older image without the directory leave the launch environment unchanged. This selection does not set `LD_LIBRARY_PATH` or replace an application's OpenGL dispatch libraries. For example, the [mGBA ARM64 test](arcade-status.md#mgba-gameplay-on-the-m4-2026-12-19) still selects a separate set of guest GL libraries in its test profile.
+
 ## Shaders for emulators that draw with OpenGL
 
 A Vulkan layer sees only a program that presents its picture with Vulkan. An emulator that presents with OpenGL, such as mGBA or melonDS, is launched with `appearance.opengl: true`. `launch` then preloads the image's OpenGL shader hook, `/usr/lib/gamer/libgamer_opengl_shader.so`, into the emulator and does not enable the Vulkan shader layer. The hook runs the same presets over the game's picture before the emulator draws that picture into its window, and answers the same control socket requests, so `apply` works unchanged. `appearance.source_resolution` is the size of one screen of the system, such as `256x192` for the DS; with it the hook gives each of two screens its own pass and reduces a picture that the emulator enlarged. [opengl-shader.md](opengl-shader.md) describes the hook, its limits and its tests.
