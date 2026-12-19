@@ -1,0 +1,30 @@
+---
+id: TASK-53
+title: 'A15: Verify isolation across simultaneous player sessions'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:47Z'
+labels:
+  - session
+dependencies: []
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L170
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 53000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The environment, delivery path, network and input stack must keep different players separate.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Verify independent user state, displays, sound, pads and teardown.
+- [ ] #2 Reuse A3, A5, A11, A14 and A18.
+- [ ] #3 Resolve any additional design decisions before implementation.
+<!-- AC:END -->
