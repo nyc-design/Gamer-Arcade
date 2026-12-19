@@ -4,6 +4,7 @@ title: 'A4: Verify admission on additional Windows hardware'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:37Z'
+updated_date: '2026-12-19T01:12:37Z'
 labels:
   - session
   - blocked-at-import
@@ -28,3 +29,9 @@ The initial Windows hardware cannot demonstrate portability across memory sizes 
 <!-- AC:BEGIN -->
 - [ ] #1 Meet B5 including memory admission and another vendor.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked. Additional Windows hardware is outstanding.
+<!-- SECTION:NOTES:END -->
