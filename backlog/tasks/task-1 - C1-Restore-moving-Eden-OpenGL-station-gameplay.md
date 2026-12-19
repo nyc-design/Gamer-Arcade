@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T03:52:43Z'
+updated_date: '2026-12-19T04:06:18Z'
 labels:
   - compatibility
   - eden
@@ -72,4 +72,6 @@ A private change to zink_begin_query released stale occlusion slots when a short
 In a separate M4 test without Eden, eight GL queries each spanned 513 passes. Reusing all eight twice for one pass left 4,592 Vulkan occlusion slots allocated before the change and 512 after it. Counts and timestamps passed in both runs. The private patch applies cleanly after the 57ff2d7 query change. Remove the patch when maintained Mesa releases the unused entries on reuse. The station run used VN_PERF=no_async_queue_submit in both arms and has no default-queue or Windows coverage. The current blocker is the official OpenGL program retaining a one-dimensional size query after the texture changes. A working official OpenGL reference is still required.
 
 The private diagnostic build of Eden 3726c5790d linked successfully. Both cases use the same executable and differ only in whether Eden rechecks the texture type before reusing a pipeline. The saved source clears graphics_key.raw before each lookup (gl_shader_cache.cpp:378), so the diagnostic bit cannot carry over to another draw. The Mac memory check stopped the preflight before either guest launched. No release or production files changed.
+
+On the M4 the private OpenGL SPIR-V diagnostic restored the moving 3D station and the two camera views reached the hardware HEVC stream. The same executable, driver, save and controls reproduced bands with the check disabled. The enabled run rechecked the texture at buffer 2 offset 0x20 when handle 270532890 appeared. Eden then compiled a 2D variant instead of reusing a program that queried 1D height. By pass 12 the linked programs changed from 62/63 to 70/71. At pass 1440 the five sampled output rows changed from 161/162/162/162/161 to 143/104/97/104/94. The camera moved with positive right-stick input and returned near its initial view under negative input. In the center crop at 48 s, 103 features matched the official Vulkan reference with the check on and none with it off. Decoded HEVC frames matched the two guest views with 302 and 327 features. Both runs passed library hashes, driver checks, input writer and save recovery. No Venus refusal or context loss occurred. This is a working private OpenGL reference only. Official Eden still reuses the stale pipeline. No production or release files changed. Windows was not tested.
 <!-- SECTION:NOTES:END -->
