@@ -4,6 +4,7 @@ title: 'P01: Verify Linux graphics controls'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:13Z'
+updated_date: '2026-12-19T01:13:13Z'
 labels:
   - control
 dependencies: []
@@ -29,3 +30,9 @@ This is a diagnostic control, not a game score.
 - [ ] #1 Verify windowed and fullscreen sharing and hardware encoding on every target.
 - [ ] #2 Never score controls as games.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. GL and Vulkan control streams ran on the VM hosts.
+<!-- SECTION:NOTES:END -->
