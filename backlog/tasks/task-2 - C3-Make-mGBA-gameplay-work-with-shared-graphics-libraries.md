@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T04:48:32Z'
+updated_date: '2026-12-19T04:54:46Z'
 labels:
   - compatibility
   - mgba
@@ -52,4 +52,6 @@ Imported from c658f10: Open. The [official ARM64 mGBA AppImage](https://github.c
 [The official M4 AppImage](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-mgba-context-selection-2026-12-18) swapped black frames with bundled GLES. It rejected the valid ES 3.2 context with guest libraries.
 
 On December 19 the unmodified official d1ffd5840 ARM64 development AppImage reached controlled Pokémon Ruby gameplay on the M4. The default pad reached the broker but did not reliably advance the title. The existing apply.pad mapping sent Start to Enter, A to X, B to Z and four buttons to the arrow keys. The game wrote a native save. A fresh VM and profile received only a verified copy of that save. Continue restored the identical truck scene. A step up shifted the scene by 150 pixels and moving back restored it. Both positions matched the first session pixel for pixel at 2400 by 1504. Enabling the test shader changed only the upper 2256 by 752 pixels of the game, starting at x=72. The lower half and side borders were unchanged. Re-enabling restored the exact tinted frame. The shader acknowledged the preset. The second session reported a normal application exit with code 0. The first session flushed and shut down but its post-exit journal collector failed. All 60 guest samples showed guest graphics dispatch, Mesa and Venus. Both host libraries were verified, and neither run reported a Venus refusal. The restored session reported DMA-BUF capture and hardware HEVC. The stable 0.10.5 pin was not changed. This isolated development result does not establish a shared production policy or Windows coverage.
+
+The direct controller now works on the M4 development build. With an explicit gba.input.SDLC section and no pad-to-keyboard mapping, Start reached Continue. Direct A loaded the save, D-pad Up and Down reproduced the exact two previously recorded positions, Start opened the exact in-game menu, and B dismissed it. D-pad Right moved the player before a second native save. The new save differed from the original, the guest exited with code 0 and all 21 samples loaded guest graphics libraries. The stable 0.10.5 input driver uses SDLB instead of SDLC. Do not represent the development controller profile as a stable fix.
 <!-- SECTION:NOTES:END -->
