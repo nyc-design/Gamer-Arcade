@@ -19,6 +19,8 @@ Tasks are tracked with [Backlog.md](https://github.com/nyc-design/Gamer-Arcade/t
 
 Use the CLI or web board. Never hand-edit tasks or run `backlog init` in a code checkout. If the board is missing or port 6420 stops responding, follow the `backlog-md` skill to restore the existing branch or restart the local server. The board commits automatically. Run `git -C /workspaces/worktrees/backlog/Gamer-Arcade push -q origin backlog` after a claim, handoff, review transition or closure. Keep `backlog/` off code branches. Both branches are public. Use only mock credentials and test keys. Keep private paths, recordings, user files, credentials and session URLs out of the board, Git and PRs.
 
+Windows direct video uses virgl command 65 because Mesa reserves 64 for the GBM modifier query. Keep the duplicated D3D11 texture handle open until the GL view and memory object are deleted. Closing the handle after import crashed the 1080p control.
+
 ## Review and handoff
 
 - Verify the change on the task branch. Read `backlog instructions task-finalization` with the same `BACKLOG_CWD` prefix. Check only criteria proved by the result. Record the revision, affected inputs, outcome and remaining checks. The [evidence log](docs/arcade-status.md) holds reusable findings with substantive changes, not a parallel queue.

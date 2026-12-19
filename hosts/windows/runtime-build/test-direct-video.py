@@ -11,10 +11,10 @@ import subprocess
 import tempfile
 
 
-# OUTLINED: check_protocol
+# IMPLEMENTED: check_protocol
 def check_protocol(renderer: Path, mesa: Path) -> None:
     """Compare the patched source trees in renderer and mesa against the direct video wire format."""
-    # Check the capability and command numbers independently because only Mesa declares the GBM modifier query.
+    # Mesa reserves command 64 for the GBM modifier query.
     host = renderer / 'src'
     guest = mesa / 'src/virtio/virtio-gpu'
     if (host / 'virgl_direct_video.h').read_bytes() != (guest / 'virgl_direct_video.h').read_bytes():
@@ -64,7 +64,7 @@ int main(void) {
             subprocess.run([binary], check=True)
 
 
-# OUTLINED: check_frames
+# IMPLEMENTED: check_frames
 def check_frames(events: Path) -> None:
     """Check the complete sequence of observed capture and encode operations in events."""
     active = {}

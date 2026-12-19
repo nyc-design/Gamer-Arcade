@@ -255,6 +255,10 @@
       {
         "file": "patches/virglrenderer/0023-share-video-surfaces.patch",
         "sha256": "54470a09f1ad0dc855573cf7597aaa74d5261d997c1acff0066532806aa2aeb1"
+      },
+      {
+        "file": "patches/virglrenderer/0024-process-direct-video.patch",
+        "sha256": "a4dc3ee557184488754ab5a6b1cdcd6a0cc1b127699e863cf9e855c663e06333"
       }
     ]
   }

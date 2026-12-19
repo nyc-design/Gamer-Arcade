@@ -21,6 +21,22 @@ runtime-build/build.sh runtime-output
 
 Run `python runtime-build/verify.py runtime-output` and the disposable disk checks before changing the [Gamer manifest](../../../docs/release-manifest.md).
 
+Windows renderer patches `0023` and `0024` pair with guest Mesa patch `0012`.
+The pinned renderer cannot pass the compositor's capture allocation to the
+video processor. The old encoder copied both GL planes and drew another
+full frame before submission. Those transfers cost players GPU time on every
+frame. `0023` shares the texture and producer fence across Vulkan devices on
+the same adapter. `0024` converts directly into the NV12 texture submitted
+to the hardware encoder. It rejects missing inputs instead of copying pixels.
+
+Run `test-direct-video.py RENDERER MESA` on the two patched source trees.
+Use `--events FILE` with the JSON lines after the `direct-video ` prefix
+from a complete `GAMER_DIRECT_VIDEO_TRACE=1` session. The trace checks
+application-visible operations through hardware submission, not work inside
+the driver. `test-direct-video-traces.py` tests rejected transfers and reuse.
+Remove both patches and the guest command when the pinned stack supports
+shared producer synchronization and direct encoder input without extra copies.
+
 Patch `0022` fixes the Windows device registry in virglrenderer `e80354b8`.
 The ninth live Vulkan device lost the Windows handle translations. A game
 starting alongside Steam and the compositor could therefore use a different
