@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T07:26:44Z'
+updated_date: '2026-12-19T07:39:47Z'
 labels:
   - graphics
 dependencies: []
@@ -84,6 +84,8 @@ Pushed 30f6711 and fa8de71 on task-4-windows-draw. The g11 recipe in image/Docke
 At 55d5d79 the Windows guest probe reuses the launch procedure’s display socket discovery because a systemd unit may not inherit DISPLAY. The runner now uses 21-draw2, distinct from 21-draw1. All 13 procedure signatures were verified with the mock key. The 15 lifecycle tests and 42 matrix tests passed again.
 
 December 19 checkpoint: Both arm64 and amd64 g11 packages published successfully from 30f6711 in run 50454443043. The M4 built the arm64 image and disk at 55d5d79. The VM guard stopped before allocating a disk because memory headroom stayed at 34 with elevated pressure. No trial VM or mock remains. Docker held a 12 GB physical footprint. The shared Redis and Docker settings are untouched. After PR 80 merged, pushed 8ce97c2 with the shared provider and the new combined 21-draw3 digest. The provider only changes the later image stage. Package inputs match the published tag. Passed 12 image, 16 lifecycle and 42 matrix tests, the 13 mock signatures and V-NOC checks. The Mac preflight reported two control rows ready, not run. Rebuild the final image with provider links and verify the packaged checks when memory permits. Live Windows admission and final image checks await user access. No PR or merge yet. Private build details are in gamer-task4-g11-private-build-2026-12-19.
+
+December 19: The provider-enabled M4 image at 8ce97c2 passed with the published arm64 g11 package and 21-draw3. All 112 provider links matched the package. EGL, GLX and Venus loaded as gamer. The guest part of the production point check passed over SSH. Independent hardware controls passed with one white point, 24 unchanged blue neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. Both vkcube and glxgears mapped the expected guest and host libraries and delivered moving 2400x1504 HEVC via DMA-BUF and VA-API without a reported CPU path. No performance claim. The user approved one Docker restart. The memory limit was unchanged and the shared Redis connection recovered. The VM stopped cleanly, the guard reclaimed 1616437248 bytes, and the Mac is released. The evidence update in docs/arcade-status.md is pushed at 20d9c54. Private recovery details are in gamer-task4-g11-mac-final-2026-12-19. The user has not released the Windows PC. The amd64 build, live Windows default rejection, isolated driver admission, graphics and gameplay checks remain before the single PR. The Windows Eden OpenGL requirement is unchanged.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -113,6 +115,15 @@ created: 2026-12-19T07:26:44Z
 ---
 
 May I restart Docker Desktop once on the Mac after checking for active workloads? This will briefly interrupt the shared test Redis. I will leave the 12 GB memory limit unchanged.
+
+---
+
+author: @task-4-windows-draw
+created: 2026-12-19T07:39:47Z
+
+---
+
+Please let me know when the Windows PC is available for the final TASK-4 checks.
 
 ---
 <!-- COMMENTS:END -->
