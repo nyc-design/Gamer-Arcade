@@ -34,6 +34,44 @@ class LifecycleTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {'GAMER_STATE_DIR': str(self.state), 'GAMER_PARAMETERS': ''}))
         self.enterContext(patch('sys.stdout', new_callable=io.StringIO))
 
+    def test_launch_only_supplies_image_mesa_for_zink(self):
+        provider = str(Path('/usr/lib/gamer/mesa'))
+        options = self.state / 'launch.json'
+        (self.state / 'sessions/test/work').mkdir(parents=True)
+        os.environ.update(GAMER_PARAMETERS=str(options), GAMER_SESSION_ID='test')
+        os.environ.pop('SHARUN_MESA_PATH', None)
+        self.enterContext(patch('os.getuid', return_value=1000, create=True))
+        for selection, present, override, expected in [
+            (b'zink\n', True, None, provider),
+            (b'zink\n', True, '/custom', '/custom'),
+            (b'zink\n', True, '', ''),
+            (b'zink\n', False, None, None),
+            (b'native\n', True, None, None),
+            (b'virgl\n', True, None, None),
+            (b'unknown\n', True, None, None),
+            (FileNotFoundError(), True, None, None),
+            (PermissionError(), True, None, None),
+        ]:
+            with self.subTest(selection=selection, present=present, override=override):
+                environment = {'LD_LIBRARY_PATH': '/bundle/lib', 'LD_PRELOAD': 'existing.so'}
+                if override is not None:
+                    environment['SHARUN_MESA_PATH'] = override
+                options.write_text(json.dumps({'argv': ['app'], 'environment': environment}))
+                with patch.object(Path, 'is_dir', autospec=True, side_effect=lambda path: present and str(path) == provider), \
+                     patch.object(Path, 'read_bytes', autospec=True, side_effect=[selection]) as read, \
+                     patch('subprocess.Popen') as launch:
+                    launch.return_value.pid = 123
+                    launch.return_value.wait.return_value = 0
+                    runpy.run_path(str(SCRIPTS / 'launch.py'))
+                    launched = launch.call_args.kwargs['env']
+                    self.assertEqual(launched.get('SHARUN_MESA_PATH'), expected)
+                    self.assertEqual(launched['LD_LIBRARY_PATH'], '/bundle/lib')
+                    self.assertEqual(launched['LD_PRELOAD'], 'existing.so')
+                    if present and override is None:
+                        read.assert_called_once_with(Path('/run/gamer/opengl-driver'))
+                    else:
+                        read.assert_not_called()
+
     def test_stream_forward_is_local_only_when_requested(self):
         self.descriptor.unlink()
         for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2', 'vm/key', 'vm/key.pub'):
