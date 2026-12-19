@@ -1,10 +1,11 @@
 ---
 id: TASK-1
 title: 'C1: Restore moving Eden OpenGL station gameplay'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T01:12:05Z'
+updated_date: '2026-12-19T01:31:56Z'
 labels:
   - compatibility
   - eden
