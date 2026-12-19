@@ -4,6 +4,7 @@ title: 'P4: Measure shader cost on matched moving scenes'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:28Z'
+updated_date: '2026-12-19T01:12:28Z'
 labels:
   - performance
 dependencies: []
@@ -27,3 +28,9 @@ Unmatched Windows Dolphin measurements cannot establish the cost of a preset on 
 - [ ] #1 Compare identical moving scenes with shaders off, disabled and active.
 - [ ] #2 Report per-configuration spread and confirm matched throughput and responsiveness for both APIs.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Windows Dolphin GL recorded 59.74 plain and 56.09 with either preset in a diagnostic run.
+<!-- SECTION:NOTES:END -->
