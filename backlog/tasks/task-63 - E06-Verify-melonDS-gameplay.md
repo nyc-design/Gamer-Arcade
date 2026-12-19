@@ -4,6 +4,7 @@ title: 'E06: Verify melonDS gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:57Z'
+updated_date: '2026-12-19T01:12:58Z'
 labels:
   - workload
 dependencies: []
@@ -28,3 +29,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Verify both DS screens together and in separate windows during play.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. melonDS has unmatched GL observations.
+<!-- SECTION:NOTES:END -->
