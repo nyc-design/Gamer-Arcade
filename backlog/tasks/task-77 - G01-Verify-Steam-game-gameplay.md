@@ -4,6 +4,7 @@ title: 'G01: Verify Steam game gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:11Z'
+updated_date: '2026-12-19T01:13:12Z'
 labels:
   - workload
   - blocked-at-import
@@ -29,3 +30,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Verify Digimon Story Cyber Sleuth installation, Steam and Proton, matched play, save and second launch.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked. The selected library lacked app 1042550.
+<!-- SECTION:NOTES:END -->
