@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T07:14:29Z'
+updated_date: '2026-12-19T07:16:19Z'
 labels:
   - compatibility
 dependencies: []
@@ -31,10 +31,21 @@ Working ELF32 controls do not prove that the desktop, translation layer and game
 - [ ] #3 G02 requires an authorized isolated fixture.
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Reuse the Windows hardware ELF32, SteamCMD and bootstrap linkage results. Keep P02 and P03 separate from G01. Confirm exclusive host access, storage, client delivery and the authorized game before a VM trial.
+2. Start the unmodified Steam desktop with a private guest profile and the existing session launcher. Have Steam supply Proton and its matching runtime. Keep sign-in and account data outside captures, exports and the shared mount.
+3. Verify the installed build and executable for 1042550. Exercise DirectX through Proton and confirm the selected GPU, moving game, controller response, hardware-streamed picture, save and restoration in a fresh session. Fix shared failures with focused regressions and preserve the original evidence.
+4. Assess ARM64 execution separately before reserving the Mac. Keep G02 isolated pending an authorized fixture. Defer performance measurements until explicit idle confirmation.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. Both [g9 images](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#multilib-build-and-graphics-checks) built. Windows [ELF32 OpenGL and Vulkan rendered correctly](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#matched-windows-vulkan-output). No ARM x86 execution or installed Digimon fixture.
 
 [Windows ELF32 hardware OpenGL and Vulkan output passed](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#matched-windows-vulkan-output). The image includes the matched drivers from #48.
+
+At be7a6a4 the matrix blocks G01 even for a valid host manifest. The existing desktop control runs only the loader and the other Steam control runs SteamCMD with +quit. No actual Steam desktop launch is implemented in the matrix. The ARM64 image has no x86 translation. No hardware is reserved.
 <!-- SECTION:NOTES:END -->
