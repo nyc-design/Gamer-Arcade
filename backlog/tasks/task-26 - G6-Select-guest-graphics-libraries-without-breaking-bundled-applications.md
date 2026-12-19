@@ -4,6 +4,7 @@ title: 'G6: Select guest graphics libraries without breaking bundled application
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:23Z'
+updated_date: '2026-12-19T01:12:24Z'
 labels:
   - graphics
 dependencies: []
@@ -28,3 +29,11 @@ Bundled graphics stacks may bypass the boot-selected driver. A broad library ove
 - [ ] #2 Preserve unrelated libraries and native launch behavior.
 - [ ] #3 Verify real pictures, not process maps alone.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+December 18 handoff: See gamer-mgba-m4-moving-opengl-2026-12-18 for isolated guest dispatch evidence, not a global override or production approval.
+
+Imported from c658f10: Partial. The private Mesa prefix in #50 loaded image drivers on both hosts. A system-wide prefix broke unrelated libraries.
+<!-- SECTION:NOTES:END -->
