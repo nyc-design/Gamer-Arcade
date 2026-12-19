@@ -4,6 +4,7 @@ title: 'A11: Verify automatic controller assignment and feedback'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:44Z'
+updated_date: '2026-12-19T01:12:45Z'
 labels:
   - session
 dependencies: []
@@ -27,3 +28,9 @@ Correct broker events do not guarantee that the application opened the intended 
 - [ ] #1 Verify automatic assignment, analog movement, remapping, rumble, multiple clients and DualSense.
 - [ ] #2 Record gyro and touchpad limitations explicitly.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. [#46](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#virtual-gamepads-2026-12-17) fixed source ownership. M4 passed 17 checks and Windows passed 20.
+<!-- SECTION:NOTES:END -->
