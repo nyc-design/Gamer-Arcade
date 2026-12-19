@@ -1,0 +1,29 @@
+---
+id: TASK-57
+title: 'A19: Verify the visible Vulkan game region under shaders'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:51Z'
+labels:
+  - session
+dependencies: []
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L174
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 57000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+A presentation surface may contain controls or unused borders outside the actual game picture.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Meet R5 on each Vulkan workload and layout.
+- [ ] #2 Confirm the shown region rather than just the presentation surface.
+<!-- AC:END -->
