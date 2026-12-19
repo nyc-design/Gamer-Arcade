@@ -4,6 +4,7 @@ title: 'E08: Verify Azahar gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:59Z'
+updated_date: '2026-12-19T01:13:00Z'
 labels:
   - workload
 dependencies: []
@@ -28,3 +29,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Verify both 3DS screens during movement and a fresh save restore.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Azahar observations were unmatched.
+<!-- SECTION:NOTES:END -->
