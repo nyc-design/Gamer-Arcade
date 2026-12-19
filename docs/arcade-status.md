@@ -4,6 +4,12 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-loopback1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `08ee588`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Windows trial storage, 2026-12-19
+
+TASK-46 found 95 Windows test disks using 194.15 GiB of allocated space. The authorized cleanup removed 58 obsolete mock disks after checking the filesystem, sessions, pending work, package hashes and exclusive access. A separate pass verified 885 recovered identity and configuration files. The disks released 134.51 GiB. Free space rose from 15.83 to 150.24 GiB. The other 37 disks, recordings and Docker storage were preserved. The g9 and g10 image digests and the Eden station save still matched.
+
+At `b404d21`, the shared matrix checks for 32 GiB on the writable state volume. All 39 tests passed on Linux. Windows passed 37 and skipped two. The Windows Eden inventory reported two ready and none blocked without booting a guest. The shared matrix reuses its disk. The separate private Windows driver now reclaims only its own verified disposable disk. A synthetic ext4 trial verified recovery and removal. Low space, prior state, pending work, a changed state identity and a wrong package all prevented launch or deletion. No production cache or game behavior changed.
+
 ## Cemu registration and battle on Windows, 2026-12-19
 
 For TASK-3 (C2/E05), the Windows guest reached a controllable Pokkén Tournament v64 battle on both OpenGL and Vulkan. Runner `9939b02` changes the isolated x86-64 test profile for Cemu `2.6-4`, not the shared image, driver or application. The trials used g10 `57ff2d7`, runtime `52fe127` with its loaded renderer verified, the unchanged `21-loopback1` procedures (`8b2bcf5`), 5,120 MiB and a 2400×1504 HEVC stream at 60 Hz.
