@@ -4,6 +4,7 @@ title: 'E04: Verify Dolphin gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:55Z'
+updated_date: '2026-12-19T01:12:56Z'
 labels:
   - workload
 dependencies:
@@ -31,3 +32,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 - [ ] #1 Align the same Colosseum battle, both APIs and scales.
 - [ ] #2 Close P2 and P5.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Dolphin has a configured replay but no accepted matched pair.
+<!-- SECTION:NOTES:END -->
