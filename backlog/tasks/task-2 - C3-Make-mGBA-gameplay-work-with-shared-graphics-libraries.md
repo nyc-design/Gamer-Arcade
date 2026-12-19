@@ -1,11 +1,11 @@
 ---
 id: TASK-2
 title: 'C3: Make mGBA gameplay work with shared graphics libraries'
-status: In Review
+status: Done
 assignee:
   - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T06:11:40Z'
+updated_date: '2026-12-19T06:15:50Z'
 labels:
   - compatibility
   - mgba
@@ -14,6 +14,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L83
   - https://github.com/nyc-design/Gamer-Arcade/pull/78
   - https://github.com/nyc-design/Gamer-Arcade/pull/78#issuecomment-7862138189
+  - https://github.com/nyc-design/Gamer-Arcade/pull/79
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -70,6 +71,8 @@ The direct controller now works on the M4 development build. With an explicit gb
 PR 78 on task-2-mgba (5cda9d4) integrates the approved ARM64 development build as the separate mgba-dev case. I tested the actual runner at 878905b on the M4, with the same 21-loopback1 procedures, 57ff2d7 guest and ebfee51 host. The integrated profile supplied the game copy, controller bindings and guest GL directory. The interactive test supplied the previous native save and raw input. Direct Continue, horizontal motion, menu controls, exact restoration, tint placement, intact save, loaded libraries, 2400 by 1504 hardware HEVC and exit 0 passed. No Venus refusal occurred. All 42 matrix tests passed on Linux. The Mac passed 40 with two Linux-only skips. The Mac is released and all new guest disks were recovered through the guard. Windows remains on hold pending user authorization. No shared production dispatch was enabled. TASK-26 still needs cross-application validation.
 
 PR 78 merged as 2263524 before the Windows check. The follow-up on task-2-mgba at f4a0f79 is not part of that merge. The desktop ran 10761e6 with the .AppImage suffix recorded in f4a0f79. The unmodified official x86-64 build matched the M4 revision d1ffd5840. Both Windows sessions used TASK-4’s process-local AMD 25.8.1 and g10 Layer setup. QEMU and application library checks passed. Controller input produced a native 131,088-byte save. Continue in a fresh guest and profile reproduced the original scene and the position after moving up pixel for pixel. Moving back restored the original. The shader changed only x=72..2327, y=0..751. Decoded HEVC showed Continue, the tinted scene and both positions. Both sessions used hardware capture and encode, and the restored application exited with code zero. Both guest disks passed guarded recovery. The PC is released. Windows passed 40 tests with two skips. Linux passed 42. No performance or installed-driver result is claimed.
+
+The user requested closure after merging the Windows work. Verified both PR 78 (2263524) and PR 79 (e80cfa3) on origin/main. Criterion 4 remains unchecked because neither PR changed production dispatch. TASK-26 covers that cross-application requirement.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -88,5 +91,5 @@ Should TASK-26 own production graphics selection under criterion 4? The Windows 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The official mGBA development build now has separate ARM64 and Windows x86-64 pins on the task branch. Direct controls, save, fresh reload, shader placement and hardware video passed on both tested configurations. PR 78 merged the ARM64 work. The Windows follow-up is pushed for review. Production selection remains unchanged, so criterion 4 has not been demonstrated across applications.
+The official mGBA development build has separate ARM64 and x86-64 pins on main. Direct controls, in-game save, fresh reload, shader placement and hardware video passed on the M4 and the Windows desktop with the isolated TASK-4 graphics setup. Linux passed 42 tests and Windows passed 40 with two skips. PRs 78 and 79 are merged. Production library selection remains unchanged and is tracked under TASK-26.
 <!-- SECTION:FINAL_SUMMARY:END -->
