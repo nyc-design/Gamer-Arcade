@@ -1,10 +1,11 @@
 ---
 id: TASK-41
 title: 'A3: Connect the agent to an isolated Linux endpoint'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-41-linux-endpoint'
 created_date: '2026-12-19T01:12:36Z'
-updated_date: '2026-12-19T01:12:37Z'
+updated_date: '2026-12-19T09:50:02Z'
 labels:
   - session
   - blocked-at-import
