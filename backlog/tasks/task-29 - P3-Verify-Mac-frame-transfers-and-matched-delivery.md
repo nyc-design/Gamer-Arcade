@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T12:27:49Z'
+updated_date: '2026-12-19T12:49:48Z'
 labels:
   - performance
 dependencies: []
@@ -40,4 +40,6 @@ A CPU-visible heap may be used for upload. Separate copy evidence from timing on
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Open. Mac showed a roughly 1.4 ms fence wait on a light workload. The Metal heap reader can upload CPU-visible data.
+
+At 4d33805, two private instrumented copies of the retained M4 package ran the same mGBA Ruby restoration and seven controller checkpoints with the 2263524 harness and g10 Layer setup. All seven game pictures matched the stored reference in each run. The second run showed PF-0 focused at 2400x1504 60 Hz, VRR off, in all seven samples. The guest reported Wayland DMA-BUF and a VA-API open without a CPU fallback warning, but the Mac renderer reached 3,180 and 3,240 full-size CPU texture uploads at the last paired encode checkpoints. The three capture resources were dedicated Vulkan image exports, not the window buffers handled by the existing IOSurface switch. Both trial disks passed guarded cleanup and the Mac was released. No production improvement or matched timing is claimed.
 <!-- SECTION:NOTES:END -->
