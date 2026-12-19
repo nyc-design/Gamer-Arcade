@@ -1,11 +1,11 @@
 ---
 id: TASK-3
 title: 'C2: Get Cemu through avatar registration into battle'
-status: Done
+status: In Review
 assignee:
   - '@task-3-cemu-registration'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T03:11:06Z'
+updated_date: '2026-12-19T03:11:08Z'
 labels:
   - compatibility
   - cemu
