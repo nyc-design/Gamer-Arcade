@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T21:49:37Z'
+updated_date: '2026-12-19T22:15:23Z'
 labels:
   - release
 dependencies: []
@@ -61,6 +61,8 @@ The user approved an isolated Windows build of TASK-4’s g11 inputs at 20d9c54 
 The isolated amd64 Docker build passed on Windows. The image ID is sha256:973921b4f2f79ba50420b080071222309cdbd107bc033788dee2818040965311. It contains Mesa and lib32-mesa 1:26.3.2-1 from g11 at 20d9c54 plus 0012 from 6e4491b. The installed VA driver SHA-256 is 4b6c94cee2f6816a30fa5218e8ae1ffc071b20db9beb16d52eb8491304f64074. The renderer DLL in the isolated runtime and the process-only Vulkan driver both matched the expected hashes. Windows tool access disappeared during the disk export. Check export and the full preflight result before starting the guest. No hardware stream or gameplay result is claimed.
 
 The private Windows disk export exited 0. The SHA-256 of the fresh rootfs is 6ac98671600e546365528a8f714906425fab83df5a462db264e03999a125410f. The selected Eden Vulkan plain 60 Hz preflight was ready. The full inventory check returned 1 with other blocked cases, so this does not certify the matrix. The host control connection timed out during the post-build Docker stop and resource check. Confirm host status before starting the functional stream.
+
+Two Windows trials with the combined g11 and 6e4491b inputs verified the loaded renderer, process-only Vulkan driver, save restoration and DMA-BUF capture. Neither produced HEVC. VA VideoProc failed before the first conversion. Mesa treated the initial surface clear fence as an outstanding conversion. Commit edc9eda separates those states and preserves the clear fence on failure. The focused regression passed. Live verification with the new VA driver is pending.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
