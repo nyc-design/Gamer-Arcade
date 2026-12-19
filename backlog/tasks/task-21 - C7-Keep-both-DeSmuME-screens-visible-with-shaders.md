@@ -4,6 +4,7 @@ title: 'C7: Keep both DeSmuME screens visible with shaders'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:20Z'
+updated_date: '2026-12-19T01:12:20Z'
 labels:
   - compatibility
 dependencies: []
@@ -27,3 +28,9 @@ The Windows plain session reached a stream but shaded launches exited before a w
 - [ ] #1 Verify the renderer and both DS screens in play.
 - [ ] #2 Require a live window and correct preset transitions, not exit status alone.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Windows DeSmuME streamed plain with a GTK profile, but shaded runs exited before a window appeared.
+<!-- SECTION:NOTES:END -->
