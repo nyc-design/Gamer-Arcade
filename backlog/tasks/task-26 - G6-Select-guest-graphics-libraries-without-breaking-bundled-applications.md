@@ -1,10 +1,11 @@
 ---
 id: TASK-26
 title: 'G6: Select guest graphics libraries without breaking bundled applications'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-26-guest-graphics'
 created_date: '2026-12-19T01:12:23Z'
-updated_date: '2026-12-19T01:12:24Z'
+updated_date: '2026-12-19T06:19:08Z'
 labels:
   - graphics
 dependencies: []
