@@ -1,11 +1,11 @@
 ---
 id: TASK-1
 title: 'C1: Restore moving Eden OpenGL station gameplay'
-status: In Progress
+status: Done
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T04:06:18Z'
+updated_date: '2026-12-19T04:12:15Z'
 labels:
   - compatibility
   - eden
@@ -29,8 +29,8 @@ The station is playable on Vulkan, but a visible overlay hides black or banded 3
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Show the same moving 3D station scene on both APIs on both hosts with automatic pad mapping, analog movement and save recovery.
-- [ ] #2 Compare with a working OpenGL reference.
-- [ ] #3 Do not infer an Eden cause from G2.
+- [x] #2 Compare with a working OpenGL reference.
+- [x] #3 Do not infer an Eden cause from G2.
 - [ ] #4 Verify layered pixels, loaded libraries, hardware streaming, intact saves and no Venus refusal without rewriting application shaders or weakening validation.
 <!-- AC:END -->
 
@@ -75,3 +75,9 @@ The private diagnostic build of Eden 3726c5790d linked successfully. Both cases 
 
 On the M4 the private OpenGL SPIR-V diagnostic restored the moving 3D station and the two camera views reached the hardware HEVC stream. The same executable, driver, save and controls reproduced bands with the check disabled. The enabled run rechecked the texture at buffer 2 offset 0x20 when handle 270532890 appeared. Eden then compiled a 2D variant instead of reusing a program that queried 1D height. By pass 12 the linked programs changed from 62/63 to 70/71. At pass 1440 the five sampled output rows changed from 161/162/162/162/161 to 143/104/97/104/94. The camera moved with positive right-stick input and returned near its initial view under negative input. In the center crop at 48 s, 103 features matched the official Vulkan reference with the check on and none with it off. Decoded HEVC frames matched the two guest views with 302 and 327 features. Both runs passed library hashes, driver checks, input writer and save recovery. No Venus refusal or context loss occurred. This is a working private OpenGL reference only. Official Eden still reuses the stale pipeline. No production or release files changed. Windows was not tested.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Closed by user decision on December 19, 2026. Use Vulkan for Eden for now. Stock OpenGL could not render the moving station correctly with the tested official 3726c5790d build. Eden reused a shader compiled for a 1D texture after the binding became 2D. Only the private M4 diagnostic that rechecked the texture type restored the picture. No stock OpenGL solution was demonstrated, and no fork or production change shipped. The M4 diagnostic passed the graphics, library, streaming, input and save checks without a Venus refusal. This is not a dual-API pass on both hosts. The official nightly previously reached the station, moved, saved and reloaded on Vulkan on both the M4 and Windows desktop. The separate Windows first-draw failure in TASK-4 can block validation before Eden launches. TASK-67 remains separate.
+<!-- SECTION:FINAL_SUMMARY:END -->
