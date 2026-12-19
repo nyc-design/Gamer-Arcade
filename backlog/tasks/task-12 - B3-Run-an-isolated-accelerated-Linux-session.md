@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T08:49:53Z'
+updated_date: '2026-12-19T08:54:20Z'
 labels:
   - platform
   - blocked-at-import
@@ -46,6 +46,8 @@ The user resumed the approved Cage trial after the checkpoint. Reuse prior devic
 The user authorized a disposable test of Cage PR 539. Check the exact revision and build it privately. Keep the published root unchanged. Use the authorized GPU coordinator after preview and budget review. Check whether any native ARM64 GPU machine can fit the same project quota and budget before requesting one.
 
 The user deferred ARM64. Focus on native amd64 streaming with no CPU fallback. Keep Punktfunk unmodified. Compare the capture constraints with the working VM path and verify supported GPU-only settings in the isolated session. Verify capture, frame production and clean exit separately.
+
+The user authorized completing and merging the amd64 scope and closing TASK-12 after verification. Keep ARM64 explicitly deferred. Use a separate stock client, verify GPU decoding and real audio, exercise input and reopen saved state in a fresh isolated session. Do not expose the client or server to a public network. Check shutdown on success and failure.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
