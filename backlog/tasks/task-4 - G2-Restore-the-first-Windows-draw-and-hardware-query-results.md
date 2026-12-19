@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T04:10:24Z'
+updated_date: '2026-12-19T04:24:06Z'
 labels:
   - graphics
 dependencies: []
@@ -28,8 +28,8 @@ A draw can disappear before any query, even outside the VM. Hardware admission f
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Pass the original no-clear draw in a fresh process, preserve untouched pixels, pass all query counts through 513 and reuse, and verify VA-API and presentation on both hosts.
-- [ ] #2 Never add a warm-up clear to pass.
-- [ ] #3 Verify red then green layered output on the hardware path without bypassing texel or query checks.
+- [x] #2 Never add a warm-up clear to pass.
+- [x] #3 Verify red then green layered output on the hardware path without bypassing texel or query checks.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,6 +60,8 @@ The user authorized closing the Legion settings menu. A matched native compariso
 Legion guest preflight returned zero allocatable guest memory. Last reading was 4431 MiB free against a 3072 MiB guest minimum plus 1536 MiB host reserve. No VM started. Restored the original scheduled test script by hash, confirmed Ready, and verified no trial processes on either PC. No production change. The full guest checks and desktop correction remain open. Preserve the clean native pair in project memory gamer-task4-legion-native-comparison.
 
 On the same 5800H host and current Windows kernel driver, the unchanged native replay (a5a71b78…) passed with the signed Vulkan libraries from AMD 24.3.1 and 25.8.1. It failed with 26.1.1, 26.5.2, 26.11.2 and the installed 26.12.1. The 25.8.1 module bcc242da… produced one sample, a white center and 24 blue neighbours. It reports the same DLL version 9.2.10.279 and Vulkan 1.3.260 as the failures, so version strings alone cannot select a working driver. Verified loaded DLL path and hash. Only isolated processes changed. No system install.
+
+Windows f5e1df0 with 21-loopback1, isolated 25.8.1 Vulkan library, g10 57ff2d7 and renderer 52fe127. The first guest passed the original point (one precise sample, white center, 24 untouched blue neighbours), queries and texel views. Stock g10 read red/red. With the tested Layer patch (SHA-256 5f84ebf…, from 950d515), it read red/green. No injected clear, extra image transfer or disabled gate. A second guest with only the manifest selection loaded two host driver DLLs and was rejected. The final guest used the process-local loader selection with the switchable layer disabled. QEMU loaded only bcc242da… and renderer c6d303dc…. The point, 15/16/17/31/32/33/513/1, texel and red/green checks all passed in separate processes. The selected guest libraries matched the candidate in vkcube and glxgears. Both presented and streamed 2400x1504 HEVC over Wayland DMA-BUF with VA-API, QEMU video-engine activity and no reported CPU path. Three decoded samples changed in each stream. No performance score because of other GPU activity. Shutdown and temporary mount cleanup verified. The guest checks and older driver are not production defaults. M4 has existing texel/query/Layer evidence at 6af00c9 but matching VA-API and presentation evidence remains to be confirmed. No Eden gameplay claim or image publication. Reuse private gamer-task4-windows-working-icd-2026-12-19.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -71,6 +73,15 @@ created: 2026-12-19T03:32:26Z
 ---
 
 Can the Legion Go or another Windows GPU be reserved for a full-featured no-clear comparison before changing the platform?
+
+---
+
+author: @task-4-windows-draw
+created: 2026-12-19T04:24:06Z
+
+---
+
+Can I use the Mac for the remaining matched VA-API and presentation check? I will inspect the retained evidence first. The shared Mesa series requires gameplay on both hosts before promoting the Layer patch.
 
 ---
 <!-- COMMENTS:END -->
