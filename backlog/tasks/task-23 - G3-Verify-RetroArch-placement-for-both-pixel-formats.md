@@ -1,0 +1,29 @@
+---
+id: TASK-23
+title: 'G3: Verify RetroArch placement for both pixel formats'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:21Z'
+labels:
+  - graphics
+dependencies: []
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L90
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 23000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+The two cores negotiate different formats. A format log is not a verified presentation API or a shaded picture.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Verify format, placement, scaling and motion on real game pictures for both cores and APIs.
+- [ ] #2 Confirm resizing, disabling and restoring a preset.
+<!-- AC:END -->
