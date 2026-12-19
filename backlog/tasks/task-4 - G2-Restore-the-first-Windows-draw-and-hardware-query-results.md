@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T06:04:46Z'
+updated_date: '2026-12-19T06:18:06Z'
 labels:
   - graphics
 dependencies: []
@@ -72,6 +72,8 @@ December 19: The user granted Mac access. Resumed the remaining G2 checks on the
 December 19, 2026: M4 guest at runner 2263524, 21-loopback1, g10 57ff2d7, host package ebfee51 and matching Layer patch SHA-256 5f84ebf. This completes the hardware comparison with the original Windows no-clear test. A fresh M4 process independently checked the same 5 by 5 RGBA8 point contract, not a byte-identical copy of the private Windows script. One precise sample, white center, all 24 blue neighbours unchanged and no error. Separate original query_results.py returned 15, 16, 17, 31, 32, 33, 513 and 1 on reuse. Texel views and layered red then green passed. Both guest and host library mappings matched during vkcube and glxgears. Both presented moving 2400x1504 HEVC with direct Wayland DMA-BUF, one additional VA-API open each and no reported CPU path. No fallback counters were emitted. Center samples changed in both streams at 980, 1010 and 1040. Clean flush, unmount and shutdown. The identity guard reclaimed only the disposable Mac disk. Test listeners and VM stopped. The Mac is released.
 
 All three checks are proved for the test candidate only. The installed Windows Vulkan library still fails the point control. No production driver, Mesa release, performance claim or gameplay change. The Layer patch still requires both gameplay checks. No code changes or evidence-only PR. Keep the production decision separate from the hardware evidence.
+
+December 19: The M4 gameplay check passed on runner 2263524 with g10 57ff2d7, Layer 5f84ebf and host ebfee51. Official mGBA d1ffd5840 accepted controller input, moved and saved. A fresh guest restored only the new 131088-byte save and exported identical bytes. All seven reload frames matched the TASK-2 reference pixel for pixel. Moving left and returning, opening and closing the menu, and turning off the shader restored the post-save picture. Verified candidate libraries, clean journal, exit 0, DMA-BUF and VA-API, and moving decoded 2400x1504 HEVC in both sessions. Interactive samples are not benchmarks. Both disposable disks were reclaimed after clean shutdown. The Mac is released. The Windows gameplay check is still required before promoting Layer. No release change yet.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
