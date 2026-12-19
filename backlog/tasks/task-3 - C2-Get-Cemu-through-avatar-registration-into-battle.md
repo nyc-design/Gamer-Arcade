@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-3-cemu-registration'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T02:08:28Z'
+updated_date: '2026-12-19T02:28:49Z'
 labels:
   - compatibility
   - cemu
@@ -56,4 +56,6 @@ Recovered the actual application log contents from the stopped 08ee588 Windows t
 Windows b3963da, g10 57ff2d7, runtime 52fe127, loopback digest 8b2bcf5, Cemu x86-64 2.6-4, v64, Vulkan. Actual CPU-Mode 3 produced signal 11 in Cemu near the filesystem callback, visible only in application stderr. Upstream 783d88a892 addresses a race there. Numeric cpuMode = 1 in the supported game profile selected the single-core recompiler and passed face selection, partner selection and registration. The game wrote a different save. All seven files matched guest hashes after shutdown. One VAAPI open and direct Wayland DMA-BUF; no CPU report. Broad journal match needs isolation. No gameplay or native pass yet.
 
 Pushed 9939b02. Matrix setup stages the supported numeric CPU profile for the x86-64 E05 fixture only. Both API selections and ARM64 isolation are covered by the new regression. Linux passed 36 tests. Windows passed 34 with two Linux-only skips. No shared image or driver change.
+
+At 9939b02 the Windows OpenGL guest restored all seven post-registration files by digest and loaded the Ferrum map without registration. With the mapped broker and controlled guest keyboard it entered Single Battle at Ferrum Stadium, reached Field Phase, recorded a critical hit and paused and resumed on command. The decoded HEVC center matched the eight guest pictures in order. Direct Wayland DMA-BUF and QEMU video-engine activity were observed. No production image change or native match claimed.
 <!-- SECTION:NOTES:END -->
