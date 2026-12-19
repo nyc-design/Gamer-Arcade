@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T06:03:26Z'
+updated_date: '2026-12-19T06:10:10Z'
 labels:
   - platform
   - blocked-at-import
@@ -32,6 +32,14 @@ Exposing a device node alone left the image without usable GPU access. The headl
 - [ ] #3 Do not repeat device-only tests or incur charges.
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Confirm the private display choice and an authorized Linux GPU host before changing dependencies. Test a private Cage parent for Hyprland against the real image. Require GPU buffer sharing and unmodified Punktfunk without a host desktop.
+2. Scope the launcher to hosts/linux and the shared image services. Use a read-only root, private user, mount, PID and network namespaces, private home, runtime, bus and audio, and narrowly delegated resources. Leave the agent connection to TASK-41.
+3. Test startup failures, interruption, session separation and teardown. Verify OpenGL and Vulkan pixels, native hardware encoding, streamed movement, controls, audio and fresh save restoration on amd64 and arm64. Do not claim coverage from an offscreen check.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -40,4 +48,19 @@ December 18 handoff: See the proposed isolation boundary in the [original review
 Imported from c658f10: Blocked. Ubuntu saw the T4 but the image with device nodes alone did not. [#40](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#native-linux-image-preflight-2026-12-17) added Mesa drivers and a preflight. #42 has software controls only. The follow-up GPU allocation failed for lack of capacity.
 
 [#54](https://github.com/nyc-design/Gamer-Arcade/pull/54) integrated the Windows renderer source, Linux headless checks and shared graphics probes at `ec53aeb`. All seven original branches are preserved.
+
+At 2263524, the image starts Hyprland only on tty1. Aquamarine 11fad71 cannot allocate graphics buffers using the headless backend alone. Its Wayland backend can discover a render node from a private parent. Wolf v2026.12 quickstart uses host networking, the Docker socket and broad device access. Do not grant these to the session. The local arm64 workspace lacks GPU, FUSE, input and tunnel devices. Bubblewrap failed to configure private networking. The no-cost Spot preview ran, but --prepare lacks the amd64 cross-compiler. Both campaign reservations are consumed. No paid request or device-only rerun occurred. No code files changed. Hardware acceptance remains open.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-12-linux-session
+created: 2026-12-19T06:10:10Z
+
+---
+
+May I test Cage as a private Wayland parent inside a disposable copy of the image, without changing the host or the production image? Which Linux GPU host and test window are available?
+
+---
+<!-- COMMENTS:END -->
