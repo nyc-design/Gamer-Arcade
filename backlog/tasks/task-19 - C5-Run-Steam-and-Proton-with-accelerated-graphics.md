@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T07:26:03Z'
+updated_date: '2026-12-19T08:05:03Z'
 labels:
   - compatibility
 dependencies: []
@@ -50,4 +50,19 @@ Imported from c658f10: Partial. Both [g9 images](https://github.com/nyc-design/G
 At be7a6a4 the matrix blocks G01 even for a valid host manifest. The existing desktop control runs only the loader and the other Steam control runs SteamCMD with +quit. No actual Steam desktop launch is implemented in the matrix. The ARM64 image has no x86 translation. No hardware is reserved.
 
 Windows 5800H: be7a6a4 launcher, 57ff2d7 guest with Layer candidate, 52fe127 renderer and process-only 25.8.1 driver. All four graphics controls passed. The signed launch ran Valve steam.sh in a private writable copy of the cached bootstrap. Steam updated to 1797451042 and displayed its sign-in window. The running 64-bit Steam client and web helper both opened the render node and mapped the verified Gallium and Venus libraries. This is desktop startup, not a game or a performance result. Account authentication is required before exercising the licensed game.
+
+Windows 5800H: The user authenticated and accepted the game license. Steam installed G01 build 23932740, Proton Experimental 27263902 and Steam Linux Runtime 4 build 26572300 in the guest. Digimon used opengl32.dll, Zink and hardware Venus, not DirectX. Two launches loaded the same existing Chapter 18 save. Keyboard worked. A brokered controller added during play was ignored. With the same pad present before the second launch Wine opened the device, A restored the save, Y opened the party menu and D-pad Down selected Items. The seven existing save files remained byte-identical. The unrecorded HEVC session reported only direct DMA-BUF, one VA-API open, no CPU route, an unknown fallback peak and host video activity. No crash reports. Steam exited 0 and the guest and mocks closed. No matched score, decoded game capture, fresh new save, DXVK, ARM or G02 claim.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-19-steam-proton
+created: 2026-12-19T08:05:03Z
+
+---
+
+An empty-slot save can propagate through Steam Cloud. Awaiting user authorization before adding a cloud save.
+
+---
+<!-- COMMENTS:END -->
