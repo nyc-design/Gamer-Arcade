@@ -30,6 +30,7 @@ Use the CLI or web board. Never hand-edit tasks or run `backlog init` in a code 
 
 Keep one image. Fix shared causes, not individual applications. Launchers derive resources and addresses from the host and explain preflight failures. Use the [session tools](docs/session-tooling.md) and the user's [tailnet](docs/networking.md) without custom routing or a relay. Follow the [matrix safety and host checks](docs/test-matrix.md#host-and-guest-checks) before accessing hardware.
 
+- Keep matrix output separate from VM state. Use the [trial storage checks](docs/test-matrix.md#host-and-guest-checks) even in private drivers. Never delete a reused disk at shutdown.
 - Build arm64 on the Mac and amd64 on Windows with Docker Desktop when authorized. Reserve CI for published images. Create rootfs symlinks in `image/Dockerfile`, not Git. Kernel patches rebuild only `virtio-gpu`. For Mesa patch changes, bump `MESA_BUILD` in the same commit and run `Gamer guest Mesa packages` before the image build. Never overwrite release assets.
 - For [Cemu E05](docs/arcade-status.md#cemu-registration-and-battle-on-windows-2026-12-19), check the selected CPU mode in `log.txt` and retain stderr privately. The application can report a signal only on stderr and return exit code 1.
 - Keep the [agent](agent/README.md) generic and `run` desktop-free. Update the [contract](contract/README.md) with the agent. Session logic belongs in standard-library `uv run --script` procedures. Build with `python3 procedures/build.py`. Sign and test `procedures/dist/`.

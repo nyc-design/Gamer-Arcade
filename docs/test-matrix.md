@@ -25,7 +25,11 @@ Record what passed, failed or remains untested in the same PR while the evidence
 
 Use the relevant platform skill and MCP for native commands. Verify the reserved host is free before starting. Do not run benchmarks without explicit idle confirmation. Keep the shared Mac awake with Amphetamine during use and release it promptly afterward. Check other Windows GPU users before and during measurements. Reject contaminated samples. Do not capture a personal desktop, install software or drivers, change firewall rules or spend cloud funds.
 
-Preserve `.trial/`, retained disks, source archives and rollback assets including g9 and g10. Keep trial outputs apart from persistent agent state. Each new state directory can allocate another disk. Reclaim only through the identity and pending-save guard. A refusal means keep the disk. Keep Docker's 12 GB limit. Prior approval for forced WSL shutdown is spent. Do not disturb existing WSL, Docker, Redis or other agents' processes.
+The guest matrix requires 32 GiB free on the volume holding the writable VM state. Check before starting services and between samples, even in a private driver. This is a minimum for starting work, not a limit on how much one sample can write. Reuse the matrix state across exports. A new output directory does not need a new disk.
+
+For trials that require fresh state, reclaim only the disk created by that invocation after clean shutdown. Verify exclusive access, the local mock identity, empty sessions, no pending commands or snapshots, and cached inputs against the original files. Save and verify identity and configuration files before removal. If any check fails, retain the disk. Never run automatic cleanup on persistent or reused state.
+
+Preserve `.trial/`, retained disks, source archives and rollback assets including g9 and g10. Keep Docker's 12 GB limit. Prior approval for forced WSL shutdown is spent. Do not disturb existing WSL, Docker, Redis or other agents' processes.
 
 | Scope | Required checks and known pitfalls |
 |---|---|
