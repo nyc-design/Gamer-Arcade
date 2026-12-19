@@ -2,7 +2,15 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-mesa1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `5bc51b1`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Agent on an isolated amd64 Linux endpoint, 2026-12-19
+
+TASK-41 verified the [Linux endpoint](runtime-architecture.md#linux-endpoint) at `037afb8` on a Tesla T4 with driver 580.196.07. The [endpoint trial](test-matrix.md#linux-spot-prerequisites) used the unchanged image 27 root, Cage `bb90d095` and stock Punktfunk 0.49.0. Each boot started a private user manager with a new boot ID and SSH key. The real agent ran signed commands, returned journal markers and exit code 4, cancelled a command and reconnected to a running unit. When the test removed the unit while the agent was offline, the agent reported it lost.
+
+Both instances passed offscreen OpenGL texel and Vulkan pixel readbacks on the T4. The test started the reference client through the same pinned SSH endpoint in a separate user unit. Direct capture and NVENC streamed the SDL3 Vulkan workload over private loopback. NVDEC decoded 271 and 279 HEVC frames with the player visible at three and four horizontal positions. Both streams delivered keyboard input and non-silent audio. The second boot restored score 6 and advanced to 7. Shutdown removed the descriptor, runtime directory and management link and disconnected the image each time.
+
+This verifies one prepared amd64 host, not ARM64, other GPUs, remote clients, a windowed OpenGL game or performance parity. The Mac and Windows VM paths were not exercised on hardware in this trial.
 
 ## Isolated amd64 Linux stream, 2026-12-19
 
