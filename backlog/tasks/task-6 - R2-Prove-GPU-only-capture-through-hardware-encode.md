@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T22:54:40Z'
+updated_date: '2026-12-19T23:34:01Z'
 labels:
   - release
 dependencies: []
@@ -37,6 +37,8 @@ Moving HEVC alone does not exclude a CPU upload between the application and the 
 Trace Windows capture buffers from guest export through host import, conversion and hardware encoder input. Verify frame transfers independently of encoder selection. Remove redundant transfers where shared backing is supported and reject unsupported paths rather than uploading frames. Use focused controls and a moving game on the Windows host. Do not run benchmarks. Mac work remains with TASK-29.
 
 Windows will match shared allocations by adapter and resource identity. Track the actual submitting queue for each external ownership release, not the device that allocated the buffer. Use a shared timeline fence and carry direct video requests only for targets registered to an encode context. Require completion through the existing VA synchronization call and hold each output until the encoder releases it. Verify the two protocol headers agree before building either component.
+
+For the user’s Windows latency priority, compare the existing adaptive setting on moving gameplay and 60 and 120 Hz Vulkan controls. Reuse video processor setup within the existing tracked surface lifetime. Preserve the source fence, explicit conversion settings and hardware-only checks. Retain only improvements that survive live comparison.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -67,6 +69,8 @@ Two Windows trials with the combined g11 and 6e4491b inputs verified the loaded 
 The Windows trial with combined g11, isolated edc9eda VA driver and 6e4491b renderer produced 35 HEVC frames at 2400×1504. The loaded VA driver and both host modules matched. All 35 captures, conversions, source releases, hardware acceptances and retirements reconciled. Nine other requests failed before conversion, and the stream stalled. This is not a moving game pass. Commit debc96a keeps held images readable until Vulkan reacquires them. It preserves the GPU wait on every read. Protocol, six trace cases, patch application, lock and 12 image tests passed. Docker was stopped normally after export. The next trial reuses the same disk.
 
 December 19 Windows functional trial on debc96a with g11 and the edc9eda VA driver: renderer CI 50549303250 passed. All 6,632 direct conversions reached hardware acceptance and retirement with zero conversion rejections. The 322-second probe received 6,630 frames including startup. Capture to receipt was 50.76 ms median and 89.56 ms p95. This unmatched diagnostic is above the user’s 10 ms priority threshold even before display. No input-to-display measurement. The earlier g10 trial reported 39.73 and 88.31 ms. These are not matched benchmarks. The VM stopped and the guard reclaimed its disk. Prioritize latency next, with explicit idle confirmation before benchmarking.
+
+Windows debc96a, g11 with edc9eda VA, idle confirmed. At 2400×1504 HEVC, Eden capture to same-host receipt p50/p95 moved from 43.84/87.85 ms to 17.69/42.60 ms with adaptive retrieval off. Burst was 22.36/38.14. Vulkan control at 60 Hz delivered median 60 new fps on both settings. Default was 22.21/31.21 ms versus 22.81/27.82 ms off. Statistics include startup and exclude input, game rendering, decoding and display. Mesa workflow 50545993615 passed both architectures.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
