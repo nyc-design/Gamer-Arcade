@@ -4,6 +4,7 @@ title: 'A18: Admit a second environment without exhausting host memory'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:50Z'
+updated_date: '2026-12-19T01:12:50Z'
 labels:
   - session
 dependencies: []
@@ -27,3 +28,9 @@ Host-derived sizing for a single environment does not establish safe admission u
 - [ ] #1 Verify low-memory refusal, second-environment admission and long-session cache use.
 - [ ] #2 Compare balloon cost in matched runs without host-specific tuning.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Host-derived memory sizing and balloon support exist.
+<!-- SECTION:NOTES:END -->
