@@ -4,6 +4,7 @@ title: 'G3: Verify RetroArch placement for both pixel formats'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:21Z'
+updated_date: '2026-12-19T01:12:21Z'
 labels:
   - graphics
 dependencies: []
@@ -27,3 +28,9 @@ The two cores negotiate different formats. A format log is not a verified presen
 - [ ] #1 Verify format, placement, scaling and motion on real game pictures for both cores and APIs.
 - [ ] #2 Confirm resizing, disabling and restoring a preset.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. RetroArch negotiated XRGB8888 and RGB565. SameBoy acknowledged both presets on both APIs.
+<!-- SECTION:NOTES:END -->
