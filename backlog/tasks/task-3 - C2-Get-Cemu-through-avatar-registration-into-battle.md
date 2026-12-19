@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-3-cemu-registration'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T01:33:28Z'
+updated_date: '2026-12-19T01:34:00Z'
 labels:
   - compatibility
   - cemu
@@ -32,6 +32,12 @@ A mapped pad advances the introduction. Windows exits during face selection on b
 - [ ] #2 Play the same Wii U scene with correct moving output on each supported API.
 - [ ] #3 Pass avatar registration and demonstrate a moving battle with working controls, a real save and fresh reload.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Inspect the retained Windows exit logs and compare the failure with the pinned Cemu source and maintained releases. Reuse the mapped controller and offline keyboard sequence. 2. Apply the smallest supported session or fixture correction supported by the evidence. Keep the ARM64 nightly and Windows 2.6-4 separate. 3. Verify recompiler and texture limits against native, then test registration, controlled battle, save and fresh reload with both APIs on the reserved Windows machine. Record missing evidence separately for E05.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
