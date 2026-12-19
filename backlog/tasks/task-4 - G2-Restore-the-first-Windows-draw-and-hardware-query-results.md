@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T03:25:45Z'
+updated_date: '2026-12-19T03:32:26Z'
 labels:
   - graphics
 dependencies: []
@@ -48,4 +48,19 @@ Imported from c658f10: Open. Windows Zink reached GL 4.6 and passed the texel pr
 The [same hardware through a second Vulkan implementation](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-native-driver-comparison-2026-12-18) produced one white center and 24 blue neighbours. The default path kept all 25 blue.
 
 On Windows with the existing Radeon Vulkan driver, the captured native draw reported 1 input vertex, 1 primitive, 1 vertex shader invocation, 1 clipping invocation, 1 clipped primitive and 0 fragment shader invocations. Both the point and a scissored full-screen triangle failed. Linear vs optimal tiling, alternate formats, heap, depth attachment and explicit state did not restore the point. A submitted image-to-image copy even between unrelated images before submission restored 1 sample and 24 blue neighbours. Recording the copy without submitting it failed. This is a negative control, not a reason to add a warm-up. No production change or guest pass.
+
+At f5e1df0, fresh Windows native tests with separately compiled and validated shaders, explicit vertex data and swapchain support also returned zero. The copy control succeeded even if the original draw had already been recorded. This rules out an attachment-specific upload fix. No usable second full-featured Vulkan driver was found on the desktop. No warm-up, system change, guest relaunch or production change. All trials stopped. Reuse gamer-g2-rasterization-control-2026-12-19.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-4-windows-draw
+created: 2026-12-19T03:32:26Z
+
+---
+
+Can the Legion Go or another Windows GPU be reserved for a full-featured no-clear comparison before changing the platform?
+
+---
+<!-- COMMENTS:END -->
