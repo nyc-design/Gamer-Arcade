@@ -89,8 +89,11 @@ CASES = {
     'retroarch': ('E19', BLUE), 'retroarch32': ('E19', BLUE),
     'steam': ('G01', ''), 'repack': ('G02', ''), 'control': ('P01', ''),
 }
+# Keep opt-in builds out of the default runs and give each its own checkpoint identity.
+ALL_CASES = {**CASES, 'mgba-dev': CASES['mgba']}
+GUEST_GL_FIXTURES = {'mgba-dev'}
 FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
-SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan',
+SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'mgba-dev': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan',
           'mupen64plus': 'opengl', 'desmume': 'opengl'}
 EDEN_HASHES = {
     'aarch64': '39cf550de230dd9c5d3a3098e7d91cd62bb0b0b933dddfc30f83525f6cd16718',
@@ -99,6 +102,7 @@ EDEN_HASHES = {
 ARM64_FIXTURES = {
     'cemu': ('Cemu_Nightly-2a7f632d2-anylinux-aarch64.AppImage', 'eccc91ffc8df773ccb5f55a8aa72cc0c15b618d9c44ba9ffb62693e6026c7a27'),
     'mgba': ('mGBA-0.10.5-appimage-arm64.appimage', 'de3cbf437be1d5324c3853baba0dafea3311322a23829355d583308947e058e8'),
+    'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-arm64.appimage', '4219046c1eb6654d0aeb0b5ed47f86ace6add62db8dbb8e69ccc81038d160ab2'),
 }
 MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
@@ -204,7 +208,7 @@ def preflight(host, cases):
     inventory = {}
     files = [path for folder in ('Games', 'Emulators') for path in (ROOT / folder).glob('*') if present(path)]
     for name in cases:
-        game = '' if name in STEAM_CONTROLS else CASES[name][1]
+        game = '' if name in STEAM_CONTROLS else ALL_CASES[name][1]
         problems = []
         locations = {}
         # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
@@ -300,13 +304,14 @@ def select_cases(profile, inventory, previous, lane='gamer'):
                 yield dict(pair_id=pair, workload_id='P02' if name == 'steamcmd' else 'P03', fixture_id=name, requested_api='', preset='plain',
                            mode='local', speed_limit='', refresh_hz='', sample=1, seconds=0)
             continue
+        workload = ALL_CASES[name][0]
         apis = ('default',) if name in ('steam', 'repack') else DUAL
         if profile == 'fast':
             apis = FAST.get(name, apis)
         # For full runs, cover every workload briefly. Expand speeds, refresh rates and repetitions in benchmark and exhaustive runs.
         for api in apis:
             presets = ['plain']
-            if CASES[name][0].startswith('E') and (profile != 'fast' or name == 'dolphin') and profile != 'check':
+            if workload.startswith('E') and (profile != 'fast' or name == 'dolphin') and profile != 'check':
                 presets.append('top-half')
                 if timed or profile == 'full':
                     presets.append('scanline')
@@ -331,7 +336,7 @@ def select_cases(profile, inventory, previous, lane='gamer'):
                         for sample in range(1, 4 if timed and preset != 'top-half' else 2):
                             pair = f'{CANDIDATE}-{profile}-{name}-{api}-{preset}-{refresh}-{speed}'
                             if (pair, sample) not in previous:
-                                yield dict(pair_id=pair, workload_id=CASES[name][0], fixture_id=name, requested_api=api,
+                                yield dict(pair_id=pair, workload_id=workload, fixture_id=name, requested_api=api,
                                            preset=preset, mode='stream' if refresh else 'local', speed_limit=speed,
                                            refresh_hz=refresh or '', sample=sample, seconds=seconds)
 
@@ -465,6 +470,9 @@ def recipe(name, api, speed):
         'melonds': ('.config/melonDS/melonDS.toml', '[Emu]\nExternalBIOSEnable = true\n[DS]\n'
                     f'BIOS9Path = "{ds_firmware}bios9.bin"\nBIOS7Path = "{ds_firmware}bios7.bin"\n'
                     f'FirmwarePath = "{ds_firmware}firmware.bin"\n[Screen]\nUseGL = true\n[3D]\nRenderer = 1\n'),
+        # SDLC uses logical SDL controller buttons, not the raw joystick indices in 0.10.5's SDLB section.
+        'mgba-dev': ('.config/mgba/config.ini', '[gba.input.SDLC]\nkeyA=0\nkeyB=1\nkeySelect=4\nkeyStart=6\n'
+                     'keyL=9\nkeyR=10\nkeyUp=11\nkeyDown=12\nkeyLeft=13\nkeyRight=14\n'),
         'desmume': ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'),
         'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
         'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
@@ -494,21 +502,22 @@ PREPARE = '''# /// script
 # ///
 import json, shutil, filecmp, platform
 from pathlib import Path
-profile, mount, name, required, config = json.loads(PARAMETERS)
+profile, mount, name, required, config, guest_gl = json.loads(PARAMETERS)
 home = Path(profile)
 root = Path(mount)
 home.mkdir(parents=True, exist_ok=False)
+destinations = {'eden': '.local/share/eden/keys', 'ryujinx': '.config/Ryujinx/system',
+                'azahar': '.local/share/azahar-emu/sysdata', 'mgba-dev': '.'}
 for relative in required:
     source = root / relative
     if not source.is_file() or not source.stat().st_size:
         raise ValueError('missing guest input')
-    keys = {'eden': '.local/share/eden/keys', 'ryujinx': '.config/Ryujinx/system', 'azahar': '.local/share/azahar-emu/sysdata'}
-    if name in keys:
-        destination = home / keys[name] / source.name
+    if name in destinations:
+        destination = home / destinations[name] / source.name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
         if not filecmp.cmp(source, destination, shallow=False):
-            raise ValueError('key staging mismatch')
+            raise ValueError('guest input staging mismatch')
 if name in ('eden','ryujinx'):
     files = list((root / 'Firmware/Switch Firmware and Keys/Firmware.23.5.0').glob('*.nca'))
     if len(files) != 238:
@@ -530,6 +539,18 @@ if config:
     path = home / config[0]
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config[1])
+if name == 'mgba-dev':
+    (home / '.config/mgba/qt.ini').write_text('[General]\\ndisplayDriver=1\\n')
+if guest_gl:
+    # Expose only matching GL frontends. Adding all of /usr/lib also replaces unrelated bundled libraries.
+    directory = Path(guest_gl)
+    directory.mkdir(mode=0o700)
+    for library in ('libGL.so.1', 'libGLX.so.0', 'libEGL.so.1', 'libGLESv2.so.2', 'libGLESv1_CM.so.1', 'libGLdispatch.so.0', 'libOpenGL.so.0'):
+        source = Path('/usr/lib') / library
+        if source.is_file():
+            (directory / library).symlink_to(source)
+        elif library in ('libEGL.so.1', 'libGLESv2.so.2', 'libGLdispatch.so.0'):
+            raise ValueError('missing guest GL frontend: ' + library)
 print('::result:: {"status":"ready"}')
 '''
 
@@ -662,9 +683,17 @@ def run_case(case, session):
         argv[1:1] = ['--user', profile]
     elif name in CORES:
         argv[1:1] = ['--verbose', '--log-file=' + profile + '/retroarch.log']
-    settings = [profile, MOUNT, name, REQUIRED.get(name, []), config]
+    required = REQUIRED.get(name, [])
+    if name == 'mgba-dev':
+        # mGBA saves next to the game. Keep that write in the fresh profile, not on the shared mount.
+        required = ['Games/' + paths['Games'].name]
+        argv[-1] = profile + '/' + paths['Games'].name
+    guest_gl = profile + '/guest-gl' if name in GUEST_GL_FIXTURES else None
+    settings = [profile, MOUNT, name, required, config, guest_gl]
     run('configure', script=PREPARE.replace('PARAMETERS', repr(json.dumps(settings))), timeout=180)
     params = {'argv': argv, 'environment': {'HOME': profile, 'XDG_CONFIG_HOME': profile + '/.config', 'XDG_DATA_HOME': profile + '/.local/share', 'XDG_CACHE_HOME': profile + '/.cache'}}
+    if guest_gl:
+        params['environment']['LD_LIBRARY_PATH'] = guest_gl
     if case['preset'] != 'plain':
         preset = 'scanline' if case['preset'] == 'scanline' else 'top-half'
         params['appearance'] = {'preset': MOUNT + 'presets/' + session['presets'][preset], 'opengl': api == 'opengl'}
@@ -873,7 +902,7 @@ def main():
     started = time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('profile', choices=['check', 'fast', 'full', 'benchmark', 'exhaustive'])
-    parser.add_argument('--only', choices=[*CASES, *STEAM_CONTROLS])
+    parser.add_argument('--only', choices=[*ALL_CASES, *STEAM_CONTROLS])
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--lane', choices=['native', 'gamer', 'both'])
     options = parser.parse_args()

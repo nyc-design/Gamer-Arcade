@@ -170,7 +170,7 @@ class MatrixTests(unittest.TestCase):
             for api, renderer in [('vulkan', 'Vulkan'), ('opengl', 'OpenGL')]:
                 profile = root / api
                 _, config = run.recipe('duckstation', api, 'normal')
-                settings = [str(profile), directory, 'duckstation', run.REQUIRED['duckstation'], config]
+                settings = [str(profile), directory, 'duckstation', run.REQUIRED['duckstation'], config, None]
                 script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
                 subprocess.run([sys.executable, '-c', script], check=True, capture_output=True)
                 contents = (profile / '.config/duckstation/settings.ini').read_text()
@@ -184,7 +184,7 @@ class MatrixTests(unittest.TestCase):
                 for api, renderer in [('vulkan', 1), ('opengl', 0)]:
                     profile = Path(directory) / machine / api
                     _, config = run.recipe('cemu', api, 'normal')
-                    settings = [str(profile), directory, 'cemu', [], config]
+                    settings = [str(profile), directory, 'cemu', [], config, None]
                     script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
                     with patch('platform.machine', return_value=machine), patch('builtins.print'):
                         exec(script, {})
@@ -243,7 +243,7 @@ class MatrixTests(unittest.TestCase):
                     link_setup = 'from pathlib import Path\nPath.symlink_to = Path.hardlink_to\n'
             for api in run.DUAL:
                 home = root / api
-                settings = [str(home), directory, 'eden', run.REQUIRED['eden'], run.recipe('eden', api, 'normal')[1]]
+                settings = [str(home), directory, 'eden', run.REQUIRED['eden'], run.recipe('eden', api, 'normal')[1], None]
                 script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
                 result = subprocess.run([sys.executable, '-c', link_setup + script], capture_output=True)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -260,7 +260,7 @@ class MatrixTests(unittest.TestCase):
             source.parent.mkdir(parents=True)
             source.write_bytes(b'fixture')
             home = Path(directory) / 'profile'
-            settings = [str(home), directory, 'azahar', run.REQUIRED['azahar'], None]
+            settings = [str(home), directory, 'azahar', run.REQUIRED['azahar'], None, None]
             script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
             subprocess.run([sys.executable, '-c', script], check=True, capture_output=True)
             self.assertEqual((home / '.local/share/azahar-emu/sysdata/aes_keys.txt').read_bytes(), b'fixture')
@@ -423,6 +423,82 @@ class MatrixTests(unittest.TestCase):
             case.update(lane='gamer')
             with self.assertRaisesRegex(run.InvalidRun, 'fixture changed after preflight'):
                 run.run_case(case, {'inventory': inventory, 'cached': {}})
+
+    def test_mgba_development_is_separate_from_the_default_and_rechecked_before_delivery(self):
+        name = 'mgba-dev'
+        self.assertNotIn(name, run.CASES)
+        self.assertEqual(run.ALL_CASES[name], run.CASES['mgba'])
+        self.assertEqual(run.SINGLE[name], 'opengl')
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
+            (run.ROOT / 'Emulators').mkdir()
+            (run.ROOT / 'Games').mkdir()
+            (run.ROOT / 'Games' / run.CASES['mgba'][1]).write_bytes(b'game')
+            filename, checksum = run.ARM64_FIXTURES[name]
+            package = run.ROOT / 'Emulators' / filename
+            package.write_bytes(b'unverified')
+            _, inventory = run.preflight('darwin-arm64', [name, 'mgba'])
+            self.assertIn('missing or ambiguous Emulators', inventory['mgba'][1])
+            self.assertIn('wrong aarch64 fixture package', inventory[name][1])
+            _, inventory = run.preflight('windows-x86_64', [name])
+            self.assertIn('validated launch recipe required', inventory[name][1])
+            with patch.object(run, 'digest', return_value=checksum):
+                _, inventory = run.preflight('darwin-arm64', [name])
+            self.assertEqual(inventory[name][1], [])
+            case = next(row for row in run.select_cases('fast', inventory, set()) if row['requested_api'] == 'opengl')
+            self.assertIn('-mgba-dev-', case['pair_id'])
+            case.update(lane='gamer')
+            with self.assertRaisesRegex(run.InvalidRun, 'fixture changed after preflight'):
+                run.run_case(case, {'inventory': inventory, 'cached': {}})
+
+    def test_mgba_development_stages_direct_pad_and_only_guest_gl_frontends(self):
+        name = 'mgba-dev'
+        filename, checksum = run.ARM64_FIXTURES[name]
+        paths = {'Emulators': Path(filename), 'Games': Path('fixture.gba'), 'sha256': checksum}
+        case = next(row for row in run.select_cases('fast', [name], set()) if row['requested_api'] == 'opengl')
+        case.update(lane='gamer', refresh_hz='')
+        session = {'inventory': {name: (paths, [])}, 'cached': {}, 'clean': True}
+        exited = {'finished': {'reason': 'exited'}, 'markers': []}
+        with tempfile.TemporaryDirectory() as directory, patch.object(run, 'MOUNT', directory + '/mount/'):
+            game = Path(run.MOUNT) / 'Games/fixture.gba'
+            game.parent.mkdir(parents=True)
+            game.write_bytes(b'fixture')
+            libraries = Path(directory) / 'lib'
+            libraries.mkdir()
+            frontends = {'libGLESv2.so.2', 'libEGL.so.1', 'libGLdispatch.so.0', 'libGLX.so.0'}
+            for library in frontends | {'libQt6Core.so.6', 'libepoxy.so.0'}:
+                (libraries / library).touch()
+            with (patch.object(run, 'digest', return_value=checksum), patch.object(run, 'queue', return_value='owned') as queue,
+                  patch.object(run, 'wait', return_value=exited), patch.object(run, 'call', return_value=exited),
+                  patch.object(run, 'run', side_effect=[{}, {}, {'windows': []}]) as procedure):
+                run.run_case(case, session)
+            script = procedure.call_args_list[1].kwargs['script'].replace("'/usr/lib'", repr(str(libraries)))
+            # Windows test accounts may not have permission to create symlinks. The Linux guest always uses symlinks.
+            link = Path.hardlink_to if sys.platform == 'win32' else Path.symlink_to
+            with patch('builtins.print'), patch.object(Path, 'symlink_to', link):
+                exec(script, {})
+            params = queue.call_args.args[1]
+            home = Path(params['environment']['HOME'])
+            self.assertEqual(Path(params['argv'][-1]), home / game.name)
+            self.assertEqual((home / game.name).read_bytes(), game.read_bytes())
+            self.assertFalse((home / game.name).samefile(game))
+            dispatch = Path(params['environment']['LD_LIBRARY_PATH'])
+            self.assertEqual(dispatch.parent, home)
+            self.assertEqual({link.name for link in dispatch.iterdir()}, frontends)
+            for library in frontends:
+                self.assertTrue((dispatch / library).samefile(libraries / library))
+            self.assertEqual((home / '.config/mgba/qt.ini').read_text(), '[General]\ndisplayDriver=1\n')
+            bindings = (home / '.config/mgba/config.ini').read_text().splitlines()
+            self.assertEqual(bindings[0], '[gba.input.SDLC]')
+            self.assertCountEqual(bindings[1:], ['keyA=0', 'keyB=1', 'keySelect=4', 'keyStart=6', 'keyL=9', 'keyR=10',
+                                                'keyUp=11', 'keyDown=12', 'keyLeft=13', 'keyRight=14'])
+
+    def test_guest_gl_rejects_incomplete_dispatch_instead_of_falling_back_to_bundled_gles(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / 'profile'
+            settings = [str(home), directory, 'control', [], None, str(home / 'guest-gl')]
+            script = run.PREPARE.replace('PARAMETERS', repr(json.dumps(settings)))
+            with self.assertRaisesRegex(ValueError, 'missing guest GL frontend: libEGL'):
+                exec(script.replace("'/usr/lib'", repr(directory)), {})
 
     def test_amd64_opengl_fixtures_require_matching_package_and_host(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
