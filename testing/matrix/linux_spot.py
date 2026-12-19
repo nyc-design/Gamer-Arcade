@@ -47,7 +47,7 @@ def prepare_startup(template, directory):
     """Render the startup template with the driver adapter and local probe builds in directory."""
     repository = Path(__file__).resolve().parents[2]
     files = [('ADAPTER', repository / 'hosts/linux/nvidia.py')]
-    if not options.cage:
+    if not options.cage or options.endpoint:
         tests = repository / 'testing/image'
         executable = directory / 'vulkan-pixels'
         subprocess.run(['x86_64-linux-gnu-gcc', '-Os', '-s', '-Wall', '-Wextra', '-Werror', '-idirafter', '/usr/include',
@@ -284,7 +284,8 @@ if options.cage:
     required = ('isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass',
                 'pipewire=pass', 'desktop=pass', 'desktop exit=0')
     if options.endpoint:
-        required = ('agent=pass', 'client=pass', 'input=pass', 'audio=pass', 'decode=pass', 'desktop exit=0') * 2
+        required = ('agent=pass', 'opengl=pass', 'vulkan=pass', 'client=pass', 'input=pass', 'audio=pass',
+                    'decode=pass', 'desktop exit=0') * 2
         required += ('save=pass', 'restore=pass', 'teardown=pass')
     elif options.client:
         required += ('client=pass', 'input=pass', 'audio=pass', 'decode=pass')

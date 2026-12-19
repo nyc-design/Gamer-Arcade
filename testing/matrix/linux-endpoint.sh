@@ -17,6 +17,13 @@ install -m 644 /usr/lib/gamer-linux/gamer-linux@.service /etc/systemd/system/
 tar xf endpoint.tar
 install -m 755 agent integration /usr/lib/gamer-linux/
 install -m 755 punktfunk-probe desktop/usr/bin/
+printf '%s' 'TEXEL_DATA' | base64 -d | gzip -d >desktop/usr/texel_views.py
+printf '%s' 'PIXELS_DATA' | base64 -d | gzip -d >desktop/usr/bin/vulkan-pixels
+sha256sum -c <<'PIXEL_HASHES'
+TEXEL_SHA256  desktop/usr/texel_views.py
+PIXELS_SHA256  desktop/usr/bin/vulkan-pixels
+PIXEL_HASHES
+chmod 755 desktop/usr/bin/vulkan-pixels
 cp -a desktop/usr "$installation/desktop"
 # Only the matched vendor libraries and device list from the existing adapter enter the instance.
 python3 -I - "$installation/desktop" "$config" <<'ADAPTER_SETUP'
@@ -94,7 +101,7 @@ for phase in save restore; do
     "${as_agent[@]}" ssh -F /dev/null -S none -i "$state/linux-key" -o IdentitiesOnly=yes -o BatchMode=yes \
         -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$runtime/hosts-$instance" -o GlobalKnownHostsFile=/dev/null \
         gamer@169.254.41.2 "systemd-run --user --wait --pipe --setenv=GAMER_MANAGED_TEST=1 --setenv=GAMER_TRIAL=$phase bash /run/desktop/client.sh" >client.log 2>&1 || status=$?
-    grep -E '^(client|input|audio|decode|save|restore)=pass$|^trial [a-zA-Z0-9= ._-]+$' client.log | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
+    grep -E '^(opengl|vulkan|client|input|audio|decode|save|restore)=pass$|^trial [a-zA-Z0-9= ._-]+$' client.log | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
     if (( status )); then
         grep -Eio 'permission denied|no such file|unit failed|failed to connect|not found|no accelerated renderer|unexpected renderer|could not|no entries|activation failed|invalid argument|not permitted|no decoded player movement' client.log | sort -u | head -8 | while read -r line; do echo "GAMER_P01 gamer $line" >&3; done || true
     fi

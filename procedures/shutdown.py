@@ -13,7 +13,7 @@ from gamer_lib import *
 from linux_endpoint import *
 
 
-# OUTLINED: shutdown_linux
+# IMPLEMENTED: shutdown_linux
 def shutdown_linux(force: bool) -> None:
     """Stop the isolated Linux instance. The force flag allows stopping with pending mounts but never overrides identity checks."""
     # Take the same lifecycle lock as boot and reread the saved endpoint. A missing instance is already stopped, not permission to power off the host.

@@ -38,7 +38,7 @@ def write_descriptor(descriptor: dict) -> None:
     temporary.replace(descriptor_file)
 
 
-# OUTLINED: boot_linux
+# IMPLEMENTED: boot_linux
 def boot_linux() -> None:
     """Start or reconnect to the isolated Linux environment and publish its verified endpoint."""
     # Refuse root execution and a missing host service. Never check the desktop user's Punktfunk as evidence of an isolated session.

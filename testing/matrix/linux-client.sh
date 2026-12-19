@@ -10,6 +10,13 @@ if [[ ${GAMER_MANAGED_TEST:-} ]]; then
     export PATH=/run/desktop/bin:$PATH
     export LD_LIBRARY_PATH=/run/desktop/lib
     systemctl --user is-active --quiet punktfunk-host.service
+    stage=opengl
+    timeout 25 python3 -I /run/desktop/texel_views.py --device | grep -E '^texel-views=pass renderer=(NVIDIA )?Tesla T4(/.*)?$'
+    echo opengl=pass
+    stage=vulkan
+    timeout 25 vulkan-pixels | grep -E '^vulkan-pixels=pass vendor=0x10de type=2 device=(NVIDIA )?Tesla T4$'
+    echo vulkan=pass
+    stage=host
 else
     punktfunk-host serve >/tmp/host.log 2>&1 &
     host=$!

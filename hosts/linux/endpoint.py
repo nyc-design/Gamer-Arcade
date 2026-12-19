@@ -42,7 +42,7 @@ def stop_child(child):
             child.wait(timeout=5)
 
 
-# OUTLINED: serve_endpoint
+# IMPLEMENTED: serve_endpoint
 def serve_endpoint(uid: int) -> None:
     """Run one isolated environment for the configured non-root host account identified by uid."""
     # Require the fixed service's administrator-owned configuration and a registered client public key for uid. Reject user-writable inputs before mounting anything.
