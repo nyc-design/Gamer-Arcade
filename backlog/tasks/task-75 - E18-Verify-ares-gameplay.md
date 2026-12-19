@@ -4,6 +4,7 @@ title: 'E18: Verify ares gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:09Z'
+updated_date: '2026-12-19T01:13:10Z'
 labels:
   - workload
 dependencies: []
@@ -29,3 +30,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 - [ ] #1 Fix the system and core for comparison.
 - [ ] #2 Verify motion, scaling and borders.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. ares observations were unmatched.
+<!-- SECTION:NOTES:END -->
