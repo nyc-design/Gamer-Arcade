@@ -4,6 +4,7 @@ title: 'G02: Verify Repack game gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:12Z'
+updated_date: '2026-12-19T01:13:13Z'
 labels:
   - workload
   - blocked-at-import
@@ -30,3 +31,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 - [ ] #1 Verify authorized extraction, first play, save and relaunch inside isolation.
 - [ ] #2 Keep uninspected inputs outside WebDAV.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked. No authorized isolated repack test.
+<!-- SECTION:NOTES:END -->
