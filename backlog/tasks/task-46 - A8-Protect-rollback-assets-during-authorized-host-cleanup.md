@@ -1,10 +1,11 @@
 ---
 id: TASK-46
 title: 'A8: Protect rollback assets during authorized host cleanup'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-46-trial-storage'
 created_date: '2026-12-19T01:12:40Z'
-updated_date: '2026-12-19T01:12:41Z'
+updated_date: '2026-12-19T04:45:15Z'
 labels:
   - session
 dependencies: []
@@ -28,6 +29,12 @@ Trial disks and build processes can occupy resources after shutdown. Approval fo
 - [ ] #1 Preserve rollback assets.
 - [ ] #2 Only tidy confirmed obsolete artifacts with permission.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+The user authorized Windows cleanup and recurrence prevention. Inspect obsolete private trial disks with existing identity, save and cache checks. Remove only verified disposable disks and redundant recordings. Preserve rollback assets, retained trials, evidence, games and persistent state. Inspect Docker use separately. Protect new trial launches with a storage reserve and reclaim only confirmed disposable state after clean shutdown. Validate locally and on Windows without a new game run.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
