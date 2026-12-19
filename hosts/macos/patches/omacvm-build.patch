@@ -25,7 +25,7 @@ diff --git a/app/runtime/build-kosmickrisp.sh b/app/runtime/build-kosmickrisp.sh
 diff --git a/app/runtime/build-qemu-gpu-runtime.sh b/app/runtime/build-qemu-gpu-runtime.sh
 --- a/app/runtime/build-qemu-gpu-runtime.sh
 +++ b/app/runtime/build-qemu-gpu-runtime.sh
-@@ -2005,4 +2005,11 @@
+@@ -2005,4 +2005,12 @@
  # (omacvm-cocoa-present-direct.patch).
  patch -d "$virgl_source" -p1 -f -i "$native_dir/patches/virgl-scanout-iosurface.patch"
 +for change in encode-fence-ring declare-image-access modifier-image-query proxy-import-metal; do
@@ -34,6 +34,7 @@ diff --git a/app/runtime/build-qemu-gpu-runtime.sh b/app/runtime/build-qemu-gpu-
 +patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-metal-image-heap.patch"
 +patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-venus-iosurface-images.patch"
 +patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-iosurface-sampling.patch"
++patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-encoder-iosurface-planes.patch"
 +patch -d "$virgl_source" -F0 -p1 -f -i "$GAMER_MAC_PATCHES/virgl-sampler-anisotropy.patch"
  # SPIRV-Tools' validator for Venus (virgl-venus-spirv-validate.patch): a static library with
  # hidden symbols, so libvirglrenderer exports none of them (MoltenVK carries a private copy of
