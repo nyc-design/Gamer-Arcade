@@ -4,6 +4,14 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-mesa1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `5bc51b1`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Isolated amd64 Linux stream, 2026-12-19
+
+TASK-12 used the [Linux trial](test-matrix.md#linux-spot-prerequisites) on one Tesla T4 with driver 580.196.07. Earlier OpenGL texel and Vulkan pixel readbacks passed on the host and the shared image 21 root. The desktop trial used the unchanged image 27 root, a private Cage `bb90d095` parent and the image's Hyprland, PipeWire and Punktfunk 0.49.0. At `851b056` direct capture and NVENC returned all 240 HEVC frames through packet loopback without a mismatch.
+
+The client payload at `10aebd1` paired a stock reference client over private loopback in each of two new namespaces. Streamed keyboard input moved the SDL3 Vulkan player. The second desktop loaded score 7 with a fresh home and advanced to 8. NVDEC decoded 288 and 333 frames at the requested 1280×720 mode. The player appeared at four and six distinct horizontal positions in the sampled frames. Both streams delivered non-silent audio. Both desktops exited zero and left no processes in their user namespaces. The VM and disk were deleted. The final marker checks accepted this recording of test results and rejected the preceding failed run offline.
+
+This verifies the test workload, not an agent launch, gamepad, remote network or performance target. An earlier SDL Wayland OpenGL window failed to obtain an EGL display. Offscreen OpenGL readback does not resolve that failure. Linux ARM64 and other GPU vendors were not tested.
+
 ## Shared Mesa selection on Windows, 2026-12-19
 
 TASK-26 tested `5bc51b1` with `21-mesa1` (procedure digest `4276520d9f0a32bfcf628ac443728489333e2164bd33006b645871ebcd58c956`). The [provider from PR 50](#shared-mesa-provider-2026-12-17) and `launch.py` match `57ff2d7`. The test reused that g10 image on the Ryzen 5800H desktop. It verified all 111 provider links against the two guest packages. The image definition on this branch still selects g9. This test did not rebuild the image or change a release.

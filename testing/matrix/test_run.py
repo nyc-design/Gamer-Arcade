@@ -1,3 +1,4 @@
+import base64
 import csv
 import io
 import json
@@ -10,6 +11,9 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import run
+
+
+CAGE_DIGEST = 'b4047333e5a0bd81a08f2902ffaa1726077fe3c52fba2774e4183ba5e4c745dc'
 
 
 @patch.multiple(run, WINDOWS=False, MAC=False)
@@ -72,6 +76,119 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(exit_status.exception.code, status)
             command.assert_not_called()
 
+    def test_cage_rejects_an_unreviewed_binary_before_provisioning(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199', '--cage', str(script)]
+        with (patch.object(sys, 'argv', arguments), patch('sys.stderr', new_callable=io.StringIO) as error,
+              patch.object(subprocess, 'run') as command, self.assertRaises(SystemExit) as result):
+            runpy.run_path(str(script))
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn('reviewed amd64 Cage build', error.getvalue())
+        command.assert_not_called()
+
+    def test_cage_preparation_uses_the_shared_root_without_provisioning(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        for flags, version in [([], '21'), (['--cage', str(script)], '27')]:
+            arguments = [str(script), '--project', 'test-project', '--prepare', *flags]
+            with (patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+                  patch('hashlib.sha256') as digest, patch.object(subprocess, 'run') as command,
+                  self.assertRaises(SystemExit) as result):
+                digest.return_value.hexdigest.return_value = CAGE_DIGEST
+
+                def prepare(argv, **kwargs):
+                    if argv[0] == 'x86_64-linux-gnu-gcc':
+                        Path(argv[-1]).write_bytes(b'fixture')
+                        return
+                    self.assertEqual(argv[:2], ['bash', '-n'])
+                    payload = Path(argv[2]).read_text()
+                    self.assertIn(f'gamer-image-{version}/gamer-amd64-rootfs.qcow2.part00', payload)
+                    self.assertIn(f'grep -Fx gamer-image-{version} ', payload)
+                    session = (run.SOURCE / 'hosts/linux/cage-session.sh').read_bytes()
+                    self.assertEqual(base64.b64encode(session).decode('ascii') in payload, bool(flags))
+                    self.assertIn('trial=cage' if flags else 'trial=pixels', payload)
+                    if flags:
+                        self.assertIn('if [[ $trial == cage ]]; then break; fi', payload)
+                        self.assertIn(b'PUNKTFUNK_COMPOSITOR=hyprland', session)
+                        self.assertIn(b'PUNKTFUNK_ZEROCOPY=1', session)
+                        self.assertIn(b'close_fds=True', session)
+                        for required in ('--no-new-privs', '--userns 9', '--unshare-net', '--cap-drop ALL',
+                                         '--ro-bind "$root" /', '--reuid=1000', 'tar --force-local',
+                                         '--perms 1777 --tmpfs /dev/shm', 'test -w /dev/shm',
+                                         '/usr/bin/printf', '/run/desktop/cage-session.sh', 'punktfunk-host spike',
+                                         'libnvidia-encode libnvcuvid', 'ctypes.CDLL("libnvidia-encode.so.1")',
+                                         'PUNKTFUNK_ENCODER=nvenc', 'NVENC CUDA session ready', 'punktfunk-core loopback:'):
+                            self.assertIn(required, payload)
+                        self.assertLess(payload.index('--perms 0755 --dir /dev/dri'),
+                                        payload.index('"${devices[@]}"', payload.index('stage=desktop-namespace')))
+                        self.assertNotIn('SESSION_SHA256', payload)
+                        self.assertNotIn('CAGE_DATA', payload)
+                        self.assertNotIn('CAGE_SHA256', payload)
+                        self.assertNotIn('cage-0.3.1', payload)
+                command.side_effect = prepare
+                runpy.run_path(str(script))
+            self.assertEqual(result.exception.code, 0)
+            self.assertEqual(command.call_count, 1 if flags else 2)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_client_requires_pinned_probe_and_both_sessions(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--cage', str(script), '--client', str(script),
+                     '--execute', '--remaining-cents', '199']
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.stderr', new_callable=io.StringIO), patch('signal.signal'), patch('time.sleep'),
+              patch.object(subprocess, 'check_output', return_value=b'[]'), patch.object(subprocess, 'run') as command):
+            with self.assertRaises(SystemExit) as rejected:
+                runpy.run_path(str(script))
+            self.assertEqual(rejected.exception.code, 2)
+            command.assert_not_called()
+            markers = ['isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop',
+                       'client', 'input', 'audio', 'decode', 'save', 'restore', 'teardown']
+            for missing in [*markers[6:], None]:
+                parts = []
+                rows = [f'GAMER_P01 gamer {name}=pass' for name in markers[:10]]
+                rows += [f'GAMER_P01 gamer {name}=pass' for name in markers if name != missing]
+                rows.extend(['GAMER_P01 gamer desktop exit=0'] * 2)
+                rows.extend(['GAMER_P01 sent_bytes=5000000', 'GAMER_P01 finished=0 stage=complete'])
+
+                def simulate(argv, **kwargs):
+                    if 'add-metadata' in argv:
+                        parts.append(Path(argv[-1].split('=', 2)[-1]).read_bytes())
+                    if 'get-serial-port-output' in argv:
+                        output = f'GAMER_P01 gamer request={len(parts)}' if len(parts) < 2 else '\n'.join(rows)
+                        return subprocess.CompletedProcess(argv, 0, output.encode())
+
+                command.side_effect = simulate
+                with (patch('hashlib.sha256') as digest, patch('lzma.compress', return_value=b'x' * 200000),
+                      self.assertRaises(SystemExit) as result):
+                    digest.return_value.hexdigest.side_effect = [
+                        '44173458c22074eba0ec69587ad20c157eaa1a2fb21a550e6232a2381080818c', *([CAGE_DIGEST] * 5)]
+                    runpy.run_path(str(script))
+                self.assertEqual(result.exception.code, int(missing is not None))
+                self.assertEqual([part[:2] for part in parts], [b'0:', b'1:'])
+                self.assertEqual(base64.b64decode(b''.join(part[2:] for part in parts)), b'x' * 200000)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_cage_requires_desktop_evidence_without_reporting_device_checks(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--cage', str(script), '--execute', '--remaining-cents', '199']
+        desktop = [f'GAMER_P01 gamer {stage}=pass' for stage in (
+            'isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop', 'workload', 'spike')]
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('signal.signal'), patch('time.sleep'), patch.object(subprocess, 'check_output', return_value=b'[]'),
+              patch.object(run, 'report') as report, patch.object(subprocess, 'run') as command):
+            for markers, status in [(desktop[:-1], 1), (desktop[:-2] + desktop[-1:], 1), (desktop, 0)]:
+                rows = [*markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 sent_bytes=5000000',
+                        'GAMER_P01 finished=0 stage=complete']
+                serial = subprocess.CompletedProcess([], 0, '\n'.join(rows).encode())
+                with (patch('hashlib.sha256') as digest, self.assertRaises(SystemExit) as result):
+                    digest.return_value.hexdigest.return_value = CAGE_DIGEST
+                    command.side_effect = [None, None, serial, None]
+                    runpy.run_path(str(script))
+                self.assertEqual(result.exception.code, status)
+                report.assert_not_called()
+
     @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
     def test_linux_spot_reserves_before_launch_and_cleans_up_on_failure(self):
         script = Path(run.__file__).with_name('linux_spot.py')
@@ -89,7 +206,8 @@ class MatrixTests(unittest.TestCase):
                                 'GAMER_P01 native texel-views=pass renderer=Tesla T4/PCIe/SSE2',
                                 'GAMER_P01 gamer deviceName = Tesla T4',
                                 'GAMER_P01 gamer vulkan-pixels=pass vendor=0x10005 type=4 device=llvmpipe',
-                                'GAMER_P01 gamer texel-views=pass renderer=llvmpipe (LLVM)', 'GAMER_P01 finished=0 stage=complete'])
+                                'GAMER_P01 gamer texel-views=pass renderer=llvmpipe (LLVM)',
+                                'GAMER_P01 sent_bytes=8000000', 'GAMER_P01 finished=0 stage=complete'])
                 serial = subprocess.CompletedProcess([], 0, '\n'.join(markers).encode())
                 def compile_probe(arguments, **kwargs):
                     self.assertEqual(arguments[0], 'x86_64-linux-gnu-gcc')
@@ -116,11 +234,66 @@ class MatrixTests(unittest.TestCase):
                 self.assertEqual(delete[5:7], ['delete', create[6]])
                 self.assertIn('--delete-disks=all', delete)
                 self.assertEqual([call.args[0][4] for call in inventory.call_args_list[-2:]], ['instances', 'disks'])
-            self.assertEqual(len(next(Path(directory).rglob('reservations')).read_text().splitlines()), 2)
+            entries = next(Path(directory).rglob('reservations')).read_text().splitlines()
+            self.assertEqual(len(entries), 3)
+            self.assertEqual(entries[1], f'settled {entries[0].split()[3]} 1 8000000 2')
+            self.assertTrue(entries[2].endswith(' 75'))
             command.reset_mock()
             with self.assertRaises(SystemExit):
                 runpy.run_path(str(script))
             command.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_spot_budget_accounts_for_verified_runs_without_resetting_legacy_holds(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch('sys.stderr', new_callable=io.StringIO), patch.object(subprocess, 'run') as command):
+            ledger = Path(directory) / 'matrix-results/linux-spot/reservations'
+            ledger.parent.mkdir(parents=True)
+            legacy = '1 test-project us-central1-b first 75\n2 test-project us-central1-b second 75\n'
+            receipts = 'settled first 240 5000000 3\nsettled second 210 8000000 3\n'
+            for data, status, expected in [(legacy, 0, '150 reserved, 49 available'),
+                                           (legacy + receipts, 0, '6 estimated, 0 reserved, 193 available'),
+                                           (legacy + receipts * 2, 2, ''), (legacy + receipts[:-1], 2, ''),
+                                           (legacy + 'settled second 210 8000000 0\n', 2, ''), ('bad\n', 2, '')]:
+                ledger.write_text(data)
+                with (patch.object(sys, 'argv', [str(script), '--project', 'test-project', '--budget']),
+                      patch('sys.stdout', new_callable=io.StringIO) as output, self.assertRaises(SystemExit) as result):
+                    runpy.run_path(str(script))
+                self.assertEqual(result.exception.code, status)
+                self.assertIn(expected, output.getvalue())
+                self.assertEqual(ledger.read_text(), data)
+            command.assert_not_called()
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_spot_releases_only_after_verified_cleanup_and_enforces_cumulative_limit(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199']
+        serial = subprocess.CompletedProcess([], 0, b'GAMER_P01 sent_bytes=5000000\nGAMER_P01 finished=1 stage=desktop')
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.stderr', new_callable=io.StringIO), patch('signal.signal'), patch('time.sleep'),
+              patch.object(Path, 'read_bytes', return_value=b'fixture'), patch.object(subprocess, 'run') as command,
+              patch.object(subprocess, 'check_output') as inventory):
+            ledger = Path(directory) / 'matrix-results/linux-spot/reservations'
+            # A two-hour estimate is 53 cents for the VM, disk and IP, plus one cent for transfer.
+            for attempt in range(3):
+                command.side_effect = [None, None, None, serial, None]
+                inventory.side_effect = [b'[]', b'[]']
+                with patch('time.monotonic', side_effect=[0, 1, 7200]), self.assertRaisesRegex(SystemExit, 'setup or probe failed'):
+                    runpy.run_path(str(script))
+                self.assertEqual(ledger.read_text().count(' 7200 5000000 54\n'), attempt + 1)
+            command.reset_mock()
+            with self.assertRaises(SystemExit):
+                runpy.run_path(str(script))
+            command.assert_not_called()
+            # Start a separate fixture to model an unsuccessful cleanup with a surviving disk.
+            with tempfile.TemporaryDirectory() as failed, patch.object(run, 'BUILD', Path(failed)):
+                command.side_effect = [None, None, None, serial, None]
+                inventory.side_effect = [b'[]', b'[{"name":"leftover"}]']
+                with self.assertRaisesRegex(SystemExit, 'Cleanup is incomplete'):
+                    runpy.run_path(str(script))
+                self.assertNotIn('settled', next(Path(failed).rglob('reservations')).read_text())
 
     def test_fast_scope_and_resume(self):
         cases = list(run.select_cases('fast', run.FAST, set()))
