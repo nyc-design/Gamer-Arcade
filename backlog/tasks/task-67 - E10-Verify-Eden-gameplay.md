@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-19T04:27:00Z'
+updated_date: '2026-12-19T04:33:54Z'
 labels:
   - workload
 dependencies:
@@ -46,4 +46,19 @@ December 18 handoff: See C1 and gamer-eden-zero-height-composite-2026-12-18. Pre
 Imported from c658f10: Partial. Eden Vulkan restored the station on both hosts. [OpenGL SPIR-V still showed bands](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#local-stream-forwarding-and-eden-opengl-2026-12-18) on M4 even when drawing continued.
 
 [M4 OpenGL SPIR-V](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#local-stream-forwarding-and-eden-opengl-2026-12-18) produced all 32 colored layers and continued drawing in one synchronous run. The station stayed banded. Eden issued invalid range and clear calls. Windows WSL retained 2.2 GiB after the build.
+
+December 19, 2026, Windows at f5e1df0: The Eden matrix check reported two ready and none blocked. The official 3726c5790d amd64 GCC package, preserved station save, isolated 25.8.1 Vulkan library and 52fe127 renderer matched the expected hashes on disk. With the GPU idle and no other trial active, the desktop had 6,201 MiB available against the 6,950 MiB minimum. No guest started. Live module verification, Vulkan controls and motion, a changed game save and a fresh reload remain untested on this candidate. The dual-API criterion remains open.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-67-eden-windows
+created: 2026-12-19T04:33:54Z
+
+---
+
+Can I close the Claude desktop app normally to free memory for the Windows Eden test, or should I wait for you to free memory?
+
+---
+<!-- COMMENTS:END -->
