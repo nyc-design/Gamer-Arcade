@@ -10,7 +10,7 @@ if [[ $# == 0 || $HOME != /home/gamer || $XDG_RUNTIME_DIR != /run/user/1000 ]]; 
     echo 'Provide a session command and private gamer home and runtime directories.' >&2
     exit 1
 fi
-mkdir -m 700 "$XDG_RUNTIME_DIR"
+mkdir -m 700 "$XDG_RUNTIME_DIR" "$HOME/.cache" "$HOME/.local"
 render_nodes=(/dev/dri/renderD*)
 if [[ ${#render_nodes[@]} != 1 || ! -c ${render_nodes[0]} ]]; then
     echo 'The isolated session requires exactly one GPU render node.' >&2
@@ -26,17 +26,19 @@ set -euo pipefail
 test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 echo 'cage=pass'
 unset DISPLAY WLR_BACKENDS WLR_RENDERER WLR_HEADLESS_OUTPUTS WLR_RENDER_DRM_DEVICE
+# Stop audio clients with Hyprland so Cage does not wait for inherited descriptors on failure.
+trap 'jobs -pr | xargs -r kill 2>/dev/null || true' EXIT
 pipewire &
 wireplumber &
 pipewire-pulse &
 Hyprland &
 compositor=$!
-# The enclosing PID namespace removes all remaining children when the session ends.
-trap 'kill "$compositor" 2>/dev/null || true' EXIT
 for attempt in {1..100}; do
     kill -0 "$compositor"
     # Never hand the application Cage's parent socket or a different compositor's instance.
-    if read -r instance socket < <(hyprctl -j instances | python3 -c '
+    # Hyprctl 0.57.2 returns a lone closing bracket before the first instance registers.
+    if compgen -G "$XDG_RUNTIME_DIR/hypr/*/.socket.sock" >/dev/null &&
+       read -r instance socket < <(hyprctl -j instances | python3 -c '
 import json, sys
 for row in json.load(sys.stdin):
     if row["pid"] == int(sys.argv[1]):

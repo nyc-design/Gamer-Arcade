@@ -57,7 +57,8 @@ status=0
 timeout -k 5 100 setpriv --groups="$(stat -c %g "${render[0]}"),$(getent group video | cut -d: -f3)" --no-new-privs \
     bwrap --userns 9 --unshare-pid --unshare-ipc --unshare-net --unshare-uts --die-with-parent --new-session \
     --cap-drop ALL --cap-add CAP_SETUID --cap-add CAP_SETGID --ro-bind "$root" / --proc /proc --ro-bind /sys /sys \
-    --dev /dev --perms 0755 --dir /dev/dri --tmpfs /run --perms 1777 --tmpfs /tmp \
+    --dev /dev --perms 0755 --dir /dev/dri --perms 1777 --tmpfs /dev/shm \
+    --tmpfs /run --perms 1777 --tmpfs /tmp \
     --perms 1777 --tmpfs /home/gamer --chdir /home/gamer \
     --perms 1777 --dir /run/user --perms 1777 --dir /run/gamer --clearenv "${devices[@]}" \
     --ro-bind "$payload/machine-id" /etc/machine-id --ro-bind "$payload/desktop/usr" /run/desktop \
@@ -72,6 +73,7 @@ grep -Eq '^\s*1000\s+1000\s+1\s*$' /proc/self/uid_map
 grep -Eq '^NoNewPrivs:\s+1$' /proc/self/status
 if grep -Eq '^Cap(Eff|Prm|Amb):\s+.*[1-9a-f]' /proc/self/status; then exit 1; fi
 test "$(id -u)" = 1000 && test ! -w /usr || exit 1
+test -w /dev/shm || exit 1
 echo 'isolation=pass'
 test -x /dev/dri && test -r /dev/dri && test -r /dev/dri/renderD* && test -w /dev/dri/renderD* || {
     ls -ldn /dev/dri /dev/dri/*
@@ -87,7 +89,7 @@ SESSION
 exec 9<&-
 {
     grep -E '^(isolation|native-sharing|cage|hyprland|pipewire|desktop|spike)=pass$' desktop.log || true
-    grep -Ei 'bwrap:|setpriv:|error|fail|nvidia|nvenc|dma-buf|renderer|not found|permission|not permitted|cannot|denied|GBM|EGL|Traceback|Hyprland.*(exit|crash)' desktop.log | tail -35 || true
+    grep -Ei 'bwrap:|setpriv:|error|fail|nvidia|nvenc|dma-buf|renderer|not found|permission|not permitted|cannot|denied|GBM|EGL|Traceback|Hyprland.*(exit|crash)|aquamarine|\[AQ\]|spike:|encoder|zero.copy' desktop.log | grep -Ev 'rtkit|bluez|system.bus|mod.rt' | tail -35 || true
     if (( status != 0 )); then tail -12 desktop.log; fi
 } | cut -c1-200 | while read -r line; do
     echo "GAMER_P01 gamer $line" >&3

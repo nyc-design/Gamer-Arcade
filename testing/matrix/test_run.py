@@ -94,6 +94,7 @@ class MatrixTests(unittest.TestCase):
                         self.assertIn('if [[ $trial == cage ]]; then break; fi', payload)
                         for required in ('--no-new-privs', '--userns 9', '--unshare-net', '--cap-drop ALL',
                                          '--ro-bind "$root" /', '--reuid=1000', 'tar --force-local',
+                                         '--perms 1777 --tmpfs /dev/shm', 'test -w /dev/shm',
                                          '/usr/bin/printf', '/run/desktop/cage-session.sh', 'punktfunk-host spike'):
                             self.assertIn(required, payload)
                         self.assertLess(payload.index('--perms 0755 --dir /dev/dri'),
