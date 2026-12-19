@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T03:16:15Z'
+updated_date: '2026-12-19T03:25:45Z'
 labels:
   - graphics
 dependencies: []
@@ -46,4 +46,6 @@ December 18 handoff: The 5f84ebf Windows hardware candidate passed texel_views b
 Imported from c658f10: Open. Windows Zink reached GL 4.6 and passed the texel probe. A [point disappeared even without a query](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-draw-under-vulkan-tracing-2026-12-18). A [second native implementation](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-native-driver-comparison-2026-12-18) passed a reduced feature comparison. [Correcting the queue fence](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-queue-fence-validation-2026-12-18) left all 25 pixels blue and the first 15 passes at zero samples.
 
 The [same hardware through a second Vulkan implementation](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#windows-native-driver-comparison-2026-12-18) produced one white center and 24 blue neighbours. The default path kept all 25 blue.
+
+On Windows with the existing Radeon Vulkan driver, the captured native draw reported 1 input vertex, 1 primitive, 1 vertex shader invocation, 1 clipping invocation, 1 clipped primitive and 0 fragment shader invocations. Both the point and a scissored full-screen triangle failed. Linear vs optimal tiling, alternate formats, heap, depth attachment and explicit state did not restore the point. A submitted image-to-image copy even between unrelated images before submission restored 1 sample and 24 blue neighbours. Recording the copy without submitting it failed. This is a negative control, not a reason to add a warm-up. No production change or guest pass.
 <!-- SECTION:NOTES:END -->
