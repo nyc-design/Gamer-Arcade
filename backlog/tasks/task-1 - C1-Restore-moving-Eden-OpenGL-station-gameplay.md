@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T02:53:30Z'
+updated_date: '2026-12-19T03:04:24Z'
 labels:
   - compatibility
   - eden
@@ -64,4 +64,6 @@ Both GL sessions lost the Eden context at the 2816 MB Venus recording and object
 December 19, 2026: The M4 API audit of 3726c5790d observed 118 of 196 OpenGL commands through pass 108 on GL 4.6 compatibility. Both stages linked. The original program pair stayed bound while the input changed from 1×1 to 1920×1080. The size query still used a separate 1D texture. The Vulkan cache for the same guest shader records three variants. The first also sees a null 1D handle, but two later variants see the real 2D handle. The OpenGL graphics key in gl_shader_cache.cpp:372–407 does not distinguish these inputs. Both GLSL and SPIR-V explicitly generate a zero height for 1D. These results rule out a missing GL entry point as the source of the zero height. The public Eden tracker has separate OpenGL defects but no matching report found. Both short captures passed hardware controls, library checks and save integrity. Peaks were 2078 MB GL and 421 MB Vulkan. Longer GL runs still lose the context. Keep the 2816 MB limit.
 
 The extended M4 capture resolved 196/196 entry points and used 131 across 31,926,197 calls through pass 720. No extension-only call was used. The 303 reported extensions include GL_ARB_gl_spirv, GL_ARB_shader_viewport_layer_array and GL_ARB_multi_bind. The guest requested 32,960 live occlusion slots against 32,768 available when vkCmdBeginQuery lost the Venus context. Synchronous queue submission kept host recordings under 1 GB but did not correct the zero-height compositor. A separate title-only capture failed the controller precondition and is not a gameplay result.
+
+A private change to zink_begin_query released stale occlusion slots when a shorter query reused the same object. With the same Mesa queue setting and trace, the M4 run advanced from 52,983 GL query starts before context loss to at least 119,547 and normal shutdown. Peak requested occlusion slots dropped from 32,960 to 6,656. Host recording memory peaked at 936 MB. All three graphics checks, loaded hashes, saved data and opposite analog inputs passed. The official compositor still produced bands at pass 1,440. No change to production or either host limit.
 <!-- SECTION:NOTES:END -->
