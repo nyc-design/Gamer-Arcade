@@ -4,6 +4,7 @@ title: 'E15: Verify PPSSPP gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:07Z'
+updated_date: '2026-12-19T01:13:07Z'
 labels:
   - workload
 dependencies: []
@@ -28,3 +29,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Replay the PSP scene with camera motion.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. PPSSPP observations were unmatched.
+<!-- SECTION:NOTES:END -->
