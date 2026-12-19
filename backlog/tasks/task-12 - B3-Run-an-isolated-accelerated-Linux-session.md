@@ -1,11 +1,11 @@
 ---
 id: TASK-12
 title: 'B3: Run an isolated accelerated Linux session'
-status: In Review
+status: Done
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T09:46:07Z'
+updated_date: '2026-12-19T09:46:52Z'
 labels:
   - platform
   - blocked-at-import
@@ -121,4 +121,6 @@ May I test the existing unmerged Cage change 539 in the disposable session only,
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 The isolated Linux amd64 session uses the shared image and a temporary Cage parent with Hyprland. The stock reference client received hardware video, non-silent audio and keyboard-controlled motion. NVDEC decoded 288 and 333 frames. The second desktop restored score 7 and advanced to 8. Both desktops exited cleanly. ARM64 is deferred by the user. The separate agent connection belongs to TASK-41.
+
+PR 81 merged through GitHub at 5383de1. The merge and feature head 862a808 were both verified on origin/main. The user authorized closing the amd64 scope with ARM64 deferred and bounded paid trials instead of the original no-charge restriction.
 <!-- SECTION:FINAL_SUMMARY:END -->
