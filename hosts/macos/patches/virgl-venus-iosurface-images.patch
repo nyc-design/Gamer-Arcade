@@ -1,0 +1,173 @@
+--- a/src/venus/vkr_image.h
++++ b/src/venus/vkr_image.h
+@@ -27,3 +27,4 @@
+    bool drm_linear;
++   bool iosurface;
+    /* memory planes bound one by one (DISJOINT), else 1 */
+    uint32_t plane_count;
+--- a/src/venus/vkr_image.c
++++ b/src/venus/vkr_image.c
+@@ -18,5 +18,6 @@
+ #define VKR_IMAGE_USAGE_FLAGS_KNOWN 0x0efcffffu
+ 
+-static void
++/* Return whether a dedicated export must use the host allocation selected here. */
++static bool
+ vkr_image_fix_create_info(struct vkr_device *dev,
+                           VkImageCreateInfo *pCreateInfo)
+@@ -33,7 +34,15 @@
+          if (dev->physical_device->is_metal_export_supported) {
+-            /* vkr_device_memory.c imports and exports DMA-BUF resources as Metal heaps. */
++            if (dev->iosurface_windows && dev->physical_device->EXT_image_drm_format_modifier &&
++                !ext_create_info->handleTypes && pCreateInfo->format == VK_FORMAT_B8G8R8A8_UNORM &&
++                pCreateInfo->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
++                pCreateInfo->imageType == VK_IMAGE_TYPE_2D && pCreateInfo->mipLevels == 1 &&
++                pCreateInfo->arrayLayers == 1 && pCreateInfo->samples == VK_SAMPLE_COUNT_1_BIT) {
++               ext_create_info->handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT;
++               return true;
++            }
+             ext_create_info->handleTypes |= VK_EXTERNAL_MEMORY_HANDLE_TYPE_MTLHEAP_BIT_EXT;
+          }
+       }
+    }
++   return false;
+ }
+@@ -441,5 +450,4 @@
+    /* if host does not natively support dmabuf we need to patch create info */
+-   if (dev->physical_device->is_dma_buf_emulated) {
++   const bool iosurface = dev->physical_device->is_dma_buf_emulated &&
+       vkr_image_fix_create_info(dev, (VkImageCreateInfo *)args->pCreateInfo);
+-   }
+ 
+@@ -485,4 +493,6 @@
+    struct vkr_image *image = vkr_image_create_and_add(dispatch->data, args);
+-   if (image)
++   if (image) {
++      image->iosurface = iosurface;
+       vkr_image_init_info(dev, image, &info, drm && info.tiling == VK_IMAGE_TILING_LINEAR);
++   }
+ }
+--- a/src/venus/vkr_device_memory.c
++++ b/src/venus/vkr_device_memory.c
+@@ -105,12 +105,12 @@
+ }
+ 
+-/* Allocates the memory as an IOSurface; false leaves everything as it was (the caller
+- * takes the normal path). */
++/* Import shared storage or allocate a new surface when shared is NULL. */
+ static bool
+ vkr_device_memory_alloc_iosurface(struct vkr_context *ctx,
+                                   struct vn_command_vkAllocateMemory *args,
+                                   struct vkr_device *dev,
+                                   struct virgl_gpu_charge *charge,
+-                                  uint32_t property_flags)
++                                  uint32_t property_flags,
++                                  IOSurfaceRef shared)
+ {
+    static atomic_bool told_yes, told_no;
+@@ -122,3 +122,18 @@
+-   IOSurfaceRef surface = vkr_iosurface_create(size, &base, &why);
++   IOSurfaceRef surface = NULL;
++   if (shared) {
++      if (!size || size > IOSurfaceGetAllocSize(shared)) {
++         why = "the import exceeds the IOSurface";
++         goto refused;
++      }
++      /* The importing device can outlive the resource and its producer. */
++      surface = (IOSurfaceRef)CFRetain(shared);
++      base = IOSurfaceGetBaseAddress(surface);
++      if (!base) {
++         why = "the IOSurface has no storage";
++         goto refused;
++      }
++   } else {
++      surface = vkr_iosurface_create(size, &base, &why);
++   }
+    if (!surface)
+       goto refused;
+@@ -173,12 +188,14 @@
+-   if (!atomic_exchange(&told_yes, true))
++   static atomic_bool told_image;
++   if (shared || !vkr_device_memory_is_window_buffer(info)) {
++      if (!atomic_exchange(&told_image, true))
++         vkr_log("Vulkan images use IOSurfaces (first: %" PRIu64 " KB)", size >> 10);
++   } else if (!atomic_exchange(&told_yes, true))
+       vkr_log("Vulkan window buffers are IOSurfaces (first: %" PRIu64 " KB)", size >> 10);
+    return true;
+ 
+ refused:
+    if (surface)
+       CFRelease(surface);
+-   /* the heap path after this: the buffer was made for host memory, which KosmicKrisp
+-    * does not check; only when IOSurfaces themselves fail (memory) */
+    if (!atomic_exchange(&told_no, true))
+-      vkr_log("a Vulkan window buffer of %" PRIu64 " KB is a Metal heap (no IOSurface: %s)",
++      vkr_log("refused Vulkan storage of %" PRIu64 " KB (no IOSurface: %s)",
+               size >> 10, why);
+@@ -630,6 +647,19 @@
+    VkImportMemoryResourceInfoMESA *res_info = NULL;
++#ifdef __APPLE__
++   IOSurfaceRef shared = NULL;
++#endif
+    VkBaseInStructure *prev_of_res_info = vkr_find_prev_struct(
+       alloc_info, VK_STRUCTURE_TYPE_IMPORT_MEMORY_RESOURCE_INFO_MESA);
+    if (prev_of_res_info) {
+       res_info = (VkImportMemoryResourceInfoMESA *)prev_of_res_info->pNext;
++#ifdef __APPLE__
++      const struct vkr_resource *resource = vkr_context_get_resource(ctx, res_info->resourceId);
++      if (resource && resource->fd_type == VIRGL_RESOURCE_IOSURFACE) {
++         if (!dev->iosurface_windows || !resource->u.iosurface) {
++            args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++            return;
++         }
++         shared = resource->u.iosurface;
++      } else
++#endif
+       if (!vkr_get_fd_info_from_resource_info(ctx, res_info, &local_import_info)) {
+@@ -688,9 +718,16 @@
++   VkExportMemoryAllocateInfo *export_info =
++      vkr_find_struct(alloc_info->pNext, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
+ #ifdef __APPLE__
+-   if (!res_info && dev->iosurface_windows &&
+-       (physical_dev->memory_properties.memoryTypes[mem_type_index].propertyFlags &
+-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
+-       vkr_device_memory_is_window_buffer(alloc_info) &&
+-       vkr_device_memory_alloc_iosurface(
+-          ctx, args, dev, charge,
+-          physical_dev->memory_properties.memoryTypes[mem_type_index].propertyFlags)) {
++   const uint32_t properties = physical_dev->memory_properties.memoryTypes[mem_type_index].propertyFlags;
++   const bool image_export = !res_info && dedicated_image && dedicated_image->iosurface &&
++      export_info && export_info->handleTypes == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
++   const bool window_export = !res_info && dev->iosurface_windows &&
++      (properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
++      vkr_device_memory_is_window_buffer(alloc_info);
++   if (shared || image_export || window_export) {
++      if (!vkr_device_memory_alloc_iosurface(ctx, args, dev, charge, properties, shared)) {
++         virgl_gpu_charge_unref(charge);
++         args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++         return;
++      }
+       struct vkr_device_memory *window = vkr_context_get_object(
+@@ -703,6 +740,3 @@
+ #endif
+-
+-   VkExportMemoryAllocateInfo *export_info =
+-      vkr_find_struct(alloc_info->pNext, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
+ 
+    /* track if driver has requested export allocation */
+@@ -939,3 +973,15 @@
+       memoryTypeBits = mem_fd_props.memoryTypeBits;
++#ifdef __APPLE__
++   } else if (res->fd_type == VIRGL_RESOURCE_IOSURFACE && dev->iosurface_windows) {
++      VkMemoryHostPointerPropertiesEXT props = {
++         .sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT,
++      };
++      args->ret = dev->GetMemoryHostPointerPropertiesEXT(
++         dev->base.handle.device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
++         IOSurfaceGetBaseAddress(res->u.iosurface), &props);
++      if (args->ret != VK_SUCCESS)
++         return;
++      memoryTypeBits = props.memoryTypeBits;
++#endif
+    } else if (res->fd_type == VIRGL_RESOURCE_METAL_HEAP) {
+       static const VkExternalMemoryHandleTypeFlagBits handle_type =

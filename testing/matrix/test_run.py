@@ -905,6 +905,15 @@ class MatrixTests(unittest.TestCase):
 
     def test_probe_counters_are_not_invented(self):
         self.assertEqual(run.probe_metrics('lat_p50_us=1000'), {})
+        split = ('stream complete frames=40 mismatched=0\n'
+                 'host/network latency split timing_samples=37 host_p50_us=8714 host_p95_us=10169 net_p50_us=0 net_p95_us=900\n'
+                 'host stage split stage_samples=36 queue_p50_us=1637 encode_p95_us=7961 xfer_p50_us=51 pace_p95_us=504\n'
+                 'unrelated encode_p95_us=42')
+        host = {'frames': 40, 'mismatched': 0, 'timing_samples': 37, 'host_p50_us': 8714, 'host_p95_us': 10169,
+                'stage_samples': 36, 'queue_p50_us': 1637, 'encode_p95_us': 7961, 'xfer_p50_us': 51, 'pace_p95_us': 504}
+        self.assertEqual(run.probe_metrics(split), host)
+        synced = split.replace('frames=40', 'frames=40 skew_corrected=true')
+        self.assertEqual(run.probe_metrics(synced), dict(host, net_p50_us=0, net_p95_us=900))
         summary = ('screen stream complete frames=1\nstream complete (capture latency; skew_corrected=true means valid) '
                    'frames=40 mismatched=0 lat_p50_us=10100 lat_p95_us=13400')
         for suffix in ('', ' skew_corrected=false'):
