@@ -4,6 +4,7 @@ title: 'A17: Apply shaders to the actual OpenGL game texture'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:49Z'
+updated_date: '2026-12-19T01:12:50Z'
 labels:
   - session
 dependencies: []
@@ -26,3 +27,9 @@ The hook can acknowledge a preset while modifying the wrong region of a window.
 <!-- AC:BEGIN -->
 - [ ] #1 Meet R5 on each GL workload with the actual game texture, correct screen placement and measured cost.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. The OpenGL hook worked in selected cases.
+<!-- SECTION:NOTES:END -->
