@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T22:42:38Z'
+updated_date: '2026-12-19T22:54:40Z'
 labels:
   - release
 dependencies: []
@@ -65,6 +65,8 @@ The private Windows disk export exited 0. The SHA-256 of the fresh rootfs is 6ac
 Two Windows trials with the combined g11 and 6e4491b inputs verified the loaded renderer, process-only Vulkan driver, save restoration and DMA-BUF capture. Neither produced HEVC. VA VideoProc failed before the first conversion. Mesa treated the initial surface clear fence as an outstanding conversion. Commit edc9eda separates those states and preserves the clear fence on failure. The focused regression passed. Live verification with the new VA driver is pending.
 
 The Windows trial with combined g11, isolated edc9eda VA driver and 6e4491b renderer produced 35 HEVC frames at 2400×1504. The loaded VA driver and both host modules matched. All 35 captures, conversions, source releases, hardware acceptances and retirements reconciled. Nine other requests failed before conversion, and the stream stalled. This is not a moving game pass. Commit debc96a keeps held images readable until Vulkan reacquires them. It preserves the GPU wait on every read. Protocol, six trace cases, patch application, lock and 12 image tests passed. Docker was stopped normally after export. The next trial reuses the same disk.
+
+December 19 Windows functional trial on debc96a with g11 and the edc9eda VA driver: renderer CI 50549303250 passed. All 6,632 direct conversions reached hardware acceptance and retirement with zero conversion rejections. The 322-second probe received 6,630 frames including startup. Capture to receipt was 50.76 ms median and 89.56 ms p95. This unmatched diagnostic is above the user’s 10 ms priority threshold even before display. No input-to-display measurement. The earlier g10 trial reported 39.73 and 88.31 ms. These are not matched benchmarks. The VM stopped and the guard reclaimed its disk. Prioritize latency next, with explicit idle confirmation before benchmarking.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
