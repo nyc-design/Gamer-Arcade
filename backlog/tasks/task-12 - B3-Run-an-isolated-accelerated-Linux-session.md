@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T07:05:41Z'
+updated_date: '2026-12-19T07:12:22Z'
 labels:
   - platform
   - blocked-at-import
@@ -60,6 +60,8 @@ The second amd64 T4 trial on the e80cfa3 base with the corrected package extract
 Branch task-12-linux-session at e6a644d preserves the corrected trial. Reproduced a partial kernel UID map write locally and verified both UID and GID maps after changing to /usr/bin/printf. The next local isolation check refused a private /proc mount. The corrected launcher has not run on GPU hardware. The new hosts/linux/cage-session.sh refused both a host display and a missing render device on the unmodified ARM64 image. The payload prepared without provisioning. All 44 matrix and 12 image tests passed. AGENTS.md and docs/test-matrix.md explain the opt-in path. No production image or VM login changed.
 
 TASK-12 stays in progress. The next check needs an authorized Linux GPU machine with private namespaces. Verify native sharing, separate Hyprland output and actual hardware streaming. Input, audio, saves, reload and session teardown remain open on both architectures. No PR yet.
+
+The user approved cumulative cost accounting. Commit be003cc on task-12-linux-session updates the Spot coordinator, startup script, tests and instructions. The full hold stays in place until teardown and transfer evidence are available. Checked both previous runs against operations, network counters and resource inventories. Preserved the original entries and appended settlements privately. All 46 matrix tests passed. The startup exit handler emitted the transfer counter and preserved both success and failure locally. No new VM was launched. Use the updated branch and private campaign memory, not the previous attempt-count rule. The desktop hardware checks remain open. The user requested a compaction checkpoint before continuing.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
