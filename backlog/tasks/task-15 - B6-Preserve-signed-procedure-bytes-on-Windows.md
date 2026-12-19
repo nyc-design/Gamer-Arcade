@@ -4,6 +4,7 @@ title: 'B6: Preserve signed procedure bytes on Windows'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:15Z'
+updated_date: '2026-12-19T01:12:16Z'
 labels:
   - platform
 dependencies: []
@@ -27,3 +28,9 @@ Text conversion can alter a procedure after signing and invalidate the payload.
 - [ ] #1 Verify the actual signed Windows payload and interpreter use identical bytes across generation, transport and execution.
 - [ ] #2 Reject a changed digest.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Explicit UTF-8 matched all 13 procedures. The storage3 digest and both preflights passed.
+<!-- SECTION:NOTES:END -->
