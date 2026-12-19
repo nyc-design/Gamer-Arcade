@@ -4,11 +4,18 @@ title: 'R3: Verify the separate 95% native throughput gates'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:08Z'
-updated_date: '2026-12-19T01:12:09Z'
+updated_date: '2026-12-19T01:13:16Z'
 labels:
   - release
   - blocked-at-import
-dependencies: []
+dependencies:
+  - TASK-27
+  - TASK-28
+  - TASK-29
+  - TASK-30
+  - TASK-31
+  - TASK-32
+  - TASK-14
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L50
 documentation:
