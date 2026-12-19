@@ -800,7 +800,20 @@
                                      attrs, kCFAllocatorDefault, cb, codec, &codec->enc);
      CFRelease(spec);
      CFRelease(attrs);
-@@ -3360,7 +3479,7 @@
+@@ -3333,6 +3452,11 @@
+     if (!codec->enc && !enc_session_make(codec, false))
+         return false;
+-    VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_RealTime, kCFBooleanTrue);
++    /* The guest already paces bitrate streams. RealTime can hold the output for another frame. */
++    VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_RealTime,
++                         cqp ? kCFBooleanTrue : kCFBooleanFalse);
++    if (!cqp)
++        VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality,
++                             kCFBooleanTrue);
+     VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_AllowFrameReordering,
+                          kCFBooleanFalse);
+     VTSessionSetProperty(codec->enc, kVTCompressionPropertyKey_ProfileLevel,
+@@ -3360,7 +3484,7 @@
  /* The stream's size: the guest's pictures are padded to whole macroblocks or
   * coding blocks (1920x1088 for 1080p) and its SPS crops them (H.264 frame
   * cropping, HEVC conformance window, in 2-pixel units for 4:2:0). VideoToolbox
@@ -809,7 +822,7 @@
   * right/bottom cropping (what encoders pad); anything else keeps the full size. */
  static void enc_visible_size(const struct virgl_video_codec *codec,
                               const union virgl_picture_desc *desc, uint32_t *w, uint32_t *h)
-@@ -3391,38 +3510,6 @@
+@@ -3391,38 +3515,6 @@
          *w = codec->width - 2 * right;
          *h = codec->height - 2 * bottom;
      }
@@ -848,7 +861,7 @@
  }
  
  /* What a frame asks for, from either codec's picture description. */
-@@ -3488,7 +3575,7 @@
+@@ -3488,7 +3580,7 @@
   * peak, if higher) in any second, so a frame is never dropped for the rate.
   * Constant QP: the QP goes with each job (enc_send); only an encoder without
   * per-frame QP gets VideoToolbox's quality from the guest's P-frame QP.
@@ -857,7 +870,7 @@
   * applies from this frame on. */
  static void enc_send_all(struct virgl_video_codec *codec);
  
-@@ -3601,19 +3688,11 @@
+@@ -3601,19 +3693,11 @@
          codec->enc_cur = NULL;
  }
  
@@ -882,7 +895,7 @@
  }
  
  /* One job to the encoder. A job that cannot go is failed (it is given back as
-@@ -3636,11 +3715,11 @@
+@@ -3636,11 +3720,11 @@
          job->out = true;
          pthread_mutex_unlock(&codec->enc_lock);
      }
@@ -899,7 +912,7 @@
  static void enc_send(struct virgl_video_codec *codec, bool block)
  {
      for (unsigned i = 0; i < codec->job_count; i++) {
-@@ -3648,8 +3727,16 @@
+@@ -3648,8 +3732,16 @@
  
          if (job->sent || job->fail)
              continue;
@@ -917,7 +930,7 @@
          enc_job_send(codec, job);
      }
  }
-@@ -3761,14 +3848,10 @@
+@@ -3761,14 +3853,10 @@
      codec->enc_src_fence = NULL;
  }
  
@@ -934,7 +947,7 @@
  
      /* A frame the guest began but never ended: it fails (its output, when it
       * comes, is dropped), so nothing of it reaches the next frame. */
-@@ -3778,52 +3861,17 @@
+@@ -3778,52 +3866,17 @@
      }
      enc_drop_src(codec);
      if (codec->enc_broken || target->format != PIPE_FORMAT_NV12 ||
@@ -993,7 +1006,7 @@
  static int enc_encode(struct virgl_video_codec *codec, struct enc_job *job,
                        const union virgl_picture_desc *desc)
  {
-@@ -3851,27 +3899,10 @@
+@@ -3851,27 +3904,10 @@
          }
      }
      if (!codec->enc) {
@@ -1021,7 +1034,7 @@
          }
      }
      enc_apply_settings(codec, &e);
-@@ -3916,7 +3947,7 @@
+@@ -3916,7 +3952,7 @@
      return 0;
  }
  
