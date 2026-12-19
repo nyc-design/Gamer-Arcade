@@ -1,10 +1,11 @@
 ---
 id: TASK-6
 title: 'R2: Prove GPU-only capture through hardware encode'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T01:12:08Z'
+updated_date: '2026-12-19T13:18:28Z'
 labels:
   - release
 dependencies: []
@@ -29,6 +30,12 @@ Moving HEVC alone does not exclude a CPU upload between the application and the 
 - [ ] #2 Confirm GPU-backed transfers, no CPU frame upload or software fallback, no AMF and unmodified Punktfunk.
 - [ ] #3 Reject unsupported configurations with a reason.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Trace Windows capture buffers from guest export through host import, conversion and hardware encoder input. Verify frame transfers independently of encoder selection. Remove redundant transfers where shared backing is supported and reject unsupported paths rather than uploading frames. Use focused controls and a moving game on the Windows host. Do not run benchmarks. Mac work remains with TASK-29.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
