@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T14:11:20Z'
+updated_date: '2026-12-19T14:17:42Z'
 labels:
   - release
 dependencies: []
@@ -51,4 +51,6 @@ Windows capture audit on 4d33805 with the PR 82 renderer: the recorded gameplay 
 Windows handoff at task-6-windows-frame-transfer 4d33805. The user approved guest Mesa and renderer changes. The trace with renderer 8cf7b5b identified eight dedicated BGRA images from the capture producer at 2400x1504 with 9728-byte pitch. OpenGL passed. The Vulkan startup result is invalid at 15.4 seconds against 15 seconds under tracing. The runner exited zero and the test processes and listeners are gone. A separate native Vulkan control using the observed image parameters and D3D11 shared backing matched every luma row at 2400x1504 and 1920x1080 with no validation warnings or errors. The control used an explicit keyed mutex, so it does not establish live guest synchronization. Next prove producer completion and safe reuse without CPU stalls, then negotiate direct video processing into the exact encoder surface. Require per-frame verification and negative tests on the changed path. All three criteria remain open. Production is unchanged. Windows only, no benchmark without explicit idle approval.
 
 The Windows native shared-fence control now passes without a keyed mutex or a per-frame CPU queue wait. Three frames were queued before test readback at each of 2400x1504, 1920x1080 and 1280x720. All luma rows matched. The final GL view matched at each size with its own retained handle. Closing a shared handle early had produced an access violation during the 1080p test. The corrected control exited zero without Vulkan validation warnings or errors. This is not a live guest or encoder submission result. The live trace shows the capture allocator did not submit the ownership releases. Mesa and renderer disagree on the first free command number because only Mesa reserves the GBM query.
+
+Branch task-6-windows-frame-transfer at 1b61439 contains the direct Windows video logic review, renderer drafts 0023 and 0024, Mesa draft 0011 and test-direct-video.py stubs. The drafts are not in either build. Both source trees accepted the outline patches in dry runs. C header checks confirmed command 63 on both sides and the existing Mesa command 64. All 13 note links, V-NOC and the unchanged runtime lock passed validation. Review the shared fence and encoder surface ownership flow before implementation. No production code was activated.
 <!-- SECTION:NOTES:END -->
