@@ -19,6 +19,82 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
     guest = mesa / 'src/virtio/virtio-gpu'
     if (host / 'virgl_direct_video.h').read_bytes() != (guest / 'virgl_direct_video.h').read_bytes():
         raise ValueError('Guest and host disagree on the direct video payload')
+    # Exercise the VA frontend itself with a new surface that already has a clear fence.
+    frontend = (mesa / 'src/gallium/frontends/va/postproc.c').read_text()
+    start = frontend.index('static VAStatus\nvlVaProcessEncodeTarget(')
+    end = frontend.index('\n}', start) + 2
+    surface_test = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+typedef int VAStatus;
+enum { VA_STATUS_SUCCESS, VA_STATUS_ERROR_OPERATION_FAILED };
+struct pipe_fence_handle { int refs; } clear, conversion;
+struct pipe_video_buffer { int unused; } output;
+struct pipe_vpp_desc {
+    struct pipe_video_buffer *dst;
+    struct { struct pipe_fence_handle *in_fence, **out_pipe_fence; } base;
+};
+struct pipe_screen {
+    void (*fence_reference)(struct pipe_screen *, struct pipe_fence_handle **, struct pipe_fence_handle *);
+};
+struct pipe_context { struct pipe_screen *screen; };
+struct pipe_video_codec {
+    struct pipe_context *context;
+    int (*process_frame)(struct pipe_video_codec *, struct pipe_video_buffer *, const struct pipe_vpp_desc *);
+};
+struct vlVaEncodeTarget { struct pipe_video_codec *encoder; bool pending; };
+typedef struct {
+    struct vlVaEncodeTarget *encode_target;
+    struct pipe_video_buffer *buffer;
+    struct pipe_fence_handle *pipe_fence;
+} vlVaSurface;
+static void reference(struct pipe_screen *screen, struct pipe_fence_handle **dst, struct pipe_fence_handle *src) {
+    if (src) src->refs++;
+    if (*dst) (*dst)->refs--;
+    *dst = src;
+}
+static int calls, fail, missing;
+static int process(struct pipe_video_codec *codec, struct pipe_video_buffer *src, const struct pipe_vpp_desc *request) {
+    calls++;
+    assert(request->dst == &output);
+    if (!missing) reference(codec->context->screen, request->base.out_pipe_fence, &conversion);
+    return fail;
+}
+''' + frontend[start:end] + r'''
+int main(void) {
+    struct pipe_screen screen = {reference};
+    struct pipe_context context = {&screen};
+    struct pipe_video_codec encoder = {&context, process};
+    struct vlVaEncodeTarget target = {&encoder, false};
+    vlVaSurface dst = {&target, &output, &clear};
+    struct pipe_video_buffer source = {0};
+    struct pipe_vpp_desc request = {0};
+    clear.refs = 1;
+    missing = 1;
+    assert(vlVaProcessEncodeTarget(&dst, &source, &request) == VA_STATUS_ERROR_OPERATION_FAILED);
+    assert(calls == 1 && dst.pipe_fence == &clear && clear.refs == 1 && !target.pending);
+    missing = 0;
+    fail = 1;
+    assert(vlVaProcessEncodeTarget(&dst, &source, &request) == VA_STATUS_ERROR_OPERATION_FAILED);
+    assert(calls == 2 && dst.pipe_fence == &clear && clear.refs == 1 && !conversion.refs);
+    fail = 0;
+    assert(vlVaProcessEncodeTarget(&dst, &source, &request) == VA_STATUS_SUCCESS);
+    assert(calls == 3 && dst.pipe_fence == &conversion && conversion.refs == 1 && !clear.refs);
+    assert(vlVaProcessEncodeTarget(&dst, &source, &request) == VA_STATUS_ERROR_OPERATION_FAILED);
+    assert(calls == 3 && target.pending);
+    reference(&screen, &dst.pipe_fence, NULL);
+    target.pending = false;
+    request.base.in_fence = &clear;
+    assert(vlVaProcessEncodeTarget(&dst, &source, &request) == VA_STATUS_ERROR_OPERATION_FAILED);
+    assert(calls == 3 && !conversion.refs);
+    request.base.in_fence = NULL;
+    assert(vlVaProcessEncodeTarget(&dst, &source, &request) == VA_STATUS_SUCCESS);
+    assert(calls == 4 && conversion.refs == 1);
+    return 0;
+}
+'''
+    compile_and_run(guest, surface_test)
     for root in (host, guest):
         protocol = (root / 'virgl_protocol.h').read_text()
         commands = re.search(r'enum virgl_context_cmd\s*\{.*?\};', protocol, re.S)
@@ -57,11 +133,16 @@ int main(void) {
     return 0;
 }
 '''
-        with tempfile.TemporaryDirectory() as temp:
-            binary = Path(temp) / 'video.exe'
-            subprocess.run([*shlex.split(os.getenv('CC', 'cc')), '-std=c11', '-Wall', '-Werror',
-                            '-I', root, '-x', 'c', '-', '-o', binary], input=source, text=True, check=True)
-            subprocess.run([binary], check=True)
+        compile_and_run(root, source)
+
+
+def compile_and_run(root: Path, program: str) -> None:
+    """Compile and execute program with headers from root."""
+    with tempfile.TemporaryDirectory() as temp:
+        binary = Path(temp) / 'video.exe'
+        subprocess.run([*shlex.split(os.getenv('CC', 'cc')), '-std=c11', '-Wall', '-Werror',
+                        '-I', root, '-x', 'c', '-', '-o', binary], input=program, text=True, check=True)
+        subprocess.run([binary], check=True)
 
 
 # IMPLEMENTED: check_frames

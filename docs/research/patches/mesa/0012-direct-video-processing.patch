@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/virgl/virgl_encode.c b/src/gallium/drivers/virgl/virgl_encode.c
-index 6521946..c230931 100644
+index 6521946..054c9f0 100644
 --- a/src/gallium/drivers/virgl/virgl_encode.c
 +++ b/src/gallium/drivers/virgl/virgl_encode.c
 @@ -37,6 +37,8 @@
@@ -11,11 +11,11 @@ index 6521946..c230931 100644
 
  #define VIRGL_ENCODE_MAX_DWORDS MIN2(VIRGL_MAX_CMDBUF_DWORDS, VIRGL_CMD0_MAX_DWORDS)
 
-@@ -1816,6 +1818,60 @@ void virgl_encode_create_video_buffer(struct virgl_context *ctx,
+@@ -1816,6 +1818,67 @@ void virgl_encode_create_video_buffer(struct virgl_context *ctx,
         virgl_encoder_write_res(ctx, virgl_resource(vbuf->plane_views[i]->texture));
  }
 
-+/* OUTLINED: virgl_process_encode_target */
++/* IMPLEMENTED: virgl_process_encode_target */
 +/* Use codec to convert src into request->dst. The output fence in request covers conversion rather than compression. */
 +int
 +virgl_process_encode_target(struct pipe_video_codec *codec, struct pipe_video_buffer *src,
@@ -37,11 +37,16 @@ index 6521946..c230931 100644
 +       request->in_color_primaries != PIPE_VIDEO_VPP_PRI_BT709 ||
 +       request->out_color_primaries != PIPE_VIDEO_VPP_PRI_BT709 ||
 +       request->in_transfer_characteristics == PIPE_VIDEO_VPP_TRC_SMPTE2084 ||
-+       request->out_transfer_characteristics == PIPE_VIDEO_VPP_TRC_SMPTE2084)
++       request->out_transfer_characteristics == PIPE_VIDEO_VPP_TRC_SMPTE2084) {
++      mesa_loge("Direct video requires an unfiltered SDR RGB source and registered NV12 target");
 +      return -1;
++   }
 +   struct virgl_resource *source = virgl_resource(views[0]->texture);
-+   if (!source->imported_image || source->use_staging)
++   if (!source->imported_image || source->use_staging) {
++      mesa_loge("Direct video requires an imported image without staging (imported=%u, staging=%u)",
++                (unsigned)source->imported_image, (unsigned)source->use_staging);
 +      return -1;
++   }
 +
 +   /* Emit the version, codec, source resource, target handle, crop, visible output bounds, matrix and ranges in the agreed wire order. */
 +   struct gamer_video_request command = {
@@ -62,8 +67,10 @@ index 6521946..c230931 100644
 +   /* Retain the source in the submission and replace the previous target fence only with the result of a successful flush. */
 +   struct pipe_fence_handle *completion = NULL;
 +   virgl_flush_eq(ctx, ctx, &completion);
-+   if (!completion)
++   if (!completion) {
++      mesa_loge("Direct video submission returned no conversion fence");
 +      return -1;
++   }
 +   screen->fence_reference(screen, request->base.out_pipe_fence, completion);
 +   screen->fence_reference(screen, &completion, NULL);
 +   return 0;
@@ -130,14 +137,14 @@ index 3ebcb04..50b8df4 100644
  virgl_video_create_codec(struct pipe_context *ctx,
                           const struct pipe_video_codec *templ);
 diff --git a/src/gallium/frontends/va/context.c b/src/gallium/frontends/va/context.c
-index 20fcb4c..5847239 100644
+index 20fcb4c..a60ba4e 100644
 --- a/src/gallium/frontends/va/context.c
 +++ b/src/gallium/frontends/va/context.c
 @@ -248,6 +248,37 @@ error_screen:
     return VA_STATUS_ERROR_ALLOCATION_FAILED;
  }
 
-+/* OUTLINED: vlVaRegisterEncodeTargets */
++/* IMPLEMENTED: vlVaRegisterEncodeTargets */
 +/* Associate targets with an encode context on drv. count is the number of VA surface IDs in targets. */
 +static VAStatus
 +vlVaRegisterEncodeTargets(vlVaDriver *drv, vlVaContext *context,
@@ -227,14 +234,14 @@ index f250bc7..6c36976 100644
     if (context->needs_begin_frame) {
        mtx_unlock(&drv->mutex);
 diff --git a/src/gallium/frontends/va/postproc.c b/src/gallium/frontends/va/postproc.c
-index 240278b..8922df3 100644
+index 240278b..eab0b05 100644
 --- a/src/gallium/frontends/va/postproc.c
 +++ b/src/gallium/frontends/va/postproc.c
-@@ -279,6 +279,28 @@ vlVaRegionDefault(const VARectangle *region, vlVaSurface *surf,
+@@ -279,6 +279,36 @@ vlVaRegionDefault(const VARectangle *region, vlVaSurface *surf,
     return def;
  }
 
-+/* OUTLINED: vlVaProcessEncodeTarget */
++/* IMPLEMENTED: vlVaProcessEncodeTarget */
 +/* Process src for a registered encoder surface dst using the VA processing parameters in request. */
 +static VAStatus
 +vlVaProcessEncodeTarget(vlVaSurface *dst, struct pipe_video_buffer *src,
@@ -246,20 +253,28 @@ index 240278b..8922df3 100644
 +   direct.dst = dst->buffer;
 +
 +   /* Reject unsupported operations directly instead of letting the generic compositor retry a failed direct conversion. */
-+   if (!encoder->process_frame || dst->pipe_fence || request->base.in_fence)
++   if (!encoder->process_frame || dst->encode_target->pending || request->base.in_fence)
 +      return VA_STATUS_ERROR_OPERATION_FAILED;
 +
-+   /* Attach the conversion fence to the target for vaSyncSurface and propagate failure before the caller returns the source. */
-+   direct.base.out_pipe_fence = &dst->pipe_fence;
-+   if (encoder->process_frame(encoder, src, &direct) || !dst->pipe_fence)
++   /* Allocation clears the planes and leaves a fence on the same pipe. Only a new
++    * conversion fence can replace that fence and satisfy vaSyncSurface. */
++   struct pipe_screen *screen = encoder->context->screen;
++   struct pipe_fence_handle *completion = NULL;
++   direct.base.out_pipe_fence = &completion;
++   if (encoder->process_frame(encoder, src, &direct) || !completion) {
++      screen->fence_reference(screen, &completion, NULL);
 +      return VA_STATUS_ERROR_OPERATION_FAILED;
++   }
++   screen->fence_reference(screen, &dst->pipe_fence, completion);
++   screen->fence_reference(screen, &completion, NULL);
++   dst->encode_target->pending = true;
 +   return VA_STATUS_SUCCESS;
 +}
 +
  VAStatus
  vlVaPostProc(vlVaDriver *drv, vlVaContext *context, struct pipe_video_buffer *src,
               struct pipe_video_buffer *dst, struct pipe_vpp_desc *param)
-@@ -645,5 +667,16 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
+@@ -645,5 +675,16 @@ vlVaHandleVAProcPipelineParameterBufferType(vlVaDriver *drv, vlVaContext *contex
        return VA_STATUS_SUCCESS;
     }
 
@@ -277,7 +292,7 @@ index 240278b..8922df3 100644
     return vlVaPostProc(drv, context, src, dst, &vpp);
  }
 diff --git a/src/gallium/frontends/va/surface.c b/src/gallium/frontends/va/surface.c
-index 170718f..32178c8 100644
+index 170718f..d1a2d40 100644
 --- a/src/gallium/frontends/va/surface.c
 +++ b/src/gallium/frontends/va/surface.c
 @@ -67,6 +67,8 @@ vlVaCreateSurfaces(VADriverContextP ctx, int width, int height, int format,
@@ -289,17 +304,27 @@ index 170718f..32178c8 100644
     if (surf->buffer)
        surf->buffer->destroy(surf->buffer);
     if (surf->pipe_fence)
+@@ -149,6 +151,8 @@ _vlVaSyncSurface(VADriverContextP ctx, VASurfaceID render_target, uint64_t timeo
+          return VA_STATUS_ERROR_TIMEDOUT;
+       }
+       pscreen->fence_reference(pscreen, &surf->pipe_fence, NULL);
++      if (surf->encode_target)
++         surf->encode_target->pending = false;
+    }
+
+    /* No outstanding operation: nothing to do. */
 diff --git a/src/gallium/frontends/va/va_private.h b/src/gallium/frontends/va/va_private.h
-index 9d8a708..0bb0061 100644
+index 9d8a708..b4b751e 100644
 --- a/src/gallium/frontends/va/va_private.h
 +++ b/src/gallium/frontends/va/va_private.h
-@@ -376,7 +376,15 @@ typedef struct {
+@@ -376,7 +376,16 @@ typedef struct {
     struct pipe_fence_handle *fence;
  } vlVaBuffer;
 
 +struct vlVaEncodeTarget {
 +   struct vlVaSurface *surface;
 +   struct pipe_video_codec *encoder;
++   bool pending;
 +};
 +
  typedef struct vlVaContext {
@@ -309,7 +334,7 @@ index 9d8a708..0bb0061 100644
     struct pipe_video_codec templat, *decoder;
     struct pipe_video_buffer *target;
     union {
-@@ -426,6 +434,7 @@ typedef struct {
+@@ -426,6 +435,7 @@ typedef struct {
  } vlVaConfig;
 
  typedef struct vlVaSurface {
