@@ -1,12 +1,10 @@
-# Gamer-Arcade platform tracker
+# Archived platform tracker, 2026-12-18
 
-**This is the source of truth for all agents. The image is not accepted.** No host has demonstrated both 95% thresholds and indistinguishable responsiveness. The [evidence log](arcade-status.md) records experiments, the [matrix](test-matrix.md) defines the protocol, and PRs hold changes. None is a separate work queue. Read the version on `origin/main` before resuming.
+**Do not claim or update work here.** All 81 IDs moved to the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks). Search titles by the original ID, including leading zeroes. For example, C1 is TASK-1 and E10 is the separate workload. Follow [AGENTS.md](../AGENTS.md) for checkout and handoff. Use the [test matrix](test-matrix.md) for checks and the [evidence log](arcade-status.md) for dated results.
 
-**Read before work or delegation:** [Use upstream first](delivery-standard.md#use-upstream-first). Check maintained solutions, not just our fork. Require an independent regression, player impact and a removal test for every local patch. Retire duplicate or superseded code. Finish the block without partial reports except for a handoff to prevent automatic summarization.
+This snapshot preserves old links, exclusions and recovery references from [c658f10](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md). Its owners, checkpoints, commands and priorities are historical. They do not reserve hosts or authorize a repeat trial. The image had not passed both 95% thresholds and the responsiveness gate at migration.
 
-## Current work
-
-The deadline is December 18, 2026. The evening target is the image and virtualization stack. Reserve the following work period for minor fixes, shaders and final validation only if the core gates actually pass. If they do not, identify the specific missed gate and keep the largest blocker first. The deadline does not change acceptance. Times below are UTC.
+## December 18 checkpoints
 
 | Block | Owner and exclusive resource | Exact decision and impact | Checkpoint |
 |---|---|---|---|
@@ -25,21 +23,11 @@ The approved B2 content tests distinguish native and emulated behavior by demons
 
 ### Rules for every block
 
-Every lead and subagent must follow the [delivery standard](delivery-standard.md). Before starting, name the failing user action and the test that will show it works. At each checkpoint compare the outcome with the December 15–16, 2026 baseline and the last report. Reaching a later startup screen does not prove that the game is playable. Record diagnostics with the fix, not in separate evidence-only PRs.
-
-1. The lead personally tackles the largest actionable blocker. Announce the IDs, owner, precise task, impact and stop condition in chat before dispatch or reassignment. Reserve each host, file set and experiment for one owner. Use the platform MCP for known commands. If Mac or Windows calls are slow, local Claude Code **Opus 5.5 Medium** is approved for independent work under `local-delegation`. Verify the actual tests and changes. Count local sessions and default-model Coder agents together, including finished sessions, against the limit of two.
-2. Read the row, linked evidence and relevant diff first. Use the [existing suite and matching checkpoints](test-matrix.md#reuse-verification). Do not rebuild or rerun for a new chat, a draft label or an unchanged input. Name the unanswered question before any new diagnostic. Prefer adding a reusable assertion to the suite. Preserve negative results and invalidate only affected comparisons.
-3. Keep one active integration PR at most. Verify while implementing. Merge completed work through the normal PR workflow immediately after required checks and reviews. Verify `origin/main`. Close inactive PRs without merging or deleting their branches. Record the unresolved ID, revision and next test here. Do not merge a failed change to empty the queue.
-4. The lead updates this page at each checkpoint. Record the actual result, revision, host, exclusions, remaining test and owner. Put long logs and private file locations outside this public repo. Do not send timed or partial reports. Finish the block before reporting unless a manual handoff is necessary to avoid automatic summarization. Stop and wait at the handoff. Report delivered functionality and matched deltas, not effort or an estimated completion percentage.
-5. Keep the Mac awake. No Mac timing runs without explicit idle confirmation. Release the Mac to the user immediately after the timing block. Check Windows GPU users before and during measurements. Reject interference. No added cloud spend, desktop capture, host installation, driver changes or upstream submissions without authorization.
-
-**States:** Open means a result is missing or failing. Partial means a named subset passed. Blocked names a prerequisite. Verified means the specific row's criteria passed on the stated scope, not that a host or the release passed. Deferred work does not take priority over a release blocker. Rows outside Current work are unassigned. Closed PRs are not evidence of completion.
+The [delivery standard](delivery-standard.md) supersedes these historical block rules. Open, Partial, Blocked and Deferred describe evidence at migration, not active owners. Only B2 was verified, specifically on M4. No task status certifies the entire release.
 
 ### Resume and handoff
 
-On resume, fetch `origin/main`, read Current work and check the current clock, live PRs, worktrees and running agents. Verify any reserved host is free before reassigning it. Never assume a summary, a PR state or an old task list establishes completion. For a closed PR, start with `git diff origin/main...<recorded-sha> -- <affected-paths>` and compare with what has since landed on `origin/main`. Keep the original worktree and any private artifacts intact. Bring only verified changes into a fresh integration branch. Never apply an old tracker or status page over a newer one.
-
-At a checkpoint record the last verified commit, affected IDs, result versus baseline, evidence location, remaining blocker, active processes, host restrictions and the highest-impact next action. Keep private paths and hashes in project memory. Give the user a short continuation prompt and wait for the handoff. If a resource is unavailable, state exactly which criterion it prevents. Do not fill the interval with unrelated tests or reporting work.
+Use the [assigned task and handoff instructions](../AGENTS.md#review-and-handoff). For a preserved PR compare `git diff origin/main...<recorded-sha> -- <affected-paths>` with changes since integrated. Keep private worktrees intact.
 
 ## Release requirements
 
@@ -194,4 +182,4 @@ Run one unprivileged environment per session with a read-only image root, privat
 
 ## Round review
 
-Use the [results schema](../testing/results.csv) privately. For new symptoms add a stable ID, state, evidence, completion criterion and dependency. Update existing rows rather than making parallel lists. Link the confirming run before closing a gap. Keep evidence of regressions, invalid samples and unavailable hosts. Record historical maintenance separately from acceptance: old release removal needs approval, stale instructions defer to this page, dual-encoder synchronization needs evidence if simultaneous streams require it, and upstream submissions remain on hold.
+Use the [matrix scoring rules](test-matrix.md#scoring-and-records) and the assigned Backlog.md task. Preserve invalid samples and unavailable hosts. Old release removal needs approval. Dual-encoder synchronization needs evidence if simultaneous streams require it.

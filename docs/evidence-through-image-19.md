@@ -1,6 +1,6 @@
 # Archived measurements through image 19
 
-These notes describe older builds, not current instructions. See [baseline 21](arcade-status.md) and the [gap tracker](gaps.md) for corrections and open questions.
+These notes describe older builds, not current instructions. See [baseline 21](arcade-status.md) and the [shared board](../AGENTS.md) for corrections and open questions.
 
 Updated 2026-12-14. This page says what exists, what has been run where, and how to run it again. The plan behind it is [production-testing-plan.md](production-testing-plan.md), and the wire contract is [../contract/README.md](../contract/README.md).
 

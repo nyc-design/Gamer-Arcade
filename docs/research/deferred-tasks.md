@@ -1,22 +1,8 @@
 # Historical deferred tasks
 
-Consult the [current gap tracker](../gaps.md) first. The older build numbers and task instructions below do not override the agreed implementation priorities.
+These December 2026 notes are historical references, not assignments or authorization to run commands. Use [AGENTS.md](../../AGENTS.md) for the user-led Backlog.md workflow and the [test matrix](../test-matrix.md) for current procedures. Search the board by the original ID to find current evidence and dependencies. Do not update this archive to track completion.
 
-These tasks tidy up or confirm work that already functions. None of them changes what the product does, so they wait until the runtime works on every host, and a less costly model can do them. The user asked for this list on 2026-12-14.
-
-## Instructions for whoever picks a task up
-
-Read `docs/research/gpu-substrate-checkpoint.md` first, from "Clean baseline and what is parked" to "The Mac with the same two fixes". Those sections describe the current builds, the test workload and the measured figures. Read the project memories `gamer-stream-perf-state-2026-12-14` and `gamer-user-working-rules-2026-12-12` as well.
-
-Follow these rules for every task.
-
-- Work in a git worktree on the branch named in the task, and never in the main checkout.
-- Take measurements only on an idle machine, with no browser or other GPU user, and run each build at least three times. The workload is vkcube at 2400×1504 and 165 Hz with HEVC, measured with Punktfunk's probe.
-- Ask the user before opening an application on their Mac or PC, and before deleting a release.
-- Do not open issues or pull requests in any upstream project (OmacVM, TryOmarchy, Mesa, QEMU, Punktfunk).
-- When a task is done, delete its entry here and record the result in the checkpoint document.
-
-## Tasks
+## Earlier maintenance notes
 
 ### 1. Native streaming baselines
 
@@ -41,13 +27,7 @@ Preserve the rollback releases listed in the [current status](../arcade-status.m
 
 The renderer's encode sequence number is shared by all encoders, on Windows and on the Mac. With two encoders, a ring fence can wait for the other encoder's newest frame, which is slower but not wrong. Give each encoder its own sequence only if a feature needs two streams from one guest.
 
-### 7. Upstreaming
-
-When the user says Gamer has settled, prepare the Mesa series, the renderer patches and the QEMU fence patch for their upstream projects. Do not send anything before then.
-
-## Arcade build: what is left (added 2026-12-14)
-
-These tasks finish the arcade side. Read [../arcade-status.md](../arcade-status.md) first, and update its evidence table after each one. Each task is independent.
+## Original session and delivery notes, 2026-12-14
 
 ### A1. Run the three service install scripts
 

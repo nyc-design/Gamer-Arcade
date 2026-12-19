@@ -1,8 +1,17 @@
 # Arcade evidence log · 2026-12-18
 
-Use [the central tracker](gaps.md) for current status, assignments, priorities and completion criteria. This log records evidence at specific revisions. Older instructions and outstanding items below are historical, not a second queue.
+Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
 **The matrix uses `21-loopback1` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `08ee588`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Gameplay handoff, 2026-12-18
+
+These private trials followed the earlier local streaming checks. None changed production or established a new playable game. The task notes identify the private evidence and the unchanged trials to avoid.
+
+- **C1 and E10:** On M4, Eden `3726c5790d` generated an OpenGL SPIR-V compositor that queried a 1D texture, divided by a zero height and sampled a 2D texture at a clamped vertical coordinate. At pass 398, the five input row averages were 54, 28, 27, 27 and 25. All five output rows averaged 150. The shader already contained that logic before Zink. A stale cache has not been established as the cause.
+- **G2:** On Windows, the `5f84ebf` hardware candidate passed texel views but returned zero samples for 15 passes. All eight bytes of the expected red and green layered pixels were zero. Admission stopped before Eden. This does not explain the M4 compositor.
+- **C3 and E02:** The official `d1ffd5840` development build with isolated guest GL dispatch displayed a moving Pokémon Ruby introduction on M4 through VideoToolbox HEVC. All 20 samples showed the guest graphics libraries. Input response, gameplay, saves and reloads remain unverified. The stable pin did not change.
+- **C2 and E05:** With runner `08ee588`, Windows Cemu `2.6-4` accepted name entry but exited at face selection on both APIs. Restoring seven files in a fresh guest returned to name entry. That is not a gameplay save.
 
 ## Local stream forwarding and Eden OpenGL, 2026-12-18
 
