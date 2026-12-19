@@ -1,10 +1,11 @@
 ---
 id: TASK-2
 title: 'C3: Make mGBA gameplay work with shared graphics libraries'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T01:12:05Z'
+updated_date: '2026-12-19T04:15:24Z'
 labels:
   - compatibility
   - mgba
@@ -32,6 +33,12 @@ The M4 can display a moving intro with isolated guest GL dispatch, but the offic
 - [ ] #3 Verify mapped Start, controlled play, save and fresh reload on M4 and check Windows x86-64.
 - [ ] #4 Any production graphics dispatch works across applications without a global library override or a capability cap.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Reuse the verified M4 development AppImage and the existing hardware path. Verify the broker mapping with Start, then control Pokémon Ruby, create a game save and restore it in a fresh session. Verify shader placement, library identity, stream output and clean exit. Keep the stable fixture separate. Assess shared graphics library selection against other applications before any promotion. Leave Windows idle for TASK-4 until the user makes it available.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
