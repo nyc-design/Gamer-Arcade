@@ -85,9 +85,14 @@
 +   }
     if (!surface)
        goto refused;
-@@ -174,11 +189,9 @@
--      vkr_log("Vulkan window buffers are IOSurfaces (first: %" PRIu64 " KB)", size >> 10);
-+      vkr_log("Vulkan storage uses IOSurfaces (first: %" PRIu64 " KB)", size >> 10);
+@@ -173,12 +188,14 @@
+-   if (!atomic_exchange(&told_yes, true))
++   static atomic_bool told_image;
++   if (shared || !vkr_device_memory_is_window_buffer(info)) {
++      if (!atomic_exchange(&told_image, true))
++         vkr_log("Vulkan images use IOSurfaces (first: %" PRIu64 " KB)", size >> 10);
++   } else if (!atomic_exchange(&told_yes, true))
+       vkr_log("Vulkan window buffers are IOSurfaces (first: %" PRIu64 " KB)", size >> 10);
     return true;
  
  refused:
@@ -99,7 +104,7 @@
 -      vkr_log("a Vulkan window buffer of %" PRIu64 " KB is a Metal heap (no IOSurface: %s)",
 +      vkr_log("refused Vulkan storage of %" PRIu64 " KB (no IOSurface: %s)",
                size >> 10, why);
-@@ -630,6 +643,19 @@
+@@ -630,6 +647,19 @@
     VkImportMemoryResourceInfoMESA *res_info = NULL;
 +#ifdef __APPLE__
 +   IOSurfaceRef shared = NULL;
@@ -119,7 +124,7 @@
 +      } else
 +#endif
        if (!vkr_get_fd_info_from_resource_info(ctx, res_info, &local_import_info)) {
-@@ -688,9 +714,16 @@
+@@ -688,9 +718,16 @@
 +   VkExportMemoryAllocateInfo *export_info =
 +      vkr_find_struct(alloc_info->pNext, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
  #ifdef __APPLE__
@@ -143,14 +148,14 @@
 +         return;
 +      }
        struct vkr_device_memory *window = vkr_context_get_object(
-@@ -703,6 +736,3 @@
+@@ -703,6 +740,3 @@
  #endif
 -
 -   VkExportMemoryAllocateInfo *export_info =
 -      vkr_find_struct(alloc_info->pNext, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
  
     /* track if driver has requested export allocation */
-@@ -939,3 +969,15 @@
+@@ -939,3 +973,15 @@
        memoryTypeBits = mem_fd_props.memoryTypeBits;
 +#ifdef __APPLE__
 +   } else if (res->fd_type == VIRGL_RESOURCE_IOSURFACE && dev->iosurface_windows) {

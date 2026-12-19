@@ -96,7 +96,7 @@
     }
     if (!surface)
        goto refused;
-@@ -721,7 +748,8 @@
+@@ -725,7 +752,8 @@
        (properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
        vkr_device_memory_is_window_buffer(alloc_info);
     if (shared || image_export || window_export) {
