@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T06:47:37Z'
+updated_date: '2026-12-19T07:26:44Z'
 labels:
   - graphics
 dependencies: []
@@ -82,6 +82,8 @@ Correction: PR #79 merged on main at e80cfa3 while the M4 check finished. The in
 Pushed 30f6711 and fa8de71 on task-4-windows-draw. The g11 recipe in image/Dockerfile takes the exact 0009 and 0010 patches from 57ff2d7 and Layer 0011 and testing/image/spirv_layer.py from 950d515. Removed only the two WSL D3D12 patches. Individually checked the new patches and applied all eight in order to Mesa 26.3.2 with zero fuzz. Updated the Mesa workflow to avoid overwriting packages. Both package jobs started in run 50454443043. The boot procedure now checks one point in a fresh guest, 24 preserved neighbours and one sample. A local compatibility package is hash checked and selected only for QEMU. Version strings are not used. The matrix runner and tests use 21-draw1. Updated the contract, release instructions, evidence and test matrix. Passed 12 image tests, 15 lifecycle tests, 42 matrix tests and V-NOC checks. Signed and verified the 13 generated scripts with the mock key. Host checks for the new launcher were simulated. Still need the completed g11 packages, local images and live admission on Windows. No Windows use until the user grants it.
 
 At 55d5d79 the Windows guest probe reuses the launch procedure’s display socket discovery because a systemd unit may not inherit DISPLAY. The runner now uses 21-draw2, distinct from 21-draw1. All 13 procedure signatures were verified with the mock key. The 15 lifecycle tests and 42 matrix tests passed again.
+
+December 19 checkpoint: Both arm64 and amd64 g11 packages published successfully from 30f6711 in run 50454443043. The M4 built the arm64 image and disk at 55d5d79. The VM guard stopped before allocating a disk because memory headroom stayed at 34 with elevated pressure. No trial VM or mock remains. Docker held a 12 GB physical footprint. The shared Redis and Docker settings are untouched. After PR 80 merged, pushed 8ce97c2 with the shared provider and the new combined 21-draw3 digest. The provider only changes the later image stage. Package inputs match the published tag. Passed 12 image, 16 lifecycle and 42 matrix tests, the 13 mock signatures and V-NOC checks. The Mac preflight reported two control rows ready, not run. Rebuild the final image with provider links and verify the packaged checks when memory permits. Live Windows admission and final image checks await user access. No PR or merge yet. Private build details are in gamer-task4-g11-private-build-2026-12-19.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -102,6 +104,15 @@ created: 2026-12-19T04:24:06Z
 ---
 
 Can I use the Mac for the remaining matched VA-API and presentation check? I will inspect the retained evidence first. The shared Mesa series requires gameplay on both hosts before promoting the Layer patch.
+
+---
+
+author: @task-4-windows-draw
+created: 2026-12-19T07:26:44Z
+
+---
+
+May I restart Docker Desktop once on the Mac after checking for active workloads? This will briefly interrupt the shared test Redis. I will leave the 12 GB memory limit unchanged.
 
 ---
 <!-- COMMENTS:END -->
