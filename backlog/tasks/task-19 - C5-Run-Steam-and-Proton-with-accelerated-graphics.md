@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T11:31:46Z'
+updated_date: '2026-12-19T11:35:48Z'
 labels:
   - compatibility
 dependencies: []
@@ -40,6 +40,8 @@ Working ELF32 controls do not prove that the desktop, translation layer and game
 4. Assess ARM64 execution separately before reserving the Mac. Keep G02 isolated pending an authorized fixture. Defer performance measurements until explicit idle confirmation.
 
 Verify command-secret delivery with a mock, check for a supported desktop token exchange, then test the official client remembering an owner-approved login on a protected profile across guest replacement. Keep private data out of tests, exports and the shared mount.
+
+The user approved pursuing the shared Windows Vulkan blockers on December 19. Remove the fixed device registration limit and test the renderer independently before repeating the real workload. Check the actual DXVK requirements against Venus and prefer an official compatible release without masking unsupported features. Test both launch choices. Keep the shared renderer patch only with independent coverage and follow the single PR workflow.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
