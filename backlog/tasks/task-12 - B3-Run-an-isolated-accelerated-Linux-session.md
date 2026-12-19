@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T07:12:22Z'
+updated_date: '2026-12-19T07:18:04Z'
 labels:
   - platform
   - blocked-at-import
@@ -40,6 +40,8 @@ Exposing a device node alone left the image without usable GPU access. The headl
 3. Test startup failures, interruption, session separation and teardown. Verify OpenGL and Vulkan pixels, native hardware encoding, streamed movement, controls, audio and fresh save restoration on amd64 and arm64. Do not claim coverage from an offscreen check.
 
 The user approved replacing the permanent per-attempt budget charge with cumulative estimated usage. Keep a full reservation while a VM could be running. Settle verified runs only, include network usage, preserve the audit trail, and stop before any more launches for handoff.
+
+The user resumed the approved Cage trial after the checkpoint. Reuse prior device-only evidence. Test the mapped namespaces first, then the shared image desktop, encoding and session lifecycle on authorized hardware. Keep usage below the cumulative limit and verify cleanup after every attempt.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
