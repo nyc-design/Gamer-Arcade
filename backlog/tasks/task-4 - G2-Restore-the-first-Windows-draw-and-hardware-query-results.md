@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T05:49:46Z'
+updated_date: '2026-12-19T05:58:44Z'
 labels:
   - graphics
 dependencies: []
@@ -27,7 +27,7 @@ A draw can disappear before any query, even outside the VM. Hardware admission f
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Pass the original no-clear draw in a fresh process, preserve untouched pixels, pass all query counts through 513 and reuse, and verify VA-API and presentation on both hosts.
+- [x] #1 Pass the original no-clear draw in a fresh process, preserve untouched pixels, pass all query counts through 513 and reuse, and verify VA-API and presentation on both hosts.
 - [x] #2 Never add a warm-up clear to pass.
 - [x] #3 Verify red then green layered output on the hardware path without bypassing texel or query checks.
 <!-- AC:END -->
@@ -66,6 +66,10 @@ Windows f5e1df0 with 21-loopback1, isolated 25.8.1 Vulkan library, g10 57ff2d7 a
 On hold at the user’s request until the user grants Mac access. The Windows desktop is released to the Eden tests. The two Windows controls and driver comparison are preserved. No active VM. Resume only the missing Mac evidence.
 
 December 19: The user granted Mac access. Resumed the remaining G2 checks on the M4 only. The shared runner now uses main 2263524. The previous M4 results verify 15/16/17/31/32/33/513/1, texel views and layered pixels. Check the original point readback and presentation with VA-API before accepting the candidate.
+
+December 19, 2026: M4 guest at runner 2263524, 21-loopback1, g10 57ff2d7, host package ebfee51 and matching Layer patch SHA-256 5f84ebf. This completes the hardware comparison with the original Windows no-clear test. A fresh M4 process independently checked the same 5 by 5 RGBA8 point contract, not a byte-identical copy of the private Windows script. One precise sample, white center, all 24 blue neighbours unchanged and no error. Separate original query_results.py returned 15, 16, 17, 31, 32, 33, 513 and 1 on reuse. Texel views and layered red then green passed. Both guest and host library mappings matched during vkcube and glxgears. Both presented moving 2400x1504 HEVC with direct Wayland DMA-BUF, one additional VA-API open each and no reported CPU path. No fallback counters were emitted. Center samples changed in both streams at 980, 1010 and 1040. Clean flush, unmount and shutdown. The identity guard reclaimed only the disposable Mac disk. Test listeners and VM stopped. The Mac is released.
+
+All three checks are proved for the test candidate only. The installed Windows Vulkan library still fails the point control. No production driver, Mesa release, performance claim or gameplay change. The Layer patch still requires both gameplay checks. No code changes or evidence-only PR. Keep the production decision separate from the hardware evidence.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
