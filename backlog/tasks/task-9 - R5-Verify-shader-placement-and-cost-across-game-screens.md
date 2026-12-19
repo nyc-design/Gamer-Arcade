@@ -4,6 +4,7 @@ title: 'R5: Verify shader placement and cost across game screens'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:09Z'
+updated_date: '2026-12-19T01:12:10Z'
 labels:
   - release
 dependencies: []
@@ -28,3 +29,9 @@ A preset acknowledgement does not show which pixels changed. Combine the GL and 
 - [ ] #2 Check motion, borders, scaling, rotation and cost against matched plain and native runs.
 - [ ] #3 See G3, G4, P4, A17 and A19.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: **Open.** Some previews and shader acknowledgements exist. They do not establish placement or performance.
+<!-- SECTION:NOTES:END -->
