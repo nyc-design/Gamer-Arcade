@@ -106,6 +106,7 @@ ARM64_FIXTURES = {
 }
 MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
+    'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-x64.AppImage', '8b426aa532addf97bd9c9d1960af8d2da7e5a2855f148b09295fcb5e152ba2e2'),
     'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
     'desmume': ('DeSmuME-0.9.13-2-anylinux-x86_64.AppImage', '87f91fac1701706a010b7e961c27da316e968a0b0e333ff99998e64464712149'),
 }
@@ -665,7 +666,7 @@ def run_case(case, session):
         package = paths['Emulators']
         if package not in session['cached']:
             checksum = digest(package)
-            expected = AMD64_FIXTURES[name][1] if name in AMD64_FIXTURES else paths.get('sha256')
+            expected = paths['sha256'] if name in AMD64_FIXTURES else paths.get('sha256')
             if expected and checksum != expected:
                 raise InvalidRun('fixture changed after preflight')
             delivery = {'extract': True} if name == 'mupen64plus' else {'executable': True}

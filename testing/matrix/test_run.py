@@ -440,7 +440,7 @@ class MatrixTests(unittest.TestCase):
             self.assertIn('missing or ambiguous Emulators', inventory['mgba'][1])
             self.assertIn('wrong aarch64 fixture package', inventory[name][1])
             _, inventory = run.preflight('windows-x86_64', [name])
-            self.assertIn('validated launch recipe required', inventory[name][1])
+            self.assertIn('missing or ambiguous Emulators', inventory[name][1])
             with patch.object(run, 'digest', return_value=checksum):
                 _, inventory = run.preflight('darwin-arm64', [name])
             self.assertEqual(inventory[name][1], [])
@@ -506,22 +506,27 @@ class MatrixTests(unittest.TestCase):
             (run.ROOT / 'Games').mkdir()
             for name, (filename, checksum) in run.AMD64_FIXTURES.items():
                 (run.ROOT / 'Emulators' / filename).write_bytes(b'unverified')
-                (run.ROOT / 'Games' / run.CASES[name][1]).write_bytes(b'game')
+                (run.ROOT / 'Games' / run.ALL_CASES[name][1]).write_bytes(b'game')
                 self.assertEqual(run.SINGLE[name], 'opengl')
                 _, inventory = run.preflight('windows-x86_64', [name])
                 self.assertIn('wrong amd64 fixture package', inventory[name][1])
                 with patch.object(run, 'digest', return_value=checksum):
                     _, inventory = run.preflight('windows-x86_64', [name])
                     self.assertEqual(inventory[name][1], [])
+                    self.assertEqual(inventory[name][0]['sha256'], checksum)
                     _, inventory = run.preflight('darwin-arm64', [name])
-                    self.assertIn('validated launch recipe required', inventory[name][1])
+                    if name in run.ARM64_FIXTURES:
+                        self.assertNotEqual(checksum, run.ARM64_FIXTURES[name][1])
+                        self.assertIn('missing or ambiguous Emulators', inventory[name][1])
+                    else:
+                        self.assertIn('validated launch recipe required', inventory[name][1])
 
     def test_mupen_uses_extracted_core_and_rice_plugin_without_installation(self):
         name = 'mupen64plus'
         filename, checksum = run.AMD64_FIXTURES[name]
         case = next(row for row in run.select_cases('fast', [name], set()) if row['requested_api'] == 'opengl')
         case.update(lane='gamer', refresh_hz='')
-        paths = {'Emulators': Path(filename), 'Games': Path('fixture.z64')}
+        paths = {'Emulators': Path(filename), 'Games': Path('fixture.z64'), 'sha256': checksum}
         session = {'inventory': {name: (paths, [])}, 'cached': {}, 'clean': True}
         exited = {'finished': {'reason': 'exited'}, 'markers': []}
         with (patch.object(run, 'digest', return_value=checksum), patch.object(run, 'queue', return_value='owned') as queue,
