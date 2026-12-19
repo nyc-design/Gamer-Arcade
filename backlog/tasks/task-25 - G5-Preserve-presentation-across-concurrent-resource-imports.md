@@ -4,6 +4,7 @@ title: 'G5: Preserve presentation across concurrent resource imports'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:23Z'
+updated_date: '2026-12-19T01:12:23Z'
 labels:
   - graphics
 dependencies: []
@@ -27,3 +28,11 @@ Windows lost Xwayland during imports. A single restored station scene does not p
 - [ ] #1 Verify resource ownership, malformed requests, concurrent import and cleanup with the packaged runtime.
 - [ ] #2 Require both Xwayland and native Wayland presentation without lost resources.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Windows lost Xwayland during resource imports. Renderer `52fe127` recovered the Vulkan station scene.
+
+[#54](https://github.com/nyc-design/Gamer-Arcade/pull/54) integrated the Windows renderer source, Linux headless checks and shared graphics probes at `ec53aeb`. All seven original branches are preserved.
+<!-- SECTION:NOTES:END -->
