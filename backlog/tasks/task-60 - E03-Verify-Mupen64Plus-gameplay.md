@@ -4,6 +4,7 @@ title: 'E03: Verify Mupen64Plus gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:54Z'
+updated_date: '2026-12-19T01:12:55Z'
 labels:
   - workload
 dependencies: []
@@ -28,3 +29,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Compare a clean 3D scene and plugin against native and cover ARM.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Windows Mupen64Plus reached a battle.
+<!-- SECTION:NOTES:END -->
