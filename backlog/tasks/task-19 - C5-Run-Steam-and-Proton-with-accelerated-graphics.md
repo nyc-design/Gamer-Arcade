@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T07:16:19Z'
+updated_date: '2026-12-19T07:26:03Z'
 labels:
   - compatibility
 dependencies: []
@@ -48,4 +48,6 @@ Imported from c658f10: Partial. Both [g9 images](https://github.com/nyc-design/G
 [Windows ELF32 hardware OpenGL and Vulkan output passed](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#matched-windows-vulkan-output). The image includes the matched drivers from #48.
 
 At be7a6a4 the matrix blocks G01 even for a valid host manifest. The existing desktop control runs only the loader and the other Steam control runs SteamCMD with +quit. No actual Steam desktop launch is implemented in the matrix. The ARM64 image has no x86 translation. No hardware is reserved.
+
+Windows 5800H: be7a6a4 launcher, 57ff2d7 guest with Layer candidate, 52fe127 renderer and process-only 25.8.1 driver. All four graphics controls passed. The signed launch ran Valve steam.sh in a private writable copy of the cached bootstrap. Steam updated to 1797451042 and displayed its sign-in window. The running 64-bit Steam client and web helper both opened the render node and mapped the verified Gallium and Venus libraries. This is desktop startup, not a game or a performance result. Account authentication is required before exercising the licensed game.
 <!-- SECTION:NOTES:END -->
