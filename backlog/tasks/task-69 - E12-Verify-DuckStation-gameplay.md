@@ -4,6 +4,7 @@ title: 'E12: Verify DuckStation gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:03Z'
+updated_date: '2026-12-19T01:13:04Z'
 labels:
   - workload
 dependencies:
@@ -30,3 +31,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Meet B7 and G4 with a moving PS1 scene.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. DuckStation profile corrected. One black Windows capture remains.
+<!-- SECTION:NOTES:END -->
