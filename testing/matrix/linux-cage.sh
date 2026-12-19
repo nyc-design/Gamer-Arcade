@@ -51,12 +51,14 @@ exec 9<"/proc/$keeper/ns/user"
 kill "$keeper"
 wait "$keeper" || true
 stage=desktop
+# Bubblewrap creates implicit device directories as root with mode 0700. Allow traversal without changing device permissions.
 # Only the trusted setup process can change identity. Drop to the mapped gamer account before any graphics code runs.
 status=0
 timeout -k 5 100 setpriv --groups="$(stat -c %g "${render[0]}"),$(getent group video | cut -d: -f3)" --no-new-privs \
     bwrap --userns 9 --unshare-pid --unshare-ipc --unshare-net --unshare-uts --die-with-parent --new-session \
     --cap-drop ALL --cap-add CAP_SETUID --cap-add CAP_SETGID --ro-bind "$root" / --proc /proc --ro-bind /sys /sys \
-    --dev /dev --tmpfs /run --perms 1777 --tmpfs /tmp --perms 1777 --tmpfs /home/gamer --chdir /home/gamer \
+    --dev /dev --perms 0755 --dir /dev/dri --tmpfs /run --perms 1777 --tmpfs /tmp \
+    --perms 1777 --tmpfs /home/gamer --chdir /home/gamer \
     --perms 1777 --dir /run/user --perms 1777 --dir /run/gamer --clearenv "${devices[@]}" \
     --ro-bind "$payload/machine-id" /etc/machine-id --ro-bind "$payload/desktop/usr" /run/desktop \
     --perms 1777 --dir /home/gamer/.config --ro-bind "$root/home/gamer/.config/hypr" /home/gamer/.config/hypr \
@@ -71,6 +73,10 @@ grep -Eq '^NoNewPrivs:\s+1$' /proc/self/status
 if grep -Eq '^Cap(Eff|Prm|Amb):\s+.*[1-9a-f]' /proc/self/status; then exit 1; fi
 test "$(id -u)" = 1000 && test ! -w /usr || exit 1
 echo 'isolation=pass'
+test -x /dev/dri && test -r /dev/dri && test -r /dev/dri/renderD* && test -w /dev/dri/renderD* || {
+    ls -ldn /dev/dri /dev/dri/*
+    exit 1
+}
 exec bash /run/desktop/cage-session.sh bash -ec '
     vkcube --wsi wayland &
     PUNKTFUNK_ZEROCOPY=1 timeout 25 punktfunk-host spike --source virtual --codec h265 --fps 30 --seconds 5 --width 1280 --height 720 --out /tmp/cage.hevc
@@ -81,7 +87,8 @@ SESSION
 exec 9<&-
 {
     grep -E '^(isolation|native-sharing|cage|hyprland|pipewire|desktop|spike)=pass$' desktop.log || true
-    grep -Ei 'bwrap:|setpriv:|error|fail|nvidia|nvenc|dma-buf|renderer|not found|permission|not permitted|cannot|denied|GBM|EGL|Traceback|Hyprland.*(exit|crash)' desktop.log | tail -35
+    grep -Ei 'bwrap:|setpriv:|error|fail|nvidia|nvenc|dma-buf|renderer|not found|permission|not permitted|cannot|denied|GBM|EGL|Traceback|Hyprland.*(exit|crash)' desktop.log | tail -35 || true
+    if (( status != 0 )); then tail -12 desktop.log; fi
 } | cut -c1-200 | while read -r line; do
     echo "GAMER_P01 gamer $line" >&3
 done || true

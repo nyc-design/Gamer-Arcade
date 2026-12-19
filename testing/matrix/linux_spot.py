@@ -42,16 +42,16 @@ def record(ledger, entry):
 # IMPLEMENTED: prepare_startup
 def prepare_startup(template, directory):
     """Render the startup template with the driver adapter and local probe builds in directory."""
-    # Cross-compile the headless Vulkan test for the same amd64 userspace in both lanes.
     repository = Path(__file__).resolve().parents[2]
-    tests = repository / 'testing/image'
-    executable = directory / 'vulkan-pixels'
-    subprocess.run(['x86_64-linux-gnu-gcc', '-Os', '-s', '-Wall', '-Wextra', '-Werror', '-idirafter', '/usr/include',
-                    str(tests / 'vulkan_pixels.c'), '-ldl', '-o', str(executable)], check=True)
+    files = [('ADAPTER', repository / 'hosts/linux/nvidia.py')]
+    if not options.cage:
+        tests = repository / 'testing/image'
+        executable = directory / 'vulkan-pixels'
+        subprocess.run(['x86_64-linux-gnu-gcc', '-Os', '-s', '-Wall', '-Wextra', '-Werror', '-idirafter', '/usr/include',
+                        str(tests / 'vulkan_pixels.c'), '-ldl', '-o', str(executable)], check=True)
+        files.extend([('TEXEL', tests / 'texel_views.py'), ('PIXELS', executable)])
 
-    # Embed only the driver adapter and the two pixel tests, with checksums for the transferred bytes.
-    for identifier, path in [('ADAPTER', repository / 'hosts/linux/nvidia.py'),
-                             ('TEXEL', tests / 'texel_views.py'), ('PIXELS', executable)]:
+    for identifier, path in files:
         data = path.read_bytes()
         encoded = base64.b64encode(gzip.compress(data, mtime=0)).decode('ascii')
         template = template.replace(identifier + '_DATA', encoded).replace(identifier + '_SHA256', hashlib.sha256(data).hexdigest())
@@ -68,7 +68,7 @@ def prepare_startup(template, directory):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--project', required=True)
 parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
-parser.add_argument('--cage', action='store_true', help='Test a private Wayland desktop on the shared image 27 after pixel checks.')
+parser.add_argument('--cage', action='store_true', help='Test a private Wayland desktop on shared image 27 instead of running device-only checks.')
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--budget', action='store_true', help='Show the local ledger without provisioning or contacting Google Cloud.')
 mode.add_argument('--prepare', action='store_true', help='Build and validate the startup payload without using Google Cloud.')
@@ -86,6 +86,7 @@ if (image['version'] != 'gamer-image-21' or not re.fullmatch('[0-9a-f]{64}', par
         part['url'] != 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-amd64-rootfs.qcow2.part00'):
     parser.error('Review the Linux probe before changing the candidate.')
 startup = Path(__file__).with_name('linux-spot.sh').read_text()
+startup = startup.replace('TRIAL_MODE', 'cage' if options.cage else 'pixels')
 if options.cage:
     # Use the published Windows root unchanged. The trial mounts Cage only for the Linux session.
     part = {'url': 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-27/gamer-amd64-rootfs.qcow2.part00',
@@ -182,7 +183,7 @@ with reservations.open('r' if options.budget else 'a+') as ledger, tempfile.Temp
                 print(*rows, sep='\n')
                 if 'GAMER_P01 finished=0 stage=complete' not in rows:
                     raise SystemExit('Linux setup or probe failed. Do not score this run.')
-                if not all(any(row.startswith(f'GAMER_P01 {lane} {tool}') for row in rows)
+                if not options.cage and not all(any(row.startswith(f'GAMER_P01 {lane} {tool}') for row in rows)
                            for lane in ('native', 'gamer') for tool in ('vulkaninfo', 'eglinfo', 'vainfo', 'texel', 'pixels')):
                     raise SystemExit('Incomplete Linux probe evidence. Do not score this run.')
                 break
@@ -210,10 +211,16 @@ with reservations.open('r' if options.budget else 'a+') as ledger, tempfile.Temp
             print(f'Estimated {cost} US cents for this run; {max(0, available - cost)} cents available locally.')
 
 # A pixel check cannot substitute for a desktop or a hardware stream.
-candidate = '27-cage1' if options.cage else run.CANDIDATE
-blocked = options.cage and not all(f'GAMER_P01 gamer {marker}' in rows for marker in (
-    'isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass', 'pipewire=pass',
-    'desktop=pass', 'spike=pass', 'desktop exit=0'))
+if options.cage:
+    required = ('isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass',
+                'pipewire=pass', 'desktop=pass', 'spike=pass', 'desktop exit=0')
+    missing = [marker for marker in required if f'GAMER_P01 gamer {marker}' not in rows]
+    if missing:
+        print('Desktop blocked. Missing:', ', '.join(missing))
+    raise SystemExit(int(bool(missing)))
+
+candidate = run.CANDIDATE
+blocked = False
 for lane in ('native', 'gamer'):
     for api, proof in [('vulkan', r'vulkan-pixels=pass vendor=0x10de type=2 device=(?:NVIDIA )?Tesla T4'),
                        ('opengl', r'texel-views=pass renderer=(?:NVIDIA )?Tesla T4(?:/.*)?')]:

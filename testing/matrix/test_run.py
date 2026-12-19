@@ -89,24 +89,25 @@ class MatrixTests(unittest.TestCase):
                     self.assertIn(f'grep -Fx gamer-image-{version} ', payload)
                     session = (run.SOURCE / 'hosts/linux/cage-session.sh').read_bytes()
                     self.assertEqual(base64.b64encode(session).decode('ascii') in payload, bool(flags))
+                    self.assertIn('trial=cage' if flags else 'trial=pixels', payload)
                     if flags:
+                        self.assertIn('if [[ $trial == cage ]]; then break; fi', payload)
                         for required in ('--no-new-privs', '--userns 9', '--unshare-net', '--cap-drop ALL',
                                          '--ro-bind "$root" /', '--reuid=1000', 'tar --force-local',
                                          '/usr/bin/printf', '/run/desktop/cage-session.sh', 'punktfunk-host spike'):
                             self.assertIn(required, payload)
+                        self.assertLess(payload.index('--perms 0755 --dir /dev/dri'),
+                                        payload.index('"${devices[@]}"', payload.index('stage=desktop-namespace')))
                         self.assertNotIn('SESSION_SHA256', payload)
                 command.side_effect = prepare
                 runpy.run_path(str(script))
             self.assertEqual(result.exception.code, 0)
-            self.assertEqual(command.call_count, 2)
+            self.assertEqual(command.call_count, 1 if flags else 2)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
-    def test_cage_requires_more_than_two_successful_pixel_lanes(self):
+    def test_cage_requires_desktop_evidence_without_reporting_device_checks(self):
         script = Path(run.__file__).with_name('linux_spot.py')
         arguments = [str(script), '--project', 'test-project', '--cage', '--execute', '--remaining-cents', '199']
-        pixels = [f'GAMER_P01 {lane} {marker}' for lane in ('native', 'gamer') for marker in (
-            'vulkaninfo exit=0', 'eglinfo exit=0', 'vainfo exit=3', 'texel exit=0', 'pixels exit=0',
-            'vulkan-pixels=pass vendor=0x10de type=2 device=Tesla T4', 'texel-views=pass renderer=Tesla T4')]
         desktop = [f'GAMER_P01 gamer {stage}=pass' for stage in (
             'isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop', 'spike')]
         with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
@@ -114,15 +115,14 @@ class MatrixTests(unittest.TestCase):
               patch('signal.signal'), patch('time.sleep'), patch.object(subprocess, 'check_output', return_value=b'[]'),
               patch.object(run, 'report') as report, patch.object(subprocess, 'run') as command):
             for markers, status in [(desktop[:-1], 1), (desktop, 0)]:
-                rows = [*pixels, *markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 sent_bytes=5000000',
+                rows = [*markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 sent_bytes=5000000',
                         'GAMER_P01 finished=0 stage=complete']
                 serial = subprocess.CompletedProcess([], 0, '\n'.join(rows).encode())
                 with (patch.object(Path, 'read_bytes', return_value=b'fixture'), self.assertRaises(SystemExit) as result):
-                    command.side_effect = [None, None, None, serial, None]
+                    command.side_effect = [None, None, serial, None]
                     runpy.run_path(str(script))
                 self.assertEqual(result.exception.code, status)
-                self.assertEqual(report.call_args.args[0]['candidate'], '27-cage1')
-                self.assertEqual(report.call_args.args[0]['status'], 'UNMATCHED')
+                report.assert_not_called()
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
     def test_linux_spot_reserves_before_launch_and_cleans_up_on_failure(self):

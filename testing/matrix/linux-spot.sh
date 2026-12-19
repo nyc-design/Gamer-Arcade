@@ -30,15 +30,20 @@ stage=payload
 payload=$(mktemp -d)
 cd "$payload"
 printf '%s' 'ADAPTER_DATA' | base64 -d | gzip -d > nvidia.py
-printf '%s' 'TEXEL_DATA' | base64 -d | gzip -d > texel_views.py
-printf '%s' 'PIXELS_DATA' | base64 -d | gzip -d > vulkan-pixels
-sha256sum -c <<'HASHES'
-ADAPTER_SHA256  nvidia.py
+echo 'ADAPTER_SHA256  nvidia.py' | sha256sum -c -
+trial=TRIAL_MODE
+lanes=(gamer)
+if [[ $trial == pixels ]]; then
+    lanes=(native gamer)
+    printf '%s' 'TEXEL_DATA' | base64 -d | gzip -d > texel_views.py
+    printf '%s' 'PIXELS_DATA' | base64 -d | gzip -d > vulkan-pixels
+    sha256sum -c <<'HASHES'
 TEXEL_SHA256  texel_views.py
 PIXELS_SHA256  vulkan-pixels
 HASHES
-chmod 755 vulkan-pixels
-for lane in native gamer; do
+    chmod 755 vulkan-pixels
+fi
+for lane in "${lanes[@]}"; do
     root=/
     devices=(--setenv __EGL_VENDOR_LIBRARY_FILENAMES /usr/share/glvnd/egl_vendor.d/10_nvidia.json)
     for node in /dev/dri /dev/nvidia[0-9]* /dev/nvidiactl /dev/nvidia-modeset /dev/nvidia-uvm; do
@@ -52,13 +57,24 @@ for lane in native gamer; do
         modprobe nbd
         qemu-nbd --read-only --format=qcow2 --connect=/dev/nbd0 /tmp/root.qcow2
         root=/mnt
-        mount -t ext4 -o ro,noload /dev/nbd0 "$root"
+        # Wait for the kernel to publish the attached disk before asking ext4 to mount it.
+        for attempt in {1..100}; do
+            if (( $(< /sys/block/nbd0/size) > 0 )); then break; fi
+            sleep 0.1
+        done
+        udevadm settle --timeout=15
+        if ! mount -t ext4 -o ro,noload /dev/nbd0 "$root" 2>mount-error; then
+            echo "GAMER_P01 gamer mount failed: $(head -1 mount-error)" >&3
+            exit 1
+        fi
         grep -Fx gamer-image-21 "$root/etc/gamer-image-version"
         stage=adapter
+        if [[ $trial == cage ]]; then modprobe nvidia_uvm; fi
         python3 -I nvidia.py > options 2> reason || { echo "GAMER_P01 gamer $(tail -1 reason)" >&3; exit 1; }
         mapfile -d '' -t devices < options
         test "${#devices[@]}" -gt 0
     fi
+    if [[ $trial == cage ]]; then break; fi
     stage=$lane
     # Use the same kernel and read-only filesystem policy in both lanes. Neither lane has a network or display.
     timeout 150 bwrap --unshare-all --die-with-parent --ro-bind "$root" / --proc /proc --ro-bind /sys /sys \
