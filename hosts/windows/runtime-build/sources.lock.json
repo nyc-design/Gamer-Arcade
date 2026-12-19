@@ -251,6 +251,10 @@
       {
         "file": "patches/virglrenderer/0022-track-every-live-win32-device.patch",
         "sha256": "01f22f596cfdeddaa338ea68dd3746eb1f3ea4c468bacaac4e53a45e0708cafb"
+      },
+      {
+        "file": "patches/virglrenderer/0023-share-video-surfaces.patch",
+        "sha256": "b728bcc68b3d21c650261f0b1fa513e3923fbc015900d6ea0d039746d8f3a209"
       }
     ]
   }

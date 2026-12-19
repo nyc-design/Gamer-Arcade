@@ -40,7 +40,10 @@ typedef uint32_t DWORD;
 #define MAP_FIXED 0x10
 #define PROT_EXEC 4
 static const int token = 0x40000001;
-static struct { int token; HANDLE handle; } os_win32_handles[1];
+static struct os_handle_owner { int refs; } owner = {1};
+static struct { int token; HANDLE handle; struct os_handle_owner *owner; } os_win32_handles[1];
+static struct os_handle_owner *os_win32_owner(int fd) { assert(fd == token); return &owner; }
+static void os_owner_release(struct os_handle_owner *p) { assert(p == &owner && p->refs == 1); p->refs--; }
 static size_t os_win32_handle_count;
 static int os_win32_handle_mutex, locked, crt_calls, close_calls, wrap_failure, map_calls;
 static void os_win32_handle_ensure_init(void) {}
@@ -62,7 +65,9 @@ static HANDLE GetCurrentProcess(void) { return (HANDLE)1; }
 static int DuplicateHandle(HANDLE p, HANDLE h, HANDLE q, HANDLE *out, int a, int b, int c) {
   assert(h == (HANDLE)123); *out = (HANDLE)456; return 1;
 }
-static int os_wrap_win32_handle(HANDLE h) { assert(h == (HANDLE)456); return wrap_failure ? -1 : token + 1; }
+static int os_wrap_owned_handle(HANDLE h, struct os_handle_owner *p) {
+  assert(h == (HANDLE)456 && p == &owner); return wrap_failure ? -1 : token + 1;
+}
 static DWORD __map_mmap_prot_page(int p) { return p; }
 static DWORD __map_mmap_prot_file(int p) { return p; }
 static int __map_mman_error(DWORD e, int fallback) { return fallback; }
@@ -84,6 +89,7 @@ tests = r'''
 int main(void) {
   os_win32_handles[0].token = token;
   os_win32_handles[0].handle = (HANDLE)123;
+  os_win32_handles[0].owner = &owner;
   os_win32_handle_count = 1;
   assert(os_get_win32_handle_from_fd(token) == (HANDLE)123 && !crt_calls);
   assert(os_get_win32_handle_from_fd(token + 9) == INVALID_HANDLE_VALUE && errno == EBADF && !crt_calls);

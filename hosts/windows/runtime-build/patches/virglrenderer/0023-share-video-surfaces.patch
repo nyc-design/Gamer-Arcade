@@ -1,0 +1,1041 @@
+diff --git a/src/gamer_shared_image.h b/src/gamer_shared_image.h
+new file mode 100644
+index 0000000..3a201e2
+--- /dev/null
++++ b/src/gamer_shared_image.h
+@@ -0,0 +1,24 @@
++#pragma once
++#include "util/os_file.h"
++#include <stdint.h>
++
++/* An NT handle can be duplicated once for each consumer. The owner stays the same. */
++struct gamer_shared_image {
++   struct os_handle_owner owner;
++   HANDLE texture_handle, fence_handle;
++   struct ID3D11Texture2D *texture;
++   struct ID3D11Fence *fence;
++   uint32_t width, height;
++   bool bgra, released, failed;
++   uint64_t adapter, value, serial;
++};
++
++extern SRWLOCK gamer_video_lock;
++bool gamer_video_adapter(uint64_t *adapter);
++struct gamer_shared_image *gamer_video_create_image(uint32_t width, uint32_t height, bool bgra);
++
++static inline void gamer_image_release(struct gamer_shared_image *image)
++{
++   if (image)
++      os_owner_release(&image->owner);
++}
+diff --git a/src/mesa/util/os_file.c b/src/mesa/util/os_file.c
+index e381948..4145752 100644
+--- a/src/mesa/util/os_file.c
++++ b/src/mesa/util/os_file.c
+@@ -30,6 +30,7 @@
+ struct os_win32_handle_entry {
+    int token;
+    HANDLE handle;
++   struct os_handle_owner *owner;
+ };
+
+ static CRITICAL_SECTION os_win32_handle_mutex;
+@@ -66,11 +67,24 @@ os_win32_handle_find_index_locked(int token)
+    return -1;
+ }
+
+-static int
+-os_win32_handle_insert(HANDLE handle)
++struct os_handle_owner *
++os_win32_owner(int fd)
+ {
+    os_win32_handle_ensure_init();
+    EnterCriticalSection(&os_win32_handle_mutex);
++   ptrdiff_t index = os_win32_handle_find_index_locked(fd);
++   struct os_handle_owner *owner = index < 0 ? NULL : os_win32_handles[index].owner;
++   LeaveCriticalSection(&os_win32_handle_mutex);
++   return owner;
++}
++
++int
++os_wrap_owned_handle(HANDLE handle, struct os_handle_owner *owner)
++{
++   if (!handle || handle == INVALID_HANDLE_VALUE)
++      return -1;
++   os_win32_handle_ensure_init();
++   EnterCriticalSection(&os_win32_handle_mutex);
+
+    if (os_win32_handle_count == os_win32_handle_capacity) {
+       size_t new_cap = os_win32_handle_capacity ? os_win32_handle_capacity * 2 : 16;
+@@ -85,10 +99,13 @@ os_win32_handle_insert(HANDLE handle)
+       os_win32_handle_capacity = new_cap;
+    }
+
++   if (owner)
++      InterlockedIncrement(&owner->refs);
+    int token = InterlockedIncrement(&os_win32_next_token);
+    os_win32_handles[os_win32_handle_count++] = (struct os_win32_handle_entry){
+       .token = token,
+       .handle = handle,
++      .owner = owner,
+    };
+
+    LeaveCriticalSection(&os_win32_handle_mutex);
+@@ -132,7 +149,7 @@ os_wrap_win32_handle(HANDLE handle)
+    if (!handle || handle == INVALID_HANDLE_VALUE)
+       return -1;
+
+-   return os_win32_handle_insert(handle);
++   return os_wrap_owned_handle(handle, NULL);
+ }
+
+ int
+@@ -143,9 +160,11 @@ os_close_fd(int fd)
+    const ptrdiff_t idx = os_win32_handle_find_index_locked(fd);
+    if (idx >= 0) {
+       HANDLE handle = os_win32_handles[idx].handle;
++      struct os_handle_owner *owner = os_win32_handles[idx].owner;
+       os_win32_handles[idx] = os_win32_handles[os_win32_handle_count - 1];
+       os_win32_handle_count--;
+       LeaveCriticalSection(&os_win32_handle_mutex);
++      os_owner_release(owner);
+       return CloseHandle(handle) ? 0 : -1;
+    }
+    LeaveCriticalSection(&os_win32_handle_mutex);
+@@ -188,7 +207,7 @@ os_dupfd_cloexec(int fd)
+          return -1;
+       }
+
+-      const int token = os_wrap_win32_handle(dup_handle);
++      const int token = os_wrap_owned_handle(dup_handle, os_win32_owner(fd));
+       if (token < 0)
+          CloseHandle(dup_handle);
+       return token;
+diff --git a/src/mesa/util/os_file.h b/src/mesa/util/os_file.h
+index f73f286..41736a2 100644
+--- a/src/mesa/util/os_file.h
++++ b/src/mesa/util/os_file.h
+@@ -46,6 +46,21 @@ os_get_win32_handle_from_fd(int fd);
+
+ int
+ os_wrap_win32_handle(HANDLE handle);
++
++struct os_handle_owner {
++   LONG refs;
++   void (*destroy)(struct os_handle_owner *owner);
++};
++
++static inline void os_owner_release(struct os_handle_owner *owner)
++{
++   if (owner && !InterlockedDecrement(&owner->refs))
++      owner->destroy(owner);
++}
++
++/* Callers must hold the descriptor open while borrowing its owner. */
++struct os_handle_owner *os_win32_owner(int fd);
++int os_wrap_owned_handle(HANDLE handle, struct os_handle_owner *owner);
+ #endif
+
+ /*
+diff --git a/src/venus/vkr_command_buffer.c b/src/venus/vkr_command_buffer.c
+index 70b4a23..823ef57 100644
+--- a/src/venus/vkr_command_buffer.c
++++ b/src/venus/vkr_command_buffer.c
+@@ -4,6 +4,27 @@
+  */
+
+ #include "vkr_command_buffer.h"
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++#include "vkr_image.h"
++#include "gamer_shared_image.h"
++
++/* OUTLINED: vkr_video_record_transfer */
++/* Record an image ownership change in command. The source and destination families describe the barrier for image. */
++static void
++vkr_video_record_transfer(struct vkr_command_buffer *command, struct vkr_image *image,
++                          uint32_t source_family, uint32_t destination_family)
++{
++   /* Collect external transitions for shared images before either barrier decoder replaces guest handles. */
++   if (!image || !image->video)
++      return;
++   bool acquire = source_family == VK_QUEUE_FAMILY_FOREIGN_EXT || source_family == VK_QUEUE_FAMILY_EXTERNAL;
++   bool release = destination_family == VK_QUEUE_FAMILY_FOREIGN_EXT || destination_family == VK_QUEUE_FAMILY_EXTERNAL;
++   if (acquire == release)
++      return;
++   /* Keep recording separate from submission because a recorded command may be discarded or submitted more than once. */
++   vkr_video_append(&command->transfers, (struct vkr_video_transfer){image->base.id, image->video->serial, release});
++}
++#endif
+
+ #include "vkr_command_buffer_gen.h"
+
+@@ -113,6 +134,10 @@ vkr_dispatch_vkResetCommandBuffer(UNUSED struct vn_dispatch_context *dispatch,
+    struct vkr_command_buffer *cmd = vkr_command_buffer_from_handle(args->commandBuffer);
+    struct vn_device_proc_table *vk = &cmd->device->proc_table;
+
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   cmd->transfers.count = 0;
++   cmd->transfers.overflow = false;
++#endif
+    vn_replace_vkResetCommandBuffer_args_handle(args);
+    args->ret = vk->ResetCommandBuffer(args->commandBuffer, args->flags);
+ }
+@@ -125,6 +150,10 @@ vkr_dispatch_vkBeginCommandBuffer(UNUSED struct vn_dispatch_context *dispatch,
+    struct vkr_command_buffer *cmd = vkr_command_buffer_from_handle(args->commandBuffer);
+    struct vn_device_proc_table *vk = &cmd->device->proc_table;
+
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   cmd->transfers.count = 0;
++   cmd->transfers.overflow = false;
++#endif
+    vn_replace_vkBeginCommandBuffer_args_handle(args);
+    args->ret = vk->BeginCommandBuffer(args->commandBuffer, args->pBeginInfo);
+ }
+@@ -444,6 +473,13 @@ static void
+ vkr_dispatch_vkCmdPipelineBarrier(UNUSED struct vn_dispatch_context *dispatch,
+                                   struct vn_command_vkCmdPipelineBarrier *args)
+ {
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   for (uint32_t index = 0; index < args->imageMemoryBarrierCount; index++) {
++      const VkImageMemoryBarrier *barrier = &args->pImageMemoryBarriers[index];
++      vkr_video_record_transfer(vkr_command_buffer_from_handle(args->commandBuffer),
++         vkr_image_from_handle(barrier->image), barrier->srcQueueFamilyIndex, barrier->dstQueueFamilyIndex);
++   }
++#endif
+    VKR_CMD_CALL(CmdPipelineBarrier, args, args->srcStageMask, args->dstStageMask,
+                 args->dependencyFlags, args->memoryBarrierCount, args->pMemoryBarriers,
+                 args->bufferMemoryBarrierCount, args->pBufferMemoryBarriers,
+@@ -522,6 +558,11 @@ static void
+ vkr_dispatch_vkCmdExecuteCommands(UNUSED struct vn_dispatch_context *dispatch,
+                                   struct vn_command_vkCmdExecuteCommands *args)
+ {
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   for (uint32_t index = 0; index < args->commandBufferCount; index++)
++      vkr_video_merge(&vkr_command_buffer_from_handle(args->commandBuffer)->transfers,
++                      vkr_command_buffer_from_handle(args->pCommandBuffers[index]));
++#endif
+    VKR_CMD_CALL(CmdExecuteCommands, args, args->commandBufferCount,
+                 args->pCommandBuffers);
+ }
+@@ -811,6 +852,13 @@ static void
+ vkr_dispatch_vkCmdPipelineBarrier2(UNUSED struct vn_dispatch_context *ctx,
+                                    struct vn_command_vkCmdPipelineBarrier2 *args)
+ {
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   for (uint32_t index = 0; index < args->pDependencyInfo->imageMemoryBarrierCount; index++) {
++      const VkImageMemoryBarrier2 *barrier = &args->pDependencyInfo->pImageMemoryBarriers[index];
++      vkr_video_record_transfer(vkr_command_buffer_from_handle(args->commandBuffer),
++         vkr_image_from_handle(barrier->image), barrier->srcQueueFamilyIndex, barrier->dstQueueFamilyIndex);
++   }
++#endif
+    VKR_CMD_CALL(CmdPipelineBarrier2, args, args->pDependencyInfo);
+ }
+
+diff --git a/src/venus/vkr_command_buffer.h b/src/venus/vkr_command_buffer.h
+index 90b6d38..68511bf 100644
+--- a/src/venus/vkr_command_buffer.h
++++ b/src/venus/vkr_command_buffer.h
+@@ -17,13 +17,56 @@ struct vkr_command_pool {
+ };
+ VKR_DEFINE_OBJECT_CAST(command_pool, VK_OBJECT_TYPE_COMMAND_POOL, VkCommandPool)
+
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++#define VKR_VIDEO_MAX_IMAGES 32
++struct vkr_video_transfer {
++   vkr_object_id id;
++   uint64_t serial;
++   bool release;
++};
++struct vkr_video_transfers {
++   struct vkr_video_transfer items[VKR_VIDEO_MAX_IMAGES];
++   unsigned count;
++   bool overflow;
++};
++#endif
++
+ struct vkr_command_buffer {
+    struct vkr_object base;
+
+    struct vkr_device *device;
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   struct vkr_video_transfers transfers;
++#endif
+ };
+ VKR_DEFINE_OBJECT_CAST(command_buffer, VK_OBJECT_TYPE_COMMAND_BUFFER, VkCommandBuffer)
+
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++static inline void
++vkr_video_append(struct vkr_video_transfers *dest, struct vkr_video_transfer transfer)
++{
++   for (unsigned index = 0; index < dest->count; index++) {
++      if (dest->items[index].serial == transfer.serial) {
++         dest->items[index] = transfer;
++         return;
++      }
++   }
++   if (dest->count == VKR_VIDEO_MAX_IMAGES)
++      dest->overflow = true;
++   else
++      dest->items[dest->count++] = transfer;
++}
++
++static inline void
++vkr_video_merge(struct vkr_video_transfers *dest, const struct vkr_command_buffer *source)
++{
++   /* Include executed secondary commands in order and discard old transitions when a command buffer is reset or recorded again. */
++   dest->overflow |= source->transfers.overflow;
++   for (unsigned index = 0; index < source->transfers.count; index++)
++      vkr_video_append(dest, source->transfers.items[index]);
++}
++#endif
++
+ void
+ vkr_context_init_command_pool_dispatch(struct vkr_context *ctx);
+
+diff --git a/src/venus/vkr_device_memory.c b/src/venus/vkr_device_memory.c
+index 789ce5b..7592748 100644
+--- a/src/venus/vkr_device_memory.c
++++ b/src/venus/vkr_device_memory.c
+@@ -24,6 +24,9 @@ static inline int getpagesize(void) {
+ #include "vkr_physical_device.h"
+ #include "vkr_buffer.h"
+ #include "vkr_image.h"
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++#include "vkr_win32_video.h"
++#endif
+
+ static bool
+ vkr_get_fd_info_from_resource_info(struct vkr_context *ctx,
+@@ -600,8 +603,44 @@ vkr_dispatch_vkAllocateMemory(struct vn_dispatch_context *dispatch,
+          return;
+       }
+    }
++#ifdef ENABLE_VIDEO
++   struct vkr_image *video_image = dedicated && dedicated->image ? vkr_image_from_handle(dedicated->image) : NULL;
++   struct vkr_resource *resource = res_info ? vkr_context_get_resource(ctx, res_info->resourceId) : NULL;
++   struct gamer_shared_image *shared = resource && (resource->fd_type == VIRGL_RESOURCE_FD_DMABUF ||
++      resource->fd_type == VIRGL_RESOURCE_FD_OPAQUE) ? (void *)os_win32_owner(resource->u.fd) : NULL;
++   bool video_import = false;
++   if (video_image && !host_memory && (shared || (!res_info && export_info && video_image->video_info.sType))) {
++      video_import = vkr_video_import_backing(dev, video_image, alloc_info, shared,
++                                               &local_import_win32_info) == VK_SUCCESS;
++   }
++   if (shared && !video_import) {
++      if (local_import_win32_info.handle != INVALID_HANDLE_VALUE)
++         CloseHandle(local_import_win32_info.handle);
++      vkr_log("video: incompatible D3D11 texture import");
++      args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      return;
++   }
++#endif
+ #endif
+    struct vkr_device_memory *mem = vkr_device_memory_create_and_add(ctx, args);
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   if (video_import) {
++      if (shared)
++         CloseHandle(local_import_win32_info.handle);
++      local_import_win32_info.handle = INVALID_HANDLE_VALUE;
++      VkImage discard = video_image->video_original;
++      if (mem) {
++         mem->video = video_image->video;
++         InterlockedIncrement(&mem->video->owner.refs);
++      } else {
++         discard = video_image->base.handle.image;
++         video_image->base.handle.image = video_image->video_original;
++         vkr_video_retire(video_image);
++      }
++      dev->proc_table.DestroyImage(dev->base.handle.device, discard, NULL);
++      video_image->video_original = VK_NULL_HANDLE;
++   }
++#endif
+    if (!mem) {
+ #ifdef _WIN32
+       vkr_host_memory_destroy(host_memory);
+@@ -695,6 +734,18 @@ vkr_dispatch_vkGetMemoryResourcePropertiesMESA(
+    }
+
+    vn_replace_vkGetMemoryResourcePropertiesMESA_args_handle(args);
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   if ((res->fd_type == VIRGL_RESOURCE_FD_DMABUF || res->fd_type == VIRGL_RESOURCE_FD_OPAQUE) &&
++       os_win32_owner(res->u.fd)) {
++      VkMemoryWin32HandlePropertiesKHR props = {.sType = VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR};
++      args->ret = dev->GetMemoryWin32HandlePropertiesKHR ? dev->GetMemoryWin32HandlePropertiesKHR(
++         args->device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT,
++         os_get_win32_handle_from_fd(res->u.fd), &props) : VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      if (args->ret != VK_SUCCESS)
++         return;
++      args->pMemoryResourceProperties->memoryTypeBits = props.memoryTypeBits;
++   } else
++#endif
+    if (res->fd_type == VIRGL_RESOURCE_FD_DMABUF) {
+       static const VkExternalMemoryHandleTypeFlagBits handle_type =
+          VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+@@ -760,6 +811,9 @@ vkr_context_init_device_memory_dispatch(struct vkr_context *ctx)
+ void
+ vkr_device_memory_release(struct vkr_device_memory *mem)
+ {
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   gamer_image_release(mem->video);
++#endif
+ #ifdef _WIN32
+    if (mem->host_memory) {
+       mtx_lock(&mem->device->object_mutex);
+@@ -899,6 +953,19 @@ vkr_device_memory_export_blob(struct vkr_device_memory *mem,
+          handle_type == VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT ||
+          (handle_type == VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT &&
+           mem->device->physical_device->dma_buf_shim_active);
++#ifdef ENABLE_VIDEO
++      if (win32_export && mem->video) {
++         HANDLE handle;
++         if (!DuplicateHandle(GetCurrentProcess(), mem->video->texture_handle,
++                              GetCurrentProcess(), &handle, 0, FALSE, DUPLICATE_SAME_ACCESS))
++            return false;
++         fd = os_wrap_owned_handle(handle, &mem->video->owner);
++         if (fd < 0) {
++            CloseHandle(handle);
++            return false;
++         }
++      } else
++#endif
+       if (win32_export && mem->device->GetMemoryWin32HandleKHR) {
+          HANDLE handle = INVALID_HANDLE_VALUE;
+          const VkMemoryGetWin32HandleInfoKHR info = {
+diff --git a/src/venus/vkr_device_memory.h b/src/venus/vkr_device_memory.h
+index 1c8b239..f4e60fc 100644
+--- a/src/venus/vkr_device_memory.h
++++ b/src/venus/vkr_device_memory.h
+@@ -24,6 +24,7 @@ struct vkr_device_memory {
+    struct vkr_device *device;
+ #ifdef _WIN32
+    struct vkr_host_memory *host_memory;
++   struct gamer_shared_image *video;
+ #endif
+
+    bool might_export;
+diff --git a/src/venus/vkr_image.c b/src/venus/vkr_image.c
+index 035de43..09db196 100644
+--- a/src/venus/vkr_image.c
++++ b/src/venus/vkr_image.c
+@@ -9,6 +9,9 @@
+ #include "vkr_device_memory.h"
+ #include "vkr_device.h"
+ #include "vkr_physical_device.h"
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++#include "vkr_win32_video.h"
++#endif
+
+ #ifndef DRM_FORMAT_MOD_LINEAR
+ #define DRM_FORMAT_MOD_LINEAR 0ULL
+@@ -108,6 +111,9 @@ vkr_image_select_host_memory(struct vkr_image *obj, bool host)
+ void
+ vkr_image_release_alternate(struct vkr_device *dev, struct vkr_image *obj)
+ {
++#ifdef ENABLE_VIDEO
++   vkr_video_retire(obj);
++#endif
+    if (!obj->plain_image)
+       return;
+    VkImage other = obj->base.handle.image == obj->plain_image
+@@ -220,6 +226,10 @@ vkr_dispatch_vkCreateImage(struct vn_dispatch_context *dispatch,
+ #ifdef _WIN32
+    if (img && shim_linear)
+       img->dma_buf_shim_linear = true;
++#ifdef ENABLE_VIDEO
++   if (img && dev->physical_device->dma_buf_shim_active && !img->plain_image)
++      vkr_video_candidate(img, args->pCreateInfo);
++#endif
+ #else
+    (void)img;
+ #endif
+diff --git a/src/venus/vkr_image.h b/src/venus/vkr_image.h
+index ed4842b..2c36e98 100644
+--- a/src/venus/vkr_image.h
++++ b/src/venus/vkr_image.h
+@@ -13,6 +13,15 @@ struct vkr_image {
+ #ifdef _WIN32
+    VkImage plain_image;
+    VkImage host_image;
++#ifdef ENABLE_VIDEO
++   VkImageCreateInfo video_info;
++   VkFormat video_formats[4];
++   uint32_t video_count;
++   VkImage video_original;
++   VkSemaphore video_timeline;
++   struct vkr_device *video_device;
++   struct gamer_shared_image *video;
++#endif
+ #endif
+
+
+diff --git a/src/venus/vkr_queue.c b/src/venus/vkr_queue.c
+index b7c4420..42cecce 100644
+--- a/src/venus/vkr_queue.c
++++ b/src/venus/vkr_queue.c
+@@ -16,6 +16,9 @@
+ #include "vkr_context.h"
+ #include "vkr_physical_device.h"
+ #include "vkr_queue_gen.h"
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++#include "vkr_video_submit.h"
++#endif
+
+ static struct vkr_queue *
+ vkr_device_get_any_queue(struct vkr_device *dev)
+@@ -458,6 +461,11 @@ vkr_dispatch_vkQueueSubmit(UNUSED struct vn_dispatch_context *dispatch,
+    struct vkr_queue *queue = vkr_queue_from_handle(args->queue);
+    struct vn_device_proc_table *vk = &queue->device->proc_table;
+
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   struct vkr_video_batch batch = {.legacy = args};
++   args->ret = vkr_video_submit(queue, &batch);
++   return;
++#endif
+    vn_replace_vkQueueSubmit_args_handle(args);
+
+    mtx_lock(&queue->vk_mutex);
+@@ -499,6 +507,11 @@ vkr_dispatch_vkQueueSubmit2(UNUSED struct vn_dispatch_context *dispatch,
+    struct vkr_queue *queue = vkr_queue_from_handle(args->queue);
+    struct vn_device_proc_table *vk = &queue->device->proc_table;
+
++#if defined(_WIN32) && defined(ENABLE_VIDEO)
++   struct vkr_video_batch batch = {.modern = args};
++   args->ret = vkr_video_submit(queue, &batch);
++   return;
++#endif
+    vn_replace_vkQueueSubmit2_args_handle(args);
+
+    mtx_lock(&queue->vk_mutex);
+diff --git a/src/venus/vkr_video_submit.h b/src/venus/vkr_video_submit.h
+new file mode 100644
+index 0000000..9ffabc9
+--- /dev/null
++++ b/src/venus/vkr_video_submit.h
+@@ -0,0 +1,114 @@
++#pragma once
++#include "vkr_command_buffer.h"
++#include "vkr_image.h"
++#include "gamer_shared_image.h"
++
++struct vkr_video_batch {
++   struct vkr_video_transfers transfers;
++   struct vn_command_vkQueueSubmit *legacy;
++   struct vn_command_vkQueueSubmit2 *modern;
++};
++
++/* OUTLINED: vkr_video_submit */
++/* Order the transfers in batch on the actual submitting queue. batch retains the original submit information and fence. */
++static VkResult
++vkr_video_submit(struct vkr_queue *queue, struct vkr_video_batch *batch)
++{
++   /* Resolve the ordered transitions for QueueSubmit and QueueSubmit2 before handle translation and leave unrelated batches unchanged. */
++   struct vkr_video_transfers *transfers = &batch->transfers;
++   struct vn_device_proc_table *vk = &queue->device->proc_table;
++   VkQueue handle = queue->base.handle.queue;
++   VkFence fence;
++   if (batch->legacy) {
++      struct vn_command_vkQueueSubmit *args = batch->legacy;
++      for (uint32_t index = 0; index < args->submitCount; index++) {
++         const VkSubmitInfo *submit = &args->pSubmits[index];
++         for (uint32_t item = 0; item < submit->commandBufferCount; item++)
++            vkr_video_merge(transfers, vkr_command_buffer_from_handle(submit->pCommandBuffers[item]));
++      }
++      vn_replace_vkQueueSubmit_args_handle(args);
++      fence = args->fence;
++   } else {
++      struct vn_command_vkQueueSubmit2 *args = batch->modern;
++      for (uint32_t index = 0; index < args->submitCount; index++) {
++         const VkSubmitInfo2 *submit = &args->pSubmits[index];
++         for (uint32_t item = 0; item < submit->commandBufferInfoCount; item++)
++            vkr_video_merge(transfers, vkr_command_buffer_from_handle(submit->pCommandBufferInfos[item].commandBuffer));
++      }
++      vn_replace_vkQueueSubmit2_args_handle(args);
++      fence = args->fence;
++   }
++   if (transfers->overflow) {
++      vkr_log("video: too many shared images in one submission");
++      return VK_ERROR_OUT_OF_HOST_MEMORY;
++   }
++   struct gamer_shared_image *images[VKR_VIDEO_MAX_IMAGES];
++   VkSemaphore waits[VKR_VIDEO_MAX_IMAGES], signals[VKR_VIDEO_MAX_IMAGES];
++   VkPipelineStageFlags stages[VKR_VIDEO_MAX_IMAGES];
++   uint64_t values[VKR_VIDEO_MAX_IMAGES], next[VKR_VIDEO_MAX_IMAGES];
++   uint32_t wait_count = 0;
++   for (unsigned index = 0; index < transfers->count; index++) {
++      const struct vkr_video_transfer *transfer = &transfers->items[index];
++      struct vkr_image *image = vkr_context_get_object(queue->context, transfer->id);
++      if (!image || image->base.type != VK_OBJECT_TYPE_IMAGE || !image->video ||
++          image->video->serial != transfer->serial || image->video_device != queue->device)
++         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      images[index] = image->video;
++      signals[index] = image->video_timeline;
++   }
++
++   /* Under the queue lock, wait on the GPU for a pending reader before the next write to that same allocation. */
++   VkResult result = VK_SUCCESS;
++   mtx_lock(&queue->vk_mutex);
++   if (transfers->count)
++      AcquireSRWLockExclusive(&gamer_video_lock);
++   for (unsigned index = 0; index < transfers->count; index++) {
++      struct gamer_shared_image *image = images[index];
++      if (image->failed || image->value >= UINT64_MAX - 1) {
++         result = VK_ERROR_DEVICE_LOST;
++         goto done;
++      }
++      if (image->value) {
++         waits[wait_count] = signals[index];
++         stages[wait_count] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
++         values[wait_count++] = image->value;
++      }
++      next[index] = image->value + 1;
++   }
++   if (wait_count) {
++      VkTimelineSemaphoreSubmitInfo timeline = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
++         .waitSemaphoreValueCount = wait_count, .pWaitSemaphoreValues = values};
++      VkSubmitInfo before = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &timeline,
++         .waitSemaphoreCount = wait_count, .pWaitSemaphores = waits, .pWaitDstStageMask = stages};
++      result = vk->QueueSubmit(handle, 1, &before, VK_NULL_HANDLE);
++   }
++
++   /* Signal the shared timeline after the producer releases the image without replacing guest waits, signals or the submission fence. */
++   if (result == VK_SUCCESS) {
++      VkFence original = transfers->count ? VK_NULL_HANDLE : fence;
++      result = batch->legacy ? vk->QueueSubmit(handle, batch->legacy->submitCount, batch->legacy->pSubmits, original)
++                             : vk->QueueSubmit2(handle, batch->modern->submitCount, batch->modern->pSubmits, original);
++   }
++   if (result == VK_SUCCESS && transfers->count) {
++      VkTimelineSemaphoreSubmitInfo timeline = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
++         .signalSemaphoreValueCount = transfers->count, .pSignalSemaphoreValues = next};
++      VkSubmitInfo after = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &timeline,
++         .signalSemaphoreCount = transfers->count, .pSignalSemaphores = signals};
++      result = vk->QueueSubmit(handle, 1, &after, fence);
++   }
++
++done:
++   /* Publish a new release value only after successful submission and invalidate the source on ambiguous ownership or submission failure. */
++   for (unsigned index = 0; index < transfers->count; index++) {
++      if (result == VK_SUCCESS) {
++         images[index]->value = next[index];
++         images[index]->released = transfers->items[index].release;
++      } else {
++         images[index]->failed = true;
++      }
++   }
++   if (transfers->count)
++      ReleaseSRWLockExclusive(&gamer_video_lock);
++   mtx_unlock(&queue->vk_mutex);
++   return result;
++}
+diff --git a/src/venus/vkr_win32_video.h b/src/venus/vkr_win32_video.h
+new file mode 100644
+index 0000000..b841fdb
+--- /dev/null
++++ b/src/venus/vkr_win32_video.h
+@@ -0,0 +1,162 @@
++#pragma once
++#include "gamer_shared_image.h"
++
++/* Keep only creation parameters that can be reproduced without retaining guest pointers. */
++static inline void
++vkr_video_candidate(struct vkr_image *image, const VkImageCreateInfo *info)
++{
++   if (info->imageType != VK_IMAGE_TYPE_2D || info->mipLevels != 1 ||
++       info->arrayLayers != 1 || info->samples != VK_SAMPLE_COUNT_1_BIT ||
++       info->sharingMode != VK_SHARING_MODE_EXCLUSIVE || info->extent.depth != 1 ||
++       (info->format != VK_FORMAT_B8G8R8A8_UNORM && info->format != VK_FORMAT_R8G8B8A8_UNORM) ||
++       (info->flags & ~VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) ||
++       info->initialLayout != VK_IMAGE_LAYOUT_UNDEFINED)
++      return;
++   bool external = false;
++   for (const VkBaseInStructure *item = info->pNext; item; item = item->pNext) {
++      if (item->sType == VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO) {
++         external = ((const VkExternalMemoryImageCreateInfo *)item)->handleTypes != 0;
++      } else if (item->sType == VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO) {
++         const VkImageFormatListCreateInfo *formats = (const void *)item;
++         if (formats->viewFormatCount > ARRAY_SIZE(image->video_formats))
++            return;
++         image->video_count = formats->viewFormatCount;
++         for (unsigned index = 0; index < image->video_count; index++)
++            image->video_formats[index] = formats->pViewFormats[index];
++      } else {
++         return;
++      }
++   }
++   if (external) {
++      image->video_info = *info;
++      image->video_info.pNext = NULL;
++      image->video_info.tiling = VK_IMAGE_TILING_LINEAR;
++      image->video_info.queueFamilyIndexCount = 0;
++      image->video_info.pQueueFamilyIndices = NULL;
++   }
++}
++
++/* OUTLINED: vkr_video_retire */
++/* Release the shared backing of image when its last owner finishes. */
++static inline void
++vkr_video_retire(struct vkr_image *image)
++{
++   /* Remove the destroyed image from lookup without invalidating references held by other devices or pending GPU work. */
++   if (!image->video)
++      return;
++   struct vkr_device *device = image->video_device;
++   /* Retire outstanding operations before releasing the last texture and semaphore, including on device loss or disconnect. */
++   device->proc_table.DestroySemaphore(device->base.handle.device, image->video_timeline, NULL);
++   image->video_timeline = VK_NULL_HANDLE;
++   gamer_image_release(image->video);
++   image->video = NULL;
++}
++
++/* OUTLINED: vkr_video_import_backing */
++/* Bind a dedicated image to shared storage. device owns image and allocation describes the guest memory request. */
++static inline VkResult
++vkr_video_import_backing(struct vkr_device *device, struct vkr_image *image,
++                         VkMemoryAllocateInfo *allocation, struct gamer_shared_image *existing,
++                         VkImportMemoryWin32HandleInfoKHR *import)
++{
++   /* At image creation, check external 2D RGB format, flags, usage, tiling and the adapter LUID before selecting the D3D11 texture handle type. */
++   VkImageCreateInfo info = image->video_info;
++   VkDevice handle = device->base.handle.device;
++   struct vkr_physical_device *physical = device->physical_device;
++   VkPhysicalDevice gpu = physical->base.handle.physical_device;
++   VkPhysicalDeviceIDProperties id = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
++   VkPhysicalDeviceProperties2 props = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &id};
++   uint64_t adapter;
++   if (!info.sType || image->video || !device->ImportSemaphoreWin32HandleKHR ||
++       !device->GetMemoryWin32HandlePropertiesKHR || !gamer_video_adapter(&adapter))
++      return VK_ERROR_FEATURE_NOT_PRESENT;
++   physical->proc_table.GetPhysicalDeviceProperties2(gpu, &props);
++   if (!id.deviceLUIDValid || memcmp(id.deviceLUID, &adapter, sizeof(adapter)))
++      return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++
++   /* Preserve ordinary Vulkan backing for unrelated images and never label that backing as a direct video source. */
++   const VkExternalMemoryHandleTypeFlagBits type = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT;
++   VkImageFormatListCreateInfo formats = {.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO,
++       .viewFormatCount = image->video_count, .pViewFormats = image->video_formats};
++   VkPhysicalDeviceExternalImageFormatInfo external = {
++       .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
++       .pNext = image->video_count ? &formats : NULL, .handleType = type};
++   VkPhysicalDeviceImageFormatInfo2 query = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
++       .pNext = &external, .type = info.imageType, .format = info.format, .usage = info.usage,
++       .tiling = info.tiling, .flags = info.flags};
++   VkExternalImageFormatProperties support = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
++   VkImageFormatProperties2 result = {.sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2, .pNext = &support};
++   if (physical->proc_table.GetPhysicalDeviceImageFormatProperties2(gpu, &query, &result) != VK_SUCCESS ||
++       !(support.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) ||
++       !(support.externalMemoryProperties.compatibleHandleTypes & type) ||
++       info.extent.width > result.imageFormatProperties.maxExtent.width ||
++       info.extent.height > result.imageFormatProperties.maxExtent.height)
++      return VK_ERROR_FORMAT_NOT_SUPPORTED;
++
++   /* Match the dedicated allocation to the image requirements and the NT handle memory types before importing on the same adapter. */
++   bool bgra = info.format == VK_FORMAT_B8G8R8A8_UNORM;
++   struct gamer_shared_image *shared = existing;
++   if (shared) {
++      if (shared->adapter != adapter || shared->width != info.extent.width ||
++          shared->height != info.extent.height || shared->bgra != bgra)
++         return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++      InterlockedIncrement(&shared->owner.refs);
++   } else {
++      shared = gamer_video_create_image(info.extent.width, info.extent.height, bgra);
++      if (!shared)
++         return VK_ERROR_FEATURE_NOT_PRESENT;
++   }
++   VkImage alternate = VK_NULL_HANDLE;
++   VkSemaphore timeline = VK_NULL_HANDLE;
++   VkExternalMemoryImageCreateInfo typed = {.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO,
++       .pNext = external.pNext, .handleTypes = type};
++   info.pNext = &typed;
++   VkMemoryWin32HandlePropertiesKHR bits = {.sType = VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR};
++   if (device->GetMemoryWin32HandlePropertiesKHR(handle, type, shared->texture_handle, &bits) != VK_SUCCESS ||
++       device->proc_table.CreateImage(handle, &info, NULL, &alternate) != VK_SUCCESS)
++      goto fail;
++   VkMemoryRequirements requirements;
++   device->proc_table.GetImageMemoryRequirements(handle, alternate, &requirements);
++   VkImageSubresource plane = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT};
++   VkSubresourceLayout original, replacement;
++   device->proc_table.GetImageSubresourceLayout(handle, image->base.handle.image, &plane, &original);
++   device->proc_table.GetImageSubresourceLayout(handle, alternate, &plane, &replacement);
++   if (requirements.size != allocation->allocationSize || original.offset != replacement.offset ||
++       original.rowPitch != replacement.rowPitch ||
++       !(requirements.memoryTypeBits & bits.memoryTypeBits & (1u << allocation->memoryTypeIndex)))
++      goto fail;
++
++   /* Carry the texture identity through duplicate tokens and Venus imports so the compositor can write the capture allocation. */
++   VkSemaphoreTypeCreateInfo kind = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
++       .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE};
++   VkSemaphoreCreateInfo create = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &kind};
++   if (device->proc_table.CreateSemaphore(handle, &create, NULL, &timeline) != VK_SUCCESS)
++      goto fail;
++   VkImportSemaphoreWin32HandleInfoKHR fence = {.sType = VK_STRUCTURE_TYPE_IMPORT_SEMAPHORE_WIN32_HANDLE_INFO_KHR,
++       .semaphore = timeline, .handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT,
++       .handle = shared->fence_handle};
++   if (device->ImportSemaphoreWin32HandleKHR(handle, &fence) != VK_SUCCESS)
++      goto fail;
++   VkBaseInStructure *prev = vkr_find_prev_struct(allocation, VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO);
++   if (prev)
++      prev->pNext = prev->pNext->pNext;
++   if (!existing) {
++      *import = (VkImportMemoryWin32HandleInfoKHR){.sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_WIN32_HANDLE_INFO_KHR,
++          .pNext = allocation->pNext, .handle = shared->texture_handle};
++      allocation->pNext = import;
++   }
++   import->handleType = type;
++   image->video = shared;
++   image->video_device = device;
++   image->video_timeline = timeline;
++   image->video_original = image->base.handle.image;
++   image->base.handle.image = alternate;
++   return VK_SUCCESS;
++
++fail:
++   /* Unwind partial imports on failure and never close a handle still in use by another view. */
++   if (timeline) device->proc_table.DestroySemaphore(handle, timeline, NULL);
++   if (alternate) device->proc_table.DestroyImage(handle, alternate, NULL);
++   gamer_image_release(shared);
++   return VK_ERROR_INVALID_EXTERNAL_HANDLE;
++}
+diff --git a/src/virgl_direct_video.h b/src/virgl_direct_video.h
+new file mode 100644
+index 0000000..6f5f3c0
+--- /dev/null
++++ b/src/virgl_direct_video.h
+@@ -0,0 +1,42 @@
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++
++#define VIRGL_DIRECT_VIDEO_VERSION 1u
++#define VIRGL_DIRECT_VIDEO_WORDS 13u
++
++/* All coordinates are exclusive at the right and bottom edges. */
++struct gamer_video_request {
++   uint32_t version, codec, source, target;
++   uint32_t left, top, right, bottom;
++   uint32_t width, height;
++   uint32_t matrix, input_range, output_range;
++};
++_Static_assert(sizeof(struct gamer_video_request) == VIRGL_DIRECT_VIDEO_WORDS * sizeof(uint32_t),
++               "direct video wire size");
++
++static inline bool
++virgl_direct_video_decode(bool negotiated, const uint32_t *words, uint32_t length,
++                          struct gamer_video_request *request)
++{
++   if (!negotiated || length != VIRGL_DIRECT_VIDEO_WORDS || !words ||
++       words[0] != VIRGL_DIRECT_VIDEO_VERSION)
++      return false;
++   memcpy(request, words, sizeof(*request));
++   return true;
++}
++
++static inline bool
++virgl_direct_video_valid(const struct gamer_video_request *request,
++                         uint32_t source_width, uint32_t source_height,
++                         uint32_t target_width, uint32_t target_height)
++{
++   return request->version == VIRGL_DIRECT_VIDEO_VERSION && request->codec &&
++          request->source && request->target && request->left < request->right &&
++          request->top < request->bottom && request->right <= source_width &&
++          request->bottom <= source_height && request->width && request->height &&
++          request->width <= target_width && request->height <= target_height &&
++          !((request->width | request->height) & 1) && request->matrix == 1 &&
++          request->input_range == 2 && (request->output_range == 1 || request->output_range == 2);
++}
+diff --git a/src/virgl_hw.h b/src/virgl_hw.h
+index 078da7d..d5b10f5 100644
+--- a/src/virgl_hw.h
++++ b/src/virgl_hw.h
+@@ -628,6 +628,7 @@ enum virgl_formats {
+ #define VIRGL_CAP_V2_MIRROR_CLAMP_TO_EDGE (1u << 16)
+ #define VIRGL_CAP_V2_MIRROR_CLAMP         (1u << 17)
+ #define VIRGL_CAP_V2_RESOURCE_LAYOUT      (1u << 18)
++#define VIRGL_CAP_V2_DIRECT_VIDEO (1u << 20)
+
+ /* virgl bind flags - these are compatible with mesa 10.5 gallium.
+  * but are fixed, no other should be passed to virgl either.
+diff --git a/src/virgl_protocol.h b/src/virgl_protocol.h
+index 1df10a4..a43a722 100644
+--- a/src/virgl_protocol.h
++++ b/src/virgl_protocol.h
+@@ -144,6 +144,8 @@ enum virgl_context_cmd {
+
+    VIRGL_CCMD_CLEAR_SURFACE,
+    VIRGL_CCMD_GET_PIPE_RESOURCE_LAYOUT,
++   VIRGL_CCMD_QUERY_GBM_FORMAT_MODIFIER,
++   VIRGL_CCMD_DIRECT_VIDEO = 65,
+
+    VIRGL_MAX_COMMANDS
+ };
+diff --git a/src/vrend/gamer_shared_image.c.inc b/src/vrend/gamer_shared_image.c.inc
+new file mode 100644
+index 0000000..db69b96
+--- /dev/null
++++ b/src/vrend/gamer_shared_image.c.inc
+@@ -0,0 +1,71 @@
++#include "gamer_shared_image.h"
++
++SRWLOCK gamer_video_lock = SRWLOCK_INIT;
++static LONG64 video_serial;
++
++bool gamer_video_adapter(uint64_t *adapter)
++{
++    IDXGIDevice *device = NULL;
++    IDXGIAdapter *gpu = NULL;
++    DXGI_ADAPTER_DESC desc;
++    if (!g_vid.initialized || !g_vid.device ||
++        FAILED(ID3D11Device_QueryInterface(g_vid.device, &IID_IDXGIDevice, (void **)&device)))
++        return false;
++    HRESULT hr = IDXGIDevice_GetAdapter(device, &gpu);
++    IDXGIDevice_Release(device);
++    if (FAILED(hr))
++        return false;
++    hr = IDXGIAdapter_GetDesc(gpu, &desc);
++    IDXGIAdapter_Release(gpu);
++    if (FAILED(hr))
++        return false;
++    memcpy(adapter, &desc.AdapterLuid, sizeof(*adapter));
++    return true;
++}
++
++static void gamer_destroy_shared_image(struct os_handle_owner *owner)
++{
++    struct gamer_shared_image *image = (struct gamer_shared_image *)owner;
++    if (image->fence_handle) CloseHandle(image->fence_handle);
++    if (image->texture_handle) CloseHandle(image->texture_handle);
++    if (image->fence) ID3D11Fence_Release(image->fence);
++    if (image->texture) ID3D11Texture2D_Release(image->texture);
++    free(image);
++}
++
++struct gamer_shared_image *gamer_video_create_image(uint32_t width, uint32_t height, bool bgra)
++{
++    struct gamer_shared_image *image = calloc(1, sizeof(*image));
++    ID3D11Device5 *device = NULL;
++    IDXGIResource1 *resource = NULL;
++    if (!image)
++        return NULL;
++    image->owner = (struct os_handle_owner){1, gamer_destroy_shared_image};
++    image->width = width;
++    image->height = height;
++    image->bgra = bgra;
++    image->serial = InterlockedIncrement64(&video_serial);
++    const D3D11_TEXTURE2D_DESC desc = {
++        .Width = width, .Height = height, .MipLevels = 1, .ArraySize = 1,
++        .Format = bgra ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM,
++        .SampleDesc.Count = 1, .Usage = D3D11_USAGE_DEFAULT,
++        .BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
++        .MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
++    };
++    bool ok = gamer_video_adapter(&image->adapter) &&
++        SUCCEEDED(ID3D11Device_QueryInterface(g_vid.device, &IID_ID3D11Device5, (void **)&device)) &&
++        SUCCEEDED(ID3D11Device_CreateTexture2D(g_vid.device, &desc, NULL, &image->texture)) &&
++        SUCCEEDED(ID3D11Texture2D_QueryInterface(image->texture, &IID_IDXGIResource1, (void **)&resource)) &&
++        SUCCEEDED(IDXGIResource1_CreateSharedHandle(resource, NULL,
++                  DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, NULL, &image->texture_handle)) &&
++        SUCCEEDED(ID3D11Device5_CreateFence(device, 0, D3D11_FENCE_FLAG_SHARED,
++                  &IID_ID3D11Fence, (void **)&image->fence)) &&
++        SUCCEEDED(ID3D11Fence_CreateSharedHandle(image->fence, NULL, GENERIC_ALL, NULL, &image->fence_handle));
++    if (resource) IDXGIResource1_Release(resource);
++    if (device) ID3D11Device5_Release(device);
++    if (!ok) {
++        gamer_image_release(image);
++        return NULL;
++    }
++    return image;
++}
+diff --git a/src/vrend/virgl_video_win32.c b/src/vrend/virgl_video_win32.c
+index 01f4a0c..de52c16 100644
+--- a/src/vrend/virgl_video_win32.c
++++ b/src/vrend/virgl_video_win32.c
+@@ -420,6 +420,8 @@ static struct {
+     bool          mf_com_initialized;
+ } g_vid;
+
++#include "gamer_shared_image.c.inc"
++
+ /* Forward decls for the encode helpers defined much further down. We keep
+  * the encode implementation in one contiguous block at the bottom of the
+  * file so the decoder path can ignore it, but fill_caps / create_codec /
+diff --git a/src/vrend/vrend_decode.c b/src/vrend/vrend_decode.c
+index 7774a25..b8ad2cb 100644
+--- a/src/vrend/vrend_decode.c
++++ b/src/vrend/vrend_decode.c
+@@ -2031,6 +2031,8 @@ static const vrend_decode_callback decode_table[VIRGL_MAX_COMMANDS] = {
+    [VIRGL_CCMD_END_FRAME] = vrend_unsupported,
+ #endif
+    [VIRGL_CCMD_GET_PIPE_RESOURCE_LAYOUT] = vrend_decode_get_pipe_resource_layout,
++   [VIRGL_CCMD_QUERY_GBM_FORMAT_MODIFIER] = vrend_unsupported,
++   [VIRGL_CCMD_DIRECT_VIDEO] = vrend_unsupported,
+ };
+
+ static void dump_command_stream_to_file(const void *buffer, size_t size)
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index 37b40b9..6570cc3 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -62,6 +62,9 @@
+ #include "virglrenderer.h"
+ #include "virgl_protocol.h"
+
++#ifdef _WIN32
++#include "gamer_shared_image.h"
++#endif
+ #include "util/os_file.h"
+
+ #ifdef _WIN32
+@@ -9246,6 +9249,11 @@ void vrend_renderer_resource_destroy(struct vrend_resource *res)
+
+    if (has_bit(res->storage_bits, VREND_STORAGE_GL_MEMOBJ)) {
+       glDeleteMemoryObjectsEXT(1, &res->memobj);
++#ifdef _WIN32
++      if (res->memory_handle)
++         CloseHandle(res->memory_handle);
++      gamer_image_release(res->video_source);
++#endif
+    }
+
+ #ifdef ENABLE_GBM
+@@ -13955,11 +13963,15 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+          glMemoryObjectParameterivEXT(mem_object,
+                                       GL_DEDICATED_MEMORY_OBJECT_EXT,
+                                       &params);
++         /* Give each GL view a separate handle and keep the handle open until the view and memory object are released. */
++         gr->video_source = (void *)os_win32_owner(fd);
++         if (gr->video_source)
++            InterlockedIncrement(&gr->video_source->owner.refs);
++         gr->memory_handle = dup_handle;
+          glImportMemoryWin32HandleEXT(mem_object, res->map_size,
+-                                      GL_HANDLE_TYPE_OPAQUE_WIN32_EXT,
++                                      gr->video_source ? GL_HANDLE_TYPE_D3D11_IMAGE_EXT : GL_HANDLE_TYPE_OPAQUE_WIN32_EXT,
+                                       dup_handle);
+          os_close_fd(fd);
+-         (void)dup_handle; /* ownership transferred to the memory object */
+ #else
+          if (!has_feature(feat_memory_object_fd)) {
+             if (fd >= 0) os_close_fd(fd);
+@@ -13983,6 +13995,10 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+          GLsizei width = (GLsizei)args->width;
+          GLsizei height = (GLsizei)args->height;
+          GLsizei pitch_width = vrend_import_pitch_width(gr, args, res->map_size);
++#ifdef _WIN32
++         if (gr->video_source)
++            pitch_width = width;
++#endif
+          if (pitch_width > width) {
+             /* GL_EXT_memory_object has no row pitch, so a linear texture
+              * uses the GL driver's own pitch, which can differ from the one
+diff --git a/src/vrend/vrend_renderer.h b/src/vrend/vrend_renderer.h
+index c4ef586..8a22f9d 100644
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -111,6 +111,10 @@ struct vrend_resource {
+    uint64_t size;
+    GLbitfield buffer_storage_flags;
+    GLuint memobj;
++#ifdef _WIN32
++   void *memory_handle;
++   struct gamer_shared_image *video_source;
++#endif
+    /* Imported memory whose row pitch GL cannot express: a texture as wide as
+     * the pitch views the memory, and gl_id holds a copy of its visible part,
+     * refreshed before each read. */
