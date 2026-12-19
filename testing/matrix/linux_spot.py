@@ -4,7 +4,9 @@ import argparse
 import base64
 import gzip
 import hashlib
+import io
 import json
+import tarfile
 import lzma
 import math
 import os
@@ -71,6 +73,7 @@ parser.add_argument('--project', required=True)
 parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
 parser.add_argument('--cage', type=Path, metavar='BINARY', help='Test the pinned amd64 Cage build on shared image 27 instead of device-only checks.')
 parser.add_argument('--client', type=Path, metavar='PROBE', help='Pair the stock amd64 reference client and verify two isolated sessions.')
+parser.add_argument('--endpoint', type=Path, metavar='BUILDS', help='Run the reviewed amd64 agent and signed integration test against two isolated systemd boots.')
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--budget', action='store_true', help='Show the local ledger without provisioning or contacting Google Cloud.')
 mode.add_argument('--prepare', action='store_true', help='Build and validate the startup payload without using Google Cloud.')
@@ -80,7 +83,9 @@ options = parser.parse_args()
 if not re.fullmatch('[a-z][a-z0-9-]{4,28}[a-z0-9]', options.project):
     parser.error('Specify the authorized project ID.')
 
-# Only the pinned public client can travel through instance metadata. Never send a user fixture.
+# Transfer only reviewed test builds. Never send a user fixture or an agent state directory.
+if options.endpoint and not options.client:
+    parser.error('--endpoint requires --client PROBE and --cage BINARY')
 parts = []
 if options.client:
     if not options.cage:
@@ -89,6 +94,21 @@ if options.client:
     client_digest = hashlib.sha256(client).hexdigest()
     if client_digest != '44173458c22074eba0ec69587ad20c157eaa1a2fb21a550e6232a2381080818c':
         parser.error('Expected the reviewed amd64 punktfunk-probe 0.49.0 build.')
+    if options.endpoint:
+        bundle = io.BytesIO()
+        with tarfile.open(fileobj=bundle, mode='w') as archive:
+            for filename, expected in [('agent', 'af05ac4273357fe1b982576895d77c89bd0adf18a82efe9ad608397853b2f61b'),
+                                       ('integration', 'd1c93b3f02d9f305279b9eec19b004c8d3d029d7adef04219a50d55c4a4e92d7'),
+                                       ('punktfunk-probe', client_digest)]:
+                payload = client if filename == 'punktfunk-probe' else (options.endpoint / filename).read_bytes()
+                if hashlib.sha256(payload).hexdigest() != expected:
+                    parser.error('Unreviewed Linux endpoint build: ' + filename)
+                info = tarfile.TarInfo(filename)
+                info.size = len(payload)
+                info.mode = 0o755
+                archive.addfile(info, io.BytesIO(payload))
+        client = bundle.getvalue()
+        client_digest = hashlib.sha256(client).hexdigest()
     encoded = base64.b64encode(lzma.compress(client))
     # One metadata value is limited to 256 KiB. Replace it only when the VM requests the next part.
     size = 240 * 1024
@@ -108,6 +128,15 @@ if options.cage:
     part = {'url': 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-27/gamer-amd64-rootfs.qcow2.part00',
             'sha256': '4c130d708587e37f4f6153d90556cd99f35fdca0998449d35b91cb2a685cbf0d'}
     desktop = Path(__file__).with_name('linux-cage.sh').read_text()
+    if options.endpoint:
+        repository = Path(__file__).resolve().parents[2]
+        endpoint = Path(__file__).with_name('linux-endpoint.sh').read_text()
+        for filename in ('hosts/linux/endpoint.py', 'hosts/linux/gamer-linux@.service',
+                         'procedures/dist/boot.py', 'procedures/dist/shutdown.py'):
+            data = (repository / filename).read_bytes()
+            endpoint = endpoint.replace('@' + Path(filename).name + '@', base64.b64encode(gzip.compress(data, mtime=0)).decode('ascii'))
+        desktop = desktop.replace('# ENDPOINT_TRIAL', endpoint)
+        desktop = desktop.replace('desktop/usr/bin/punktfunk-probe', 'endpoint.tar')
     desktop = desktop.replace('CLIENT_PARTS', str(len(parts)))
     if parts:
         for label, filename in [('CLIENT', 'linux-client.sh'), ('GAME', 'linux-game.py')]:
@@ -254,7 +283,10 @@ with reservations.open('r' if options.budget else 'a+') as ledger, tempfile.Temp
 if options.cage:
     required = ('isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass',
                 'pipewire=pass', 'desktop=pass', 'desktop exit=0')
-    if options.client:
+    if options.endpoint:
+        required = ('agent=pass', 'client=pass', 'input=pass', 'audio=pass', 'decode=pass', 'desktop exit=0') * 2
+        required += ('save=pass', 'restore=pass', 'teardown=pass')
+    elif options.client:
         required += ('client=pass', 'input=pass', 'audio=pass', 'decode=pass')
         # Both desktops must pass independently. One successful phase cannot supply both sets of markers.
         required = required * 2 + ('save=pass', 'restore=pass', 'teardown=pass')

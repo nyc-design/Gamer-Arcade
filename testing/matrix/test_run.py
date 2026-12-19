@@ -295,13 +295,31 @@ class MatrixTests(unittest.TestCase):
                     runpy.run_path(str(script))
                 self.assertNotIn('settled', next(Path(failed).rglob('reservations')).read_text())
 
+    def test_endpoint_requires_a_client_and_reviewed_builds_before_reserving(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199',
+                     '--endpoint', str(script.parent)]
+        with (patch.object(sys, 'argv', arguments), patch('sys.stderr', new_callable=io.StringIO),
+              patch.object(subprocess, 'run') as command):
+            with self.assertRaises(SystemExit) as rejected:
+                runpy.run_path(str(script))
+            self.assertEqual(rejected.exception.code, 2)
+            arguments.extend(['--client', str(script), '--cage', str(script)])
+            with (patch.object(Path, 'read_bytes', return_value=b'unreviewed'), patch('hashlib.sha256') as digest,
+                  self.assertRaises(SystemExit) as rejected):
+                digest.return_value.hexdigest.side_effect = [
+                    '44173458c22074eba0ec69587ad20c157eaa1a2fb21a550e6232a2381080818c', 'invalid']
+                runpy.run_path(str(script))
+            self.assertEqual(rejected.exception.code, 2)
+            command.assert_not_called()
+
     def test_fast_scope_and_resume(self):
         cases = list(run.select_cases('fast', run.FAST, set()))
         self.assertEqual(len(cases), 8)
         self.assertEqual(len({case['pair_id'] for case in cases}), 8)
         first = cases[0]
-        self.assertTrue(first['pair_id'].startswith('21-mesa1-'))
-        frozen = first['pair_id'].replace('21-mesa1-', '21-loopback1-')
+        self.assertTrue(first['pair_id'].startswith('21-endpoint1-'))
+        frozen = first['pair_id'].replace('21-endpoint1-', '21-mesa1-')
         self.assertEqual(list(run.select_cases('fast', run.FAST, {(frozen, 1)})), cases)
         self.assertEqual(list(run.select_cases('fast', run.FAST, {(first['pair_id'], 1)})), cases[1:])
         self.assertEqual({case['requested_api'] for case in cases if case['fixture_id'] == 'eden'}, {'vulkan'})

@@ -66,6 +66,7 @@ ln -s libnvidia-allocator.so.1 desktop/usr/lib/nvidia-drm_gbm.so
 render=(/dev/dri/renderD*)
 test "${#render[@]}" = 1 && test -c "${render[0]}" || exit 1
 chmod 755 "$payload"
+# ENDPOINT_TRIAL
 for phase in "${phases[@]}"; do
 if [[ $phase != spike ]]; then
     storage=(--bind "$payload/saves" /run/saves --setenv GAMER_TRIAL "$phase")

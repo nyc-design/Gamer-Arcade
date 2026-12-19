@@ -6,10 +6,16 @@ trap 'jobs -pr | xargs -r kill 2>/dev/null || true' EXIT
 trap 'echo "trial failed=$stage line=$LINENO"' ERR
 stage=host
 export PUNKTFUNK_ENCODER=nvenc
-punktfunk-host serve >/tmp/host.log 2>&1 &
-host=$!
+if [[ ${GAMER_MANAGED_TEST:-} ]]; then
+    export PATH=/run/desktop/bin:$PATH
+    export LD_LIBRARY_PATH=/run/desktop/lib
+    systemctl --user is-active --quiet punktfunk-host.service
+else
+    punktfunk-host serve >/tmp/host.log 2>&1 &
+    host=$!
+fi
 for attempt in {1..100}; do
-    kill -0 "$host"
+    if [[ ${host:-} ]]; then kill -0 "$host"; fi
     if punktfunk-host ctl pair status >/dev/null 2>&1; then break; fi
     sleep 0.1
 done
@@ -42,6 +48,9 @@ tone=$!
 wait "$probe"
 test -s /tmp/stream.h265
 stage=hardware
+if [[ ${GAMER_MANAGED_TEST:-} ]]; then
+    journalctl --user-unit=punktfunk-host.service -b --no-pager >/tmp/host.log
+fi
 grep -q 'NVENC CUDA session ready' /tmp/host.log
 grep -q 'capturing the compositor output directly' /tmp/host.log
 echo client=pass
@@ -79,8 +88,10 @@ if len(frames) < 120 * stride or visible < 12 or len(positions) < 3:
 PICTURE
 echo decode=pass
 stage=shutdown
-kill -INT "$host"
-wait "$host"
+if [[ ${host:-} ]]; then
+    kill -INT "$host"
+    wait "$host"
+fi
 stage=progress
 test -s "$HOME/.played"
 test -e /tmp/audio-ok

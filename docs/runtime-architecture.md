@@ -10,16 +10,24 @@ The [Arcade API contract](../contract/README.md) separates the backend's session
 |---|---|---|
 | Apple silicon | OmacVM's patched QEMU boots arm64 Linux. | Venus forwards Vulkan to KosmicKrisp on Metal. Video uses VideoToolbox. |
 | Windows x86-64 | The Windows QEMU fork boots amd64 Linux. | Venus forwards Vulkan to the host driver. Video uses Media Foundation. |
-| Linux | The [isolated amd64 trial](test-matrix.md#linux-spot-prerequisites) mounts the shared image read-only under the host kernel. The agent still checks an existing user session. | A Tesla T4 passed native GPU readback and direct hardware HEVC capture. This does not establish support for other hosts. |
+| Linux | The [host service](#linux-endpoint) boots the shared root read-only under the host kernel. The agent connects to the isolated user manager over SSH. | The separate Cage trial verified direct hardware capture on a Tesla T4, not general host coverage. |
 
 In the VMs a boot probe tests buffer sharing with Zink (OpenGL over Vulkan). The fallback is virgl. VA-API video stays on virgl in either case. A successful probe does not certify complete GPU functionality. Do not select drivers by application, machine or vendor. Keep hardware encoding vendor-neutral, without CPU frame copies or software fallback.
 
 ## Session boundary
 
-1. The backend selects a [release manifest](release-manifest.md). Host procedures check resources and prepare the environment. The agent reaches the VM over SSH or uses the local Linux transport.
+1. The backend selects a [release manifest](release-manifest.md) for a VM. Host procedures check resources and prepare the environment. The agent uses pinned SSH for both VM and Linux endpoints.
 2. The session WebDAV supplies applications, games, tools and user files. The guest mounts it with rclone, caches packages and applies configuration. Do not install emulators on the host or bake them into the image.
 3. Unmodified Punktfunk provides virtual displays, input, capture and streaming. Hyprland composites windows. Optional OpenGL and Vulkan passes shade the game picture, not the entire desktop.
 4. Stop the application, flush pending writes before unmounting, then shut down the environment. Verify saves by reopening them in a new session.
+
+## Linux endpoint
+
+The Linux host needs systemd, `systemd-nspawn` from `systemd-container`, OpenSSH, Python 3.12, `qemu-nbd`, a reserved NBD device and a dedicated GPU. The shared image already includes systemd, SSH, `uv` and the gamer user. The [service](../hosts/linux/gamer-linux@.service) uses a private user mapping and a host-only management link. It does not join a tailnet or provide general Internet access. This is an integration path for prepared hosts, not an installer for arbitrary desktops.
+
+The administrator installs `endpoint.py` and `cage-session.sh` in `/usr/lib/gamer-linux` and the service template in `/etc/systemd/system`. Register the public half of the agent's Ed25519 `linux-key` in `/etc/gamer-linux/<uid>/client.pub`. Grant that account only start and stop of `gamer-linux@<uid>.service`, never arbitrary systemd commands. The [disposable test](../testing/matrix/linux-endpoint.sh) shows the exact policy and file layout. Do not copy its test credentials, reserved device numbers or address choices onto another host.
+
+The same root-owned configuration folder holds `host.json`. Set `uid_base` to the start of an unused aligned 65,536-ID range. Reserve an unused IPv4 link-local `/30` for `management_subnet`, a dedicated `nbd` index, and `devices` for the selected GPU. Set `image_version` and `sha256` from the trusted shared release. Place `rootfs.qcow2` and the matching read-only `desktop` tree in `/var/lib/gamer-linux/<uid>`. The desktop tree provides Cage, its libraries and the host GPU manifests. Only `state` persists as writable session storage. Never let the agent or an application supply those installation files.
 
 ## Development rule
 

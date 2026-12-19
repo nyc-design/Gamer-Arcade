@@ -33,6 +33,8 @@ pub struct Config {
 pub struct EnvironmentDescriptor {
     pub boot_id: String,
     pub transport: Transport,
+    /// The host service invocation that owns this Linux environment. VM descriptors omit it.
+    pub linux_instance: Option<String>,
     pub host: Option<String>,
     pub port: Option<u16>,
     pub user: Option<String>,
@@ -53,7 +55,6 @@ fn default_environment_state_dir() -> String {
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Transport {
-    Local,
     Ssh,
 }
 
@@ -117,7 +118,23 @@ impl StateDir {
 
     /// Returns `None` when the environment is not running or the descriptor cannot be read.
     pub fn load_environment(&self) -> Option<EnvironmentDescriptor> {
-        read_json(&self.environment_file()).ok().flatten()
+        let descriptor: EnvironmentDescriptor = read_json(&self.environment_file()).ok()??;
+        if descriptor.linux_instance.is_some() {
+            #[cfg(target_os = "linux")]
+            {
+                // A stopped or replaced service must invalidate the descriptor even after an agent restart.
+                let uid = unsafe { libc::getuid() };
+                let path = PathBuf::from(format!("/run/gamer-linux-{uid}/endpoint.json"));
+                let mut active: EnvironmentDescriptor = read_json(&path).ok()??;
+                active.identity_file = descriptor.identity_file.clone();
+                if active != descriptor {
+                    return None;
+                }
+            }
+            #[cfg(not(target_os = "linux"))]
+            return None;
+        }
+        Some(descriptor)
     }
 }
 

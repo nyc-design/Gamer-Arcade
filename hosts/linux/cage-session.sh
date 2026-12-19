@@ -1,8 +1,18 @@
 #!/bin/bash
-# Trial only. Run inside a fresh image namespace, never in a host login session.
+# Run inside a fresh image namespace, never in a host login session.
 set -euo pipefail
 umask 077
-if [[ $EUID != 1000 || -w /usr || -n ${WAYLAND_DISPLAY:-}${DISPLAY:-}${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+bus=(dbus-run-session --)
+if [[ ${1:-} == --systemd ]]; then
+    shift
+    test -f /run/systemd/container && grep -qx systemd-nspawn /run/systemd/container || exit 1
+    test -S /run/user/1000/bus
+    bus=()
+    export GAMER_MANAGED_DESKTOP=1
+elif [[ -n ${DBUS_SESSION_BUS_ADDRESS:-} ]]; then
+    exit 1
+fi
+if [[ $EUID != 1000 || -w /usr || -n ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]]; then
     echo 'Expected the isolated gamer account, a read-only image and no existing desktop.' >&2
     exit 1
 fi
@@ -10,7 +20,7 @@ if [[ $# == 0 || $HOME != /home/gamer || $XDG_RUNTIME_DIR != /run/user/1000 ]]; 
     echo 'Provide a session command and private gamer home and runtime directories.' >&2
     exit 1
 fi
-mkdir -m 700 "$XDG_RUNTIME_DIR" "$HOME/.cache" "$HOME/.local"
+mkdir -p -m 700 "$XDG_RUNTIME_DIR" "$HOME/.cache" "$HOME/.local"
 render_nodes=(/dev/dri/renderD*)
 if [[ ${#render_nodes[@]} != 1 || ! -c ${render_nodes[0]} ]]; then
     echo 'The isolated session requires exactly one GPU render node.' >&2
@@ -22,7 +32,7 @@ export WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_HEADLESS_OUTPUTS=1
 export WLR_RENDER_DRM_DEVICE=${render_nodes[0]}
 export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland
 # Cage watches a pipe held by its immediate child. Do not let desktop services inherit the write end.
-exec dbus-run-session -- cage -- python3 -c '
+exec "${bus[@]}" cage -- python3 -c '
 import subprocess, sys
 sys.exit(subprocess.call(["bash", "-s", "--", *sys.argv[1:]], close_fds=True))' "$@" <<'NESTED'
 set -euo pipefail
@@ -30,9 +40,11 @@ test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 echo 'cage=pass'
 unset DISPLAY WLR_BACKENDS WLR_RENDERER WLR_HEADLESS_OUTPUTS WLR_RENDER_DRM_DEVICE
 trap 'jobs -pr | xargs -r kill 2>/dev/null || true' EXIT
-pipewire &
-wireplumber &
-pipewire-pulse &
+if [[ ! ${GAMER_MANAGED_DESKTOP:-} ]]; then
+    pipewire &
+    wireplumber &
+    pipewire-pulse &
+fi
 Hyprland &
 compositor=$!
 for attempt in {1..100}; do
@@ -61,6 +73,10 @@ echo 'pipewire=pass'
 # Pin Hyprland so Punktfunk extends the private display instead of disabling and restoring it during capture.
 export PUNKTFUNK_COMPOSITOR=hyprland PUNKTFUNK_ZEROCOPY=1 PUNKTFUNK_DIRECT_CAPTURE=1
 punktfunk-host probe-compositor
+if [[ ${GAMER_MANAGED_DESKTOP:-} ]]; then
+    systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP XDG_SESSION_TYPE \
+        LD_LIBRARY_PATH VK_DRIVER_FILES __EGL_VENDOR_LIBRARY_FILENAMES GBM_BACKENDS_PATH __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS
+fi
 echo 'desktop=pass'
 "$@" </dev/null
 NESTED
