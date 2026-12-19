@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T03:39:40Z'
+updated_date: '2026-12-19T03:48:05Z'
 labels:
   - graphics
 dependencies: []
@@ -52,6 +52,8 @@ On Windows with the existing Radeon Vulkan driver, the captured native draw repo
 At f5e1df0, fresh Windows native tests with separately compiled and validated shaders, explicit vertex data and swapchain support also returned zero. The copy control succeeded even if the original draw had already been recorded. This rules out an attachment-specific upload fix. No usable second full-featured Vulkan driver was found on the desktop. No warm-up, system change, guest relaunch or production change. All trials stopped. Reuse gamer-g2-rasterization-control-2026-12-19.
 
 The user approved the Legion Go comparison. Connected through the Windows desktop and confirmed a different Radeon driver (32.0.23044.19). The interactive preflight stopped before the first native draw because the Legion settings menu used the GPU throughout both sampling windows. The original test entry point was restored and verified. No driver or system settings changed.
+
+The user authorized closing the Legion settings menu. A matched native comparison with the captured Vulkan 1.3 shader pair and identical test script (SHA-256 a5a71b78…) passed in two fresh Legion processes on driver 32.0.23044.19: one white center, 24 blue neighbours and one precise sample. The desktop on 31.0.21927.6001 left 25 blue with zero samples. Clipping produced one primitive on both, but fragment invocations were 1 vs 0. Only the test process had GPU usage above the gate during the measured submissions. No warm-up or extra copy. Both architecture and driver changed, so this is not proof that a driver update alone fixes the desktop. Native comparison only.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
