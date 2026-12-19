@@ -4,6 +4,7 @@ title: 'E11: Verify Ryubing / Ryujinx gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:02Z'
+updated_date: '2026-12-19T01:13:03Z'
 labels:
   - workload
 dependencies:
@@ -29,3 +30,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Meet C6 and record Ryubing separately where available.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Windows Ryujinx lacks verified scene and shader placement.
+<!-- SECTION:NOTES:END -->
