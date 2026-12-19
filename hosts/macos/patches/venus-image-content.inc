@@ -1,3 +1,4 @@
+#include <IOSurface/IOSurfaceRef.h>
 #include "virgl_context.h"
 #include "virglrenderer.h"
 #include "content-vert.h"
@@ -177,6 +178,11 @@ static int shared_image_content(VkImageCreateFlags flags) {
          dev->proc_table.GetImageSubresourceLayout(device, image, &sub, &plane);
          printf("rowPitch=%llu size=%llu\n", plane.rowPitch, memory.size);
          REQUIRE(plane.rowPitch > 61 * 4);
+         if (iosurface) {
+            REQUIRE(!plane.offset && IOSurfaceGetBytesPerRow(blob.u.iosurface) == plane.rowPitch);
+            REQUIRE(IOSurfaceGetHeight(blob.u.iosurface) == info.extent.height);
+            REQUIRE(IOSurfaceGetAllocSize(blob.u.iosurface) >= memory.size);
+         }
          plane.size = plane.arrayPitch = plane.depthPitch = 0;
       } else if (iosurface) {
          REQUIRE(backing->iosurface == blob.u.iosurface);
