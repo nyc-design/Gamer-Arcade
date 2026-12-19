@@ -4,6 +4,7 @@ title: 'A15: Verify isolation across simultaneous player sessions'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:47Z'
+updated_date: '2026-12-19T01:12:48Z'
 labels:
   - session
 dependencies: []
@@ -28,3 +29,9 @@ The environment, delivery path, network and input stack must keep different play
 - [ ] #2 Reuse A3, A5, A11, A14 and A18.
 - [ ] #3 Resolve any additional design decisions before implementation.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Separate sessions, runtime delivery, Linux, browser play and advanced input span multiple components.
+<!-- SECTION:NOTES:END -->
