@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T12:42:39Z'
+updated_date: '2026-12-19T13:14:11Z'
 labels:
   - compatibility
 dependencies: []
@@ -81,6 +81,8 @@ Verified PR 82 merge 05ce2eab on origin/main. With Proton 10.0-4 and the same te
 The user requires playable Civilization V before closure. The PR 82 summary describes the first change only. Trace the setup crash, distinguish renderer and guest behavior from a host defect, then verify a playable turn with hardware rendering, streamed video and real input.
 
 The 25.8.1 and 24.3.1 dumps both contain the same renderer return sites in vkCreateComputePipelines. WineD3D also reached a CivilizationV.exe renderer context before the same fault. The installer was the last observed Steam state, not proof that the installer caused the crash. With host Khronos validation and a single Venus ring, the same fault followed an invalid dynamic index into an array of YCbCr samplers at set 0 binding 4 (VUID-RuntimeSpirv-None-12205). Shader origin still needs isolation. Do not attribute this to the host alone.
+
+December 19: Civilization V build 26577625 is playable in DirectX 9 through official Proton 10.0-4 and DXVK 2.6.2-23. The downloaded Steam pipeline cache contained ten shader records matching the sampler identifier from host validation. Turning off Steam Settings > Downloads > Enable Shader Pre-Caching in the private guest profile let the game run with default Venus ordering. No driver, game or production image changes. The exact fault owner is not established. On Windows, the verified PR 82 renderer and VM-only AMD 25.8.1 passed four hardware controls. CivilizationV.exe selected Venus on the Radeon. Mouse and keyboard founded Washington, queued a Scout, fortified a Warrior, chose Pottery, advanced from 4000 BC to 3960 BC and reloaded the local autosave at turn 1. All five game captures matched the 2400x1504 HEVC stream in order across 2,224 decoded frames. QEMU used 3D in 68/68 samples and video in 66/68. Only Wayland DMA-BUF capture was reported. The game DXVK log and new renderer segment showed zero DXVK errors and zero command stream errors respectively. Separate image, external-buffer, copy and draw validation errors remain. Reconnect needed the normal fullscreen action. Steam and the guest shut down cleanly. Both prior save sets matched. No DirectX 11, performance or cross-host claim.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -99,5 +101,5 @@ An empty-slot save can propagate through Steam Cloud. Awaiting user authorizatio
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-Steam and Proton on Windows ran Digimon through hardware OpenGL, streamed gameplay over hardware HEVC and restored all nine cloud files on a fresh disk. The restored game accepted controller input. The encrypted profile supported repeat sign-in. Steam did not read the mock token. PR 82 removed the eight-device limit in the Windows renderer. A Proton helper created a D3D11 device, but Civilization V setup crashed QEMU with both tested AMD drivers before gameplay. ARM and the isolated G02 fixture remain unverified. No performance claim is made.
+Both Windows guest tests reached hardware-streamed, controllable gameplay and save reloads. Digimon used OpenGL and a fresh cloud restore. Civilization V played through turn 1 in DirectX 9 and reloaded a local autosave after Steam shader pre-caching was disabled in the private profile. PR 82 fixed the device registry, not the cache crash. The cache setting is not a production change. ARM and the authorized isolated G02 fixture remain unverified.
 <!-- SECTION:FINAL_SUMMARY:END -->
