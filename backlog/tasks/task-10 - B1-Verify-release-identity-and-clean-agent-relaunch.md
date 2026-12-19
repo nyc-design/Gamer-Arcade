@@ -4,6 +4,7 @@ title: 'B1: Verify release identity and clean agent relaunch'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:10Z'
+updated_date: '2026-12-19T01:12:11Z'
 labels:
   - platform
 dependencies: []
@@ -27,3 +28,9 @@ Mixed installed and injected files can make the wrong release appear to pass.
 - [ ] #1 Verify the running processes and served scripts against one release.
 - [ ] #2 Recover from a stale socket, stop within the configured timeout and relaunch cleanly.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Earlier tests mixed installed and injected files. The runner verifies agent, image, runtime and procedure pins.
+<!-- SECTION:NOTES:END -->
