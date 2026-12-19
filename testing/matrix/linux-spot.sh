@@ -88,6 +88,7 @@ for tool in vulkaninfo eglinfo vainfo; do
 done
 CHECK
 done
+# DESKTOP_TRIAL
 stage=cleanup
 umount /mnt
 qemu-nbd --disconnect /dev/nbd0

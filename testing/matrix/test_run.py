@@ -1,3 +1,4 @@
+import base64
 import csv
 import io
 import json
@@ -71,6 +72,56 @@ class MatrixTests(unittest.TestCase):
                 runpy.run_path(str(script))
             self.assertEqual(exit_status.exception.code, status)
             command.assert_not_called()
+
+    def test_cage_preparation_uses_the_shared_root_without_provisioning(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        for flags, version in [([], '21'), (['--cage'], '27')]:
+            arguments = [str(script), '--project', 'test-project', '--prepare', *flags]
+            with (patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+                  patch.object(subprocess, 'run') as command, self.assertRaises(SystemExit) as result):
+                def prepare(argv, **kwargs):
+                    if argv[0] == 'x86_64-linux-gnu-gcc':
+                        Path(argv[-1]).write_bytes(b'fixture')
+                        return
+                    self.assertEqual(argv[:2], ['bash', '-n'])
+                    payload = Path(argv[2]).read_text()
+                    self.assertIn(f'gamer-image-{version}/gamer-amd64-rootfs.qcow2.part00', payload)
+                    self.assertIn(f'grep -Fx gamer-image-{version} ', payload)
+                    session = (run.SOURCE / 'hosts/linux/cage-session.sh').read_bytes()
+                    self.assertEqual(base64.b64encode(session).decode('ascii') in payload, bool(flags))
+                    if flags:
+                        for required in ('--no-new-privs', '--userns 9', '--unshare-net', '--cap-drop ALL',
+                                         '--ro-bind "$root" /', '--reuid=1000', 'tar --force-local',
+                                         '/usr/bin/printf', '/run/desktop/cage-session.sh', 'punktfunk-host spike'):
+                            self.assertIn(required, payload)
+                        self.assertNotIn('SESSION_SHA256', payload)
+                command.side_effect = prepare
+                runpy.run_path(str(script))
+            self.assertEqual(result.exception.code, 0)
+            self.assertEqual(command.call_count, 2)
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
+    def test_cage_requires_more_than_two_successful_pixel_lanes(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--cage', '--execute', '--remaining-cents', '199']
+        pixels = [f'GAMER_P01 {lane} {marker}' for lane in ('native', 'gamer') for marker in (
+            'vulkaninfo exit=0', 'eglinfo exit=0', 'vainfo exit=3', 'texel exit=0', 'pixels exit=0',
+            'vulkan-pixels=pass vendor=0x10de type=2 device=Tesla T4', 'texel-views=pass renderer=Tesla T4')]
+        desktop = [f'GAMER_P01 gamer {stage}=pass' for stage in (
+            'isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop', 'spike')]
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
+              patch('signal.signal'), patch('time.sleep'), patch.object(subprocess, 'check_output', return_value=b'[]'),
+              patch.object(run, 'report') as report, patch.object(subprocess, 'run') as command):
+            for markers, status in [(desktop[:-1], 1), (desktop, 0)]:
+                rows = [*pixels, *markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 finished=0 stage=complete']
+                serial = subprocess.CompletedProcess([], 0, '\n'.join(rows).encode())
+                with (patch.object(Path, 'read_bytes', return_value=b'fixture'), self.assertRaises(SystemExit) as result):
+                    command.side_effect = [None, None, None, serial, None]
+                    runpy.run_path(str(script))
+                self.assertEqual(result.exception.code, status)
+                self.assertEqual(report.call_args.args[0]['candidate'], '27-cage1')
+                self.assertEqual(report.call_args.args[0]['status'], 'UNMATCHED')
 
     @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
     def test_linux_spot_reserves_before_launch_and_cleans_up_on_failure(self):

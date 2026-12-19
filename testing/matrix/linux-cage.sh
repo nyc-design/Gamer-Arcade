@@ -1,0 +1,88 @@
+#!/bin/bash
+# Inserted before unmount in linux-spot.sh only for the disposable T4 desktop trial.
+set -euo pipefail
+stage=desktop-packages
+apt-get -qy --no-install-recommends install libnvidia-extra-580-server zstd
+mkdir desktop
+while read -r digest package; do
+    archive=$package-x86_64.pkg.tar.zst
+    curl -fsSL --max-time 30 "https://geo.mirror.pkgbuild.com/extra/os/x86_64/$archive" -o "$archive"
+    echo "$digest  $archive" | sha256sum -c -
+    # Arch includes the epoch in names such as egl-wayland-4:1.1.24. GNU tar otherwise treats the prefix as a host.
+    tar --force-local --zstd --no-same-owner -xf "$archive" -C desktop usr
+done <<'PACKAGES'
+d8a8a33d864b8aa85b63990ffd1956be20d56df2f50acde1713fd820d60f61a0 cage-0.3.1-1
+1858af1dc5240f1c54063558de8854c55158249da692890d698971fb3b5d29d0 wlroots0.20-0.20.3-1
+59cf08c21500673a14287b83b89b6db5389134cc24c97d9222c7cddefa639ccf libliftoff-0.5.0-1
+a05b572db0397e79e757d8177fd015016e78c7afc7f9c2e3631bc61ca38479e9 egl-gbm-1.1.4-1
+9d5b5afd7d6563c15903ea69f42dba989c46d2c16343c7990f022b3be9d6b046 egl-wayland-4:1.1.24-1
+PACKAGES
+
+printf '%s' 'SESSION_DATA' | base64 -d >desktop/usr/cage-session.sh
+echo 'SESSION_SHA256  desktop/usr/cage-session.sh' | sha256sum -c -
+
+stage=desktop-driver
+version=$(< /sys/module/nvidia/version)
+# The vendor allocator is separate from Ubuntu's graphics package. Never mount the host loader.
+for library in libnvidia-allocator libnvidia-encode libcuda libnvidia-ml; do
+    source=/usr/lib/x86_64-linux-gnu/$library.so.$version
+    test "$(realpath -e "$source")" = "$source"
+    install -m 644 "$source" "desktop/usr/lib/$library.so.1"
+done
+ln -s libnvidia-allocator.so.1 desktop/usr/lib/nvidia-drm_gbm.so
+render=(/dev/dri/renderD*)
+test "${#render[@]}" = 1 && test -c "${render[0]}" || exit 1
+chmod 755 "$payload"
+systemd-id128 new >machine-id
+stage=desktop-namespace
+# Ubuntu restricts unprivileged namespace creation. Prepare the mapping in the VM, without changing host policy.
+unshare --user -- sleep 120 &
+keeper=$!
+for attempt in {1..100}; do
+    if [[ -e /proc/$keeper/ns/user && ! /proc/$keeper/ns/user -ef /proc/self/ns/user ]]; then break; fi
+    sleep 0.05
+done
+[[ -e /proc/$keeper/ns/user && ! /proc/$keeper/ns/user -ef /proc/self/ns/user ]] || exit 1
+# The kernel accepts only one write per map. Bash's printf can flush after the first newline.
+for map in uid_map gid_map; do
+    /usr/bin/printf '0 0 1\n1000 1000 1\n' >"/proc/$keeper/$map"
+done
+exec 9<"/proc/$keeper/ns/user"
+kill "$keeper"
+wait "$keeper" || true
+stage=desktop
+# Only the trusted setup process can change identity. Drop to the mapped gamer account before any graphics code runs.
+status=0
+timeout -k 5 100 setpriv --groups="$(stat -c %g "${render[0]}"),$(getent group video | cut -d: -f3)" --no-new-privs \
+    bwrap --userns 9 --unshare-pid --unshare-ipc --unshare-net --unshare-uts --die-with-parent --new-session \
+    --cap-drop ALL --cap-add CAP_SETUID --cap-add CAP_SETGID --ro-bind "$root" / --proc /proc --ro-bind /sys /sys \
+    --dev /dev --tmpfs /run --perms 1777 --tmpfs /tmp --perms 1777 --tmpfs /home/gamer --chdir /home/gamer \
+    --perms 1777 --dir /run/user --perms 1777 --dir /run/gamer --clearenv "${devices[@]}" \
+    --ro-bind "$payload/machine-id" /etc/machine-id --ro-bind "$payload/desktop/usr" /run/desktop \
+    --perms 1777 --dir /home/gamer/.config --ro-bind "$root/home/gamer/.config/hypr" /home/gamer/.config/hypr \
+    --setenv PATH /run/desktop/bin:/usr/bin --setenv HOME /home/gamer --setenv USER gamer --setenv XDG_RUNTIME_DIR /run/user/1000 \
+    --setenv LD_LIBRARY_PATH /run/gamer/host-gpu:/run/desktop/lib --setenv GBM_BACKENDS_PATH /run/desktop/lib \
+    --setenv __EGL_EXTERNAL_PLATFORM_CONFIG_DIRS /run/desktop/share/egl/egl_external_platform.d \
+    /usr/bin/setpriv --reuid=1000 --regid=1000 --keep-groups --no-new-privs /bin/bash -s >desktop.log 2>&1 <<'SESSION' || status=$?
+set -euo pipefail
+umask 077
+grep -Eq '^\s*1000\s+1000\s+1\s*$' /proc/self/uid_map
+grep -Eq '^NoNewPrivs:\s+1$' /proc/self/status
+if grep -Eq '^Cap(Eff|Prm|Amb):\s+.*[1-9a-f]' /proc/self/status; then exit 1; fi
+test "$(id -u)" = 1000 && test ! -w /usr || exit 1
+echo 'isolation=pass'
+exec bash /run/desktop/cage-session.sh bash -ec '
+    vkcube --wsi wayland &
+    PUNKTFUNK_ZEROCOPY=1 timeout 25 punktfunk-host spike --source virtual --codec h265 --fps 30 --seconds 5 --width 1280 --height 720 --out /tmp/cage.hevc
+    test -s /tmp/cage.hevc
+    echo spike=pass
+'
+SESSION
+exec 9<&-
+{
+    grep -E '^(isolation|native-sharing|cage|hyprland|pipewire|desktop|spike)=pass$' desktop.log || true
+    grep -Ei 'bwrap:|setpriv:|error|fail|nvidia|nvenc|dma-buf|renderer|not found|permission|not permitted|cannot|denied|GBM|EGL|Traceback|Hyprland.*(exit|crash)' desktop.log | tail -35
+} | cut -c1-200 | while read -r line; do
+    echo "GAMER_P01 gamer $line" >&3
+done || true
+echo "GAMER_P01 gamer desktop exit=$status" >&3

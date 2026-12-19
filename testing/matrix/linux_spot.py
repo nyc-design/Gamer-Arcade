@@ -47,6 +47,7 @@ def prepare_startup(template, directory):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--project', required=True)
 parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
+parser.add_argument('--cage', action='store_true', help='Test a private Wayland desktop on the shared image 27 after pixel checks.')
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--prepare', action='store_true', help='Build and validate the startup payload without using Google Cloud.')
 mode.add_argument('--execute', action='store_true', help='Create one billable Spot VM after reserving the full run cost.')
@@ -62,7 +63,17 @@ part, = root['parts']
 if (image['version'] != 'gamer-image-21' or not re.fullmatch('[0-9a-f]{64}', part['sha256']) or
         part['url'] != 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-21/gamer-amd64-rootfs.qcow2.part00'):
     parser.error('Review the Linux probe before changing the candidate.')
-startup = Path(__file__).with_name('linux-spot.sh').read_text().replace('IMAGE_URL', part['url']).replace('IMAGE_SHA256', part['sha256'])
+startup = Path(__file__).with_name('linux-spot.sh').read_text()
+if options.cage:
+    # Use the published Windows root unchanged. The trial mounts Cage only for the Linux session.
+    part = {'url': 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-27/gamer-amd64-rootfs.qcow2.part00',
+            'sha256': '4c130d708587e37f4f6153d90556cd99f35fdca0998449d35b91cb2a685cbf0d'}
+    desktop = Path(__file__).with_name('linux-cage.sh').read_text()
+    session = (Path(__file__).resolve().parents[2] / 'hosts/linux/cage-session.sh').read_bytes()
+    desktop = desktop.replace('SESSION_DATA', base64.b64encode(session).decode('ascii'))
+    desktop = desktop.replace('SESSION_SHA256', hashlib.sha256(session).hexdigest())
+    startup = startup.replace('gamer-image-21', 'gamer-image-27').replace('# DESKTOP_TRIAL', desktop)
+startup = startup.replace('IMAGE_URL', part['url']).replace('IMAGE_SHA256', part['sha256'])
 name = 'arcade-p01-' + uuid.uuid4().hex[:16]
 compute = ['gcloud', 'compute', '--quiet', '--project=' + options.project]
 zone = '--zone=' + options.zone
@@ -134,8 +145,11 @@ with (directory / 'reservations').open('a+') as ledger, tempfile.TemporaryDirect
                 raise SystemExit(f'Check {resource} for {name} immediately. Cleanup is incomplete.')
         print(f'No VM or disk remains for {name}. Host total: {time.monotonic() - started:.1f} s.')
 
-# Pixel readback does not measure presentation, encoding or stream throughput.
-blocked = False
+# A pixel check cannot substitute for a desktop or a hardware stream.
+candidate = '27-cage1' if options.cage else run.CANDIDATE
+blocked = options.cage and not all(f'GAMER_P01 gamer {marker}' in rows for marker in (
+    'isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass', 'pipewire=pass',
+    'desktop=pass', 'spike=pass', 'desktop exit=0'))
 for lane in ('native', 'gamer'):
     for api, proof in [('vulkan', r'vulkan-pixels=pass vendor=0x10de type=2 device=(?:NVIDIA )?Tesla T4'),
                        ('opengl', r'texel-views=pass renderer=(?:NVIDIA )?Tesla T4(?:/.*)?')]:
@@ -143,8 +157,8 @@ for lane in ('native', 'gamer'):
         detected = (f'GAMER_P01 {lane} {probe} exit=0' in rows and
                     any(re.fullmatch(f'GAMER_P01 {lane} {proof}', row) for row in rows))
         blocked |= not detected
-        run.report(dict(candidate=run.CANDIDATE, date_utc=datetime.now(timezone.utc).date().isoformat(),
-                        pair_id=f'{run.CANDIDATE}-linux-spot-{api}', host_id=name, host_os='Linux', host_arch='x86_64',
+        run.report(dict(candidate=candidate, date_utc=datetime.now(timezone.utc).date().isoformat(),
+                        pair_id=f'{candidate}-linux-spot-{api}', host_id=name, host_os='Linux', host_arch='x86_64',
                         workload_id='P01', fixture_id='control', mode='local', lane=lane, requested_api=api,
                         renderer='Tesla T4' if detected else '', sample=1, seconds=0, evidence_id=name,
                         status='UNMATCHED' if detected else 'BLOCKED', gap_id='' if detected else 'B3',
