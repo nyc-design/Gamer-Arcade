@@ -4,6 +4,7 @@ title: 'C5: Run Steam and Proton with accelerated graphics'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:18Z'
+updated_date: '2026-12-19T01:12:19Z'
 labels:
   - compatibility
 dependencies: []
@@ -28,3 +29,11 @@ Working ELF32 controls do not prove that the desktop, translation layer and game
 - [ ] #2 Verify ARM execution separately.
 - [ ] #3 G02 requires an authorized isolated fixture.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Both [g9 images](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#multilib-build-and-graphics-checks) built. Windows [ELF32 OpenGL and Vulkan rendered correctly](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#matched-windows-vulkan-output). No ARM x86 execution or installed Digimon fixture.
+
+[Windows ELF32 hardware OpenGL and Vulkan output passed](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#matched-windows-vulkan-output). The image includes the matched drivers from #48.
+<!-- SECTION:NOTES:END -->
