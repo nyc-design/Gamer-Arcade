@@ -4,6 +4,7 @@ title: 'G4: Restore visible Windows DuckStation Vulkan tint output'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:22Z'
+updated_date: '2026-12-19T01:12:22Z'
 labels:
   - graphics
 dependencies: []
@@ -27,3 +28,9 @@ An acknowledged shader produced a black capture. A transition frame alone cannot
 - [ ] #1 Compare multiple moving streamed frames with a plain control.
 - [ ] #2 Verify upper-half placement, including through transitions and resizing.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. DuckStation Vulkan on Windows returned a black tint capture despite shader acknowledgement.
+<!-- SECTION:NOTES:END -->
