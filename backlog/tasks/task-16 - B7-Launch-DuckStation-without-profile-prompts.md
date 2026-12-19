@@ -4,6 +4,7 @@ title: 'B7: Launch DuckStation without profile prompts'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:16Z'
+updated_date: '2026-12-19T01:12:17Z'
 labels:
   - platform
 dependencies: []
@@ -27,3 +28,9 @@ First-use prompts interrupt unattended PS1 launch. Shader capture belongs to G4.
 - [ ] #1 Start from a fresh profile without prompts and confirm a moving PS1 scene on each output.
 - [ ] #2 Resolve G4 independently.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Correcting DuckStation's profile removed prompts. Both presets were acknowledged on both APIs and hosts.
+<!-- SECTION:NOTES:END -->
