@@ -194,7 +194,8 @@ class LifecycleTests(unittest.TestCase):
         for samples, pixels, renderer, passes in [(1, expected, b'zink Venus', True), (0, expected, b'zink Venus', False),
                 (1, blue * 25, b'zink Venus', False), (1, bytes(4) + expected[4:], b'zink Venus', False),
                 (1, expected, b'zink Venus llvmpipe', False), (1, expected, b'virgl', False)]:
-            with self.subTest(samples=samples, renderer=renderer), patch('ctypes.CDLL', side_effect=[egl, gl]):
+            with self.subTest(samples=samples, renderer=renderer), patch('ctypes.CDLL', side_effect=[egl, gl]), \
+                    patch('os.getuid', return_value=1000, create=True), patch.dict(os.environ):
                 gl.glGetString.return_value = renderer
                 gl.glGetQueryObjectuiv.side_effect = lambda *args: setattr(args[-1]._obj, 'value', samples)
                 gl.glReadPixels.side_effect = lambda *args: args[-1].__setitem__(slice(None), pixels)

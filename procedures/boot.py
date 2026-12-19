@@ -20,6 +20,7 @@ context to select the verified Vulkan package for QEMU. This is not a session pa
 
 import base64
 import hashlib
+import inspect
 import platform
 import urllib.request
 import shutil
@@ -215,6 +216,8 @@ WINDOWS_FIRST_DRAW = """
 import ctypes as c
 import sys
 
+# A systemd user unit may start without DISPLAY even after Xwayland creates its socket.
+os.environ.update(display_environment())
 egl = c.CDLL('libEGL.so.1')
 gl = c.CDLL('libGL.so.1')
 egl.eglGetDisplay.restype = egl.eglCreateContext.restype = egl.eglCreatePbufferSurface.restype = c.c_void_p
@@ -274,7 +277,8 @@ print('first-draw-ok')
 def check_windows_graphics(descriptor: dict, driver: Path | None) -> None:
     """Check the first hardware draw in the new VM named by descriptor. Verify the loaded driver when a local DLL was selected instead of None."""
     # Run the signed point check in a fresh guest process with the desktop environment before publishing readiness.
-    payload = base64.b64encode(WINDOWS_FIRST_DRAW.encode()).decode()
+    display_setup = "import os\nfrom pathlib import Path\n" + inspect.getsource(display_environment)
+    payload = base64.b64encode((display_setup + WINDOWS_FIRST_DRAW).encode()).decode()
     result = guest(descriptor, f"echo {payload} | base64 -d | systemd-run --user --quiet --pipe --wait --collect python3 -I -", timeout=30)
     if result.returncode or result.stdout.strip() != "first-draw-ok":
         if "First point or sample count failed" in result.stderr:
