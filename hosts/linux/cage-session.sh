@@ -21,12 +21,14 @@ echo 'native-sharing=pass'
 export WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_HEADLESS_OUTPUTS=1
 export WLR_RENDER_DRM_DEVICE=${render_nodes[0]}
 export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_TYPE=wayland
-exec dbus-run-session -- cage -- bash -s -- "$@" <<'NESTED'
+# Cage watches a pipe held by its immediate child. Do not let desktop services inherit the write end.
+exec dbus-run-session -- cage -- python3 -c '
+import subprocess, sys
+sys.exit(subprocess.call(["bash", "-s", "--", *sys.argv[1:]], close_fds=True))' "$@" <<'NESTED'
 set -euo pipefail
 test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
 echo 'cage=pass'
 unset DISPLAY WLR_BACKENDS WLR_RENDERER WLR_HEADLESS_OUTPUTS WLR_RENDER_DRM_DEVICE
-# Stop audio clients with Hyprland so Cage does not wait for inherited descriptors on failure.
 trap 'jobs -pr | xargs -r kill 2>/dev/null || true' EXIT
 pipewire &
 wireplumber &
@@ -56,6 +58,8 @@ hyprctl -j monitors | python3 -c 'import json,sys; sys.exit(not any(m["width"] >
 echo 'hyprland=pass'
 pw-cli info 0 >/dev/null
 echo 'pipewire=pass'
+# Pin Hyprland so Punktfunk extends the private display instead of disabling and restoring it during capture.
+export PUNKTFUNK_COMPOSITOR=hyprland PUNKTFUNK_ZEROCOPY=1 PUNKTFUNK_DIRECT_CAPTURE=1
 punktfunk-host probe-compositor
 echo 'desktop=pass'
 "$@" </dev/null

@@ -13,6 +13,9 @@ from unittest.mock import Mock, patch
 import run
 
 
+CAGE_DIGEST = 'b4047333e5a0bd81a08f2902ffaa1726077fe3c52fba2774e4183ba5e4c745dc'
+
+
 @patch.multiple(run, WINDOWS=False, MAC=False)
 class MatrixTests(unittest.TestCase):
     def test_guest_space_check_uses_the_writable_disk_volume(self):
@@ -73,12 +76,25 @@ class MatrixTests(unittest.TestCase):
             self.assertEqual(exit_status.exception.code, status)
             command.assert_not_called()
 
+    def test_cage_rejects_an_unreviewed_binary_before_provisioning(self):
+        script = Path(run.__file__).with_name('linux_spot.py')
+        arguments = [str(script), '--project', 'test-project', '--execute', '--remaining-cents', '199', '--cage', str(script)]
+        with (patch.object(sys, 'argv', arguments), patch('sys.stderr', new_callable=io.StringIO) as error,
+              patch.object(subprocess, 'run') as command, self.assertRaises(SystemExit) as result):
+            runpy.run_path(str(script))
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn('reviewed amd64 Cage build', error.getvalue())
+        command.assert_not_called()
+
     def test_cage_preparation_uses_the_shared_root_without_provisioning(self):
         script = Path(run.__file__).with_name('linux_spot.py')
-        for flags, version in [([], '21'), (['--cage'], '27')]:
+        for flags, version in [([], '21'), (['--cage', str(script)], '27')]:
             arguments = [str(script), '--project', 'test-project', '--prepare', *flags]
             with (patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
-                  patch.object(subprocess, 'run') as command, self.assertRaises(SystemExit) as result):
+                  patch('hashlib.sha256') as digest, patch.object(subprocess, 'run') as command,
+                  self.assertRaises(SystemExit) as result):
+                digest.return_value.hexdigest.return_value = CAGE_DIGEST
+
                 def prepare(argv, **kwargs):
                     if argv[0] == 'x86_64-linux-gnu-gcc':
                         Path(argv[-1]).write_bytes(b'fixture')
@@ -92,14 +108,22 @@ class MatrixTests(unittest.TestCase):
                     self.assertIn('trial=cage' if flags else 'trial=pixels', payload)
                     if flags:
                         self.assertIn('if [[ $trial == cage ]]; then break; fi', payload)
+                        self.assertIn(b'PUNKTFUNK_COMPOSITOR=hyprland', session)
+                        self.assertIn(b'PUNKTFUNK_ZEROCOPY=1', session)
+                        self.assertIn(b'close_fds=True', session)
                         for required in ('--no-new-privs', '--userns 9', '--unshare-net', '--cap-drop ALL',
                                          '--ro-bind "$root" /', '--reuid=1000', 'tar --force-local',
                                          '--perms 1777 --tmpfs /dev/shm', 'test -w /dev/shm',
-                                         '/usr/bin/printf', '/run/desktop/cage-session.sh', 'punktfunk-host spike'):
+                                         '/usr/bin/printf', '/run/desktop/cage-session.sh', 'punktfunk-host spike',
+                                         'libnvidia-encode libnvcuvid', 'ctypes.CDLL("libnvidia-encode.so.1")',
+                                         'PUNKTFUNK_ENCODER=nvenc', 'NVENC CUDA session ready', 'punktfunk-core loopback:'):
                             self.assertIn(required, payload)
                         self.assertLess(payload.index('--perms 0755 --dir /dev/dri'),
                                         payload.index('"${devices[@]}"', payload.index('stage=desktop-namespace')))
                         self.assertNotIn('SESSION_SHA256', payload)
+                        self.assertNotIn('CAGE_DATA', payload)
+                        self.assertNotIn('CAGE_SHA256', payload)
+                        self.assertNotIn('cage-0.3.1', payload)
                 command.side_effect = prepare
                 runpy.run_path(str(script))
             self.assertEqual(result.exception.code, 0)
@@ -108,18 +132,19 @@ class MatrixTests(unittest.TestCase):
     @unittest.skipUnless(sys.platform.startswith('linux'), 'The Spot coordinator uses a Linux file lock.')
     def test_cage_requires_desktop_evidence_without_reporting_device_checks(self):
         script = Path(run.__file__).with_name('linux_spot.py')
-        arguments = [str(script), '--project', 'test-project', '--cage', '--execute', '--remaining-cents', '199']
+        arguments = [str(script), '--project', 'test-project', '--cage', str(script), '--execute', '--remaining-cents', '199']
         desktop = [f'GAMER_P01 gamer {stage}=pass' for stage in (
-            'isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop', 'spike')]
+            'isolation', 'native-sharing', 'cage', 'hyprland', 'pipewire', 'desktop', 'workload', 'spike')]
         with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
               patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO),
               patch('signal.signal'), patch('time.sleep'), patch.object(subprocess, 'check_output', return_value=b'[]'),
               patch.object(run, 'report') as report, patch.object(subprocess, 'run') as command):
-            for markers, status in [(desktop[:-1], 1), (desktop, 0)]:
+            for markers, status in [(desktop[:-1], 1), (desktop[:-2] + desktop[-1:], 1), (desktop, 0)]:
                 rows = [*markers, 'GAMER_P01 gamer desktop exit=0', 'GAMER_P01 sent_bytes=5000000',
                         'GAMER_P01 finished=0 stage=complete']
                 serial = subprocess.CompletedProcess([], 0, '\n'.join(rows).encode())
-                with (patch.object(Path, 'read_bytes', return_value=b'fixture'), self.assertRaises(SystemExit) as result):
+                with (patch('hashlib.sha256') as digest, self.assertRaises(SystemExit) as result):
+                    digest.return_value.hexdigest.return_value = CAGE_DIGEST
                     command.side_effect = [None, None, serial, None]
                     runpy.run_path(str(script))
                 self.assertEqual(result.exception.code, status)

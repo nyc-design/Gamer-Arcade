@@ -68,7 +68,7 @@ def prepare_startup(template, directory):
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--project', required=True)
 parser.add_argument('--zone', choices=['us-central1-' + suffix for suffix in 'abcf'], default='us-central1-a')
-parser.add_argument('--cage', action='store_true', help='Test a private Wayland desktop on shared image 27 instead of running device-only checks.')
+parser.add_argument('--cage', type=Path, metavar='BINARY', help='Test the pinned amd64 Cage build on shared image 27 instead of device-only checks.')
 mode = parser.add_mutually_exclusive_group()
 mode.add_argument('--budget', action='store_true', help='Show the local ledger without provisioning or contacting Google Cloud.')
 mode.add_argument('--prepare', action='store_true', help='Build and validate the startup payload without using Google Cloud.')
@@ -92,6 +92,16 @@ if options.cage:
     part = {'url': 'https://github.com/nyc-design/Gamer-Arcade/releases/download/gamer-image-27/gamer-amd64-rootfs.qcow2.part00',
             'sha256': '4c130d708587e37f4f6153d90556cd99f35fdca0998449d35b91cb2a685cbf0d'}
     desktop = Path(__file__).with_name('linux-cage.sh').read_text()
+    # Cage 0.3.1 advertises xdg_wm_base v5. Aquamarine binds v6, available in Cage PR 539.
+    try:
+        cage = options.cage.read_bytes()
+    except OSError as error:
+        parser.error(f'Cannot read the trial Cage binary: {error.strerror}')
+    digest = hashlib.sha256(cage).hexdigest()
+    if digest != 'b4047333e5a0bd81a08f2902ffaa1726077fe3c52fba2774e4183ba5e4c745dc':
+        parser.error('Expected the reviewed amd64 Cage build at bb90d095.')
+    archive = base64.b64encode(gzip.compress(cage, mtime=0)).decode('ascii')
+    desktop = desktop.replace('CAGE_DATA', archive).replace('CAGE_SHA256', digest)
     session = (Path(__file__).resolve().parents[2] / 'hosts/linux/cage-session.sh').read_bytes()
     desktop = desktop.replace('SESSION_DATA', base64.b64encode(session).decode('ascii'))
     desktop = desktop.replace('SESSION_SHA256', hashlib.sha256(session).hexdigest())
@@ -213,7 +223,7 @@ with reservations.open('r' if options.budget else 'a+') as ledger, tempfile.Temp
 # A pixel check cannot substitute for a desktop or a hardware stream.
 if options.cage:
     required = ('isolation=pass', 'native-sharing=pass', 'cage=pass', 'hyprland=pass',
-                'pipewire=pass', 'desktop=pass', 'spike=pass', 'desktop exit=0')
+                'pipewire=pass', 'desktop=pass', 'workload=pass', 'spike=pass', 'desktop exit=0')
     missing = [marker for marker in required if f'GAMER_P01 gamer {marker}' not in rows]
     if missing:
         print('Desktop blocked. Missing:', ', '.join(missing))
