@@ -1,0 +1,30 @@
+---
+id: TASK-41
+title: 'A3: Connect the agent to an isolated Linux endpoint'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:36Z'
+labels:
+  - session
+  - blocked-at-import
+dependencies:
+  - TASK-12
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L158
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 41000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Reusing an existing desktop does not establish session isolation.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 Meet B3 with a real local endpoint rather than a host desktop.
+<!-- AC:END -->
