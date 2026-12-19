@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T22:23:40Z'
+updated_date: '2026-12-19T22:52:15Z'
 labels:
   - performance
 dependencies: []
@@ -34,6 +34,8 @@ A CPU-visible heap may be used for upload. Separate copy evidence from timing on
 
 <!-- SECTION:PLAN:BEGIN -->
 1. Inspect the packaged Mac capture, Metal and VideoToolbox path and existing evidence. Verify the selected frame source and display timing on the idle M4 during real play. 2. Identify any CPU frame transfer or avoidable synchronization and fix confirmed shared bottlenecks without changing Punktfunk or adding fallback. 3. Check hardware transfer and compare matched native, guest and distinct received frames under the same conditions. Preserve private evidence and report any unmeasured criteria.
+
+The user authorized a focused M4 latency fix. Split the existing probe timings, isolate the slow encode stage, change only the responsible shared path, and verify idle gameplay with the packaged renderer. Do not change Punktfunk or introduce a different benchmark transport.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
