@@ -4,6 +4,7 @@ title: 'P3: Verify Mac frame transfers and matched delivery'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:26Z'
+updated_date: '2026-12-19T01:12:27Z'
 labels:
   - performance
 dependencies: []
@@ -27,3 +28,9 @@ A CPU-visible heap may be used for upload. Separate copy evidence from timing on
 - [ ] #1 Verify actual copy path and frequency, GPU-only frame transfer and synchronized display state.
 - [ ] #2 Pass R2 and R3 during real play on an explicitly idle Mac.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Open. Mac showed a roughly 1.4 ms fence wait on a light workload. The Metal heap reader can upload CPU-visible data.
+<!-- SECTION:NOTES:END -->
