@@ -4,6 +4,7 @@ title: 'P03: Verify Steam desktop controls'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:15Z'
+updated_date: '2026-12-19T01:13:15Z'
 labels:
   - control
 dependencies: []
@@ -28,3 +29,9 @@ This is a diagnostic control, not a game score.
 <!-- AC:BEGIN -->
 - [ ] #1 Verify desktop startup separately from linkage and real 32-bit hardware output under C5.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. The g10 guest linked the 32-bit Steam bootstrap.
+<!-- SECTION:NOTES:END -->
