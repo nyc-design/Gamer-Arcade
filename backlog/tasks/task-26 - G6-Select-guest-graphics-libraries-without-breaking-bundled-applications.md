@@ -1,11 +1,11 @@
 ---
 id: TASK-26
 title: 'G6: Select guest graphics libraries without breaking bundled applications'
-status: In Review
+status: Done
 assignee:
   - '@task-26-guest-graphics'
 created_date: '2026-12-19T01:12:23Z'
-updated_date: '2026-12-19T06:54:51Z'
+updated_date: '2026-12-19T06:58:30Z'
 labels:
   - graphics
 dependencies: []
@@ -48,6 +48,8 @@ Imported from c658f10: Partial. The private Mesa prefix in #50 loaded image driv
 PR 80 at 62da4fc integrates the provider from PR 50 and adds a new matrix digest. The hardware test at 5bc51b1 verified the existing 57ff2d7 guest provider, 111 package links, TASK-4’s process-local AMD 25.8.1, renderer 52fe127 and the Layer candidate inside disposable guests. Azahar and Dolphin each loaded guest Mesa and Venus in three OpenGL samples while retaining bundled Qt, libpng, C++ and GL dispatch. The unbundled control loaded system GLX Mesa, Gallium and Venus. Decoded HEVC showed the Pokémon X language screen, Colosseum confirmation and Story Mode screens and moving gears. The Dolphin movie originally forced Vulkan. The matching OpenGL movie changed only the backend field. The separate mGBA case restored its save and matched all five reference pictures. All three guest disks passed guarded cleanup. Windows is released. The Mac was not accessed. No performance claim or default g9 rebuild. Linux passed 62 tests. Windows passed 47 with three platform skips.
 
 Modified files: AGENTS.md, docs/arcade-status.md, docs/session-tooling.md, docs/test-matrix.md, image/Dockerfile, procedures/launch.py, testing/matrix/run.py, testing/matrix/test_run.py and testing/storage/test_lifecycle.py.
+
+Merged PR 80 at the user’s request. Verified commit 62da4fc is on origin/main at be7a6a4 and the image definition, launcher and runner match the tested branch.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
