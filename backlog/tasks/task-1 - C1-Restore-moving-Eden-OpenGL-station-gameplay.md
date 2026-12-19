@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-1-eden-opengl'
 created_date: '2026-12-19T01:09:31Z'
-updated_date: '2026-12-19T02:07:16Z'
+updated_date: '2026-12-19T02:34:16Z'
 labels:
   - compatibility
   - eden
@@ -40,6 +40,8 @@ The station is playable on Vulkan, but a visible overlay hides black or banded 3
 I own Mac compatibility work only. I will check how the restored profile and the official shader compiler select texture dimensions, then isolate a supported configuration that changes the faulty composition. If the cache is excluded, I will compare the corresponding Vulkan operation and check maintained release options. I will verify any working path against the saved station, real controls, layered pixels, loaded libraries, stream and fresh recovery. I will stop for host coordination before Windows or if the remaining solution would require application changes. No benchmarks, application changes or validation bypasses.
 
 Reopen the investigation at the user’s request. Check public Eden documentation, issues and related fixes, trace the official OpenGL calls and their guest and host implementations, and distinguish advertised support from observed behavior. Focus on identifying a concrete shared defect before changing any code.
+
+Check whether maintained Mesa queue controls prevent the separate Venus recording refusal under sustained OpenGL work. Verify the actual extension list and function resolution on the same guest.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -56,4 +58,6 @@ Imported from c658f10: Partial. [Eden nightly](https://github.com/nyc-design/Gam
 December 19, 2026: Mac work is blocked. No new playable scene or production change. On 3726c5790d, M4 package ebfee51, image 57ff2d7 and loopback boot 08ee588, both restored OpenGL profiles contained no opengl.bin. With persistent shader caching confirmed off, Eden emitted the identical 1D compositor. High GPU accuracy, Accurate fence behavior and Safe DMA also left it unchanged. For the same guest shader hash, the fresh GL compilation recorded a zero handle at constant buffer 2 offset 0x20 and selected Color1D. The Vulkan shader queries and samples a single 2D texture at that slot and showed moving output. Why the GL handle is zero is not established. No supported fix found. Do not repeat either configuration or modify application shaders.
 
 Both GL sessions lost the Eden context at the 2816 MB Venus recording and object limit, despite clean runner exits. Vulkan peaked at 611 MB. Do not raise the limit. Host and guest libraries, HEVC streams, save integrity and shutdown were verified. The matching earlier hardware controls passed separately. All three new disks were reclaimed by the guard. See project memory gamer-task1-eden-compiled-null-handle-2026-12-19. A working OpenGL reference, movement, fresh playable restore and Windows verification remain outstanding. Windows G2 is separate. No Windows access used.
+
+December 19, 2026: The M4 API audit of 3726c5790d observed 118 of 196 OpenGL commands through pass 108 on GL 4.6 compatibility. Both stages linked. The original program pair stayed bound while the input changed from 1×1 to 1920×1080. The size query still used a separate 1D texture. The Vulkan cache for the same guest shader records three variants. The first also sees a null 1D handle, but two later variants see the real 2D handle. The OpenGL graphics key in gl_shader_cache.cpp:372–407 does not distinguish these inputs. Both GLSL and SPIR-V explicitly generate a zero height for 1D. These results rule out a missing GL entry point as the source of the zero height. The public Eden tracker has separate OpenGL defects but no matching report found. Both short captures passed hardware controls, library checks and save integrity. Peaks were 2078 MB GL and 421 MB Vulkan. Longer GL runs still lose the context. Keep the 2816 MB limit.
 <!-- SECTION:NOTES:END -->
