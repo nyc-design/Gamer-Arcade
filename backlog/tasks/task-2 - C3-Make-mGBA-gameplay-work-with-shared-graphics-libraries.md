@@ -5,17 +5,24 @@ status: In Progress
 assignee:
   - '@task-2-mgba'
 created_date: '2026-12-19T01:12:05Z'
-updated_date: '2026-12-19T05:03:54Z'
+updated_date: '2026-12-19T05:21:24Z'
 labels:
   - compatibility
   - mgba
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L83
+  - https://github.com/nyc-design/Gamer-Arcade/pull/78
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#workloads
+modified_files:
+  - AGENTS.md
+  - docs/arcade-status.md
+  - docs/test-matrix.md
+  - testing/matrix/run.py
+  - testing/matrix/test_run.py
 priority: high
 ordinal: 2000
 ---
@@ -28,7 +35,7 @@ The M4 can display a moving intro with isolated guest GL dispatch, but the offic
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Verify context creation and sustained GBA gameplay using the pinned AppImage.
+- [x] #1 Verify context creation and sustained GBA gameplay using the pinned AppImage.
 - [x] #2 Confirm clean exit, correct rendering and shader placement.
 - [ ] #3 Verify mapped Start, controlled play, save and fresh reload on M4 and check Windows x86-64.
 - [ ] #4 Any production graphics dispatch works across applications without a global library override or a capability cap.
@@ -56,4 +63,6 @@ Imported from c658f10: Open. The [official ARM64 mGBA AppImage](https://github.c
 On December 19 the unmodified official d1ffd5840 ARM64 development AppImage reached controlled Pokémon Ruby gameplay on the M4. The default pad reached the broker but did not reliably advance the title. The existing apply.pad mapping sent Start to Enter, A to X, B to Z and four buttons to the arrow keys. The game wrote a native save. A fresh VM and profile received only a verified copy of that save. Continue restored the identical truck scene. A step up shifted the scene by 150 pixels and moving back restored it. Both positions matched the first session pixel for pixel at 2400 by 1504. Enabling the test shader changed only the upper 2256 by 752 pixels of the game, starting at x=72. The lower half and side borders were unchanged. Re-enabling restored the exact tinted frame. The shader acknowledged the preset. The second session reported a normal application exit with code 0. The first session flushed and shut down but its post-exit journal collector failed. All 60 guest samples showed guest graphics dispatch, Mesa and Venus. Both host libraries were verified, and neither run reported a Venus refusal. The restored session reported DMA-BUF capture and hardware HEVC. The stable 0.10.5 pin was not changed. This isolated development result does not establish a shared production policy or Windows coverage.
 
 The direct controller now works on the M4 development build. With an explicit gba.input.SDLC section and no pad-to-keyboard mapping, Start reached Continue. Direct A loaded the save, D-pad Up and Down reproduced the exact two previously recorded positions, Start opened the exact in-game menu, and B dismissed it. D-pad Right moved the player before a second native save. The new save differed from the original, the guest exited with code 0 and all 21 samples loaded guest graphics libraries. The stable 0.10.5 input driver uses SDLB instead of SDLC. Do not represent the development controller profile as a stable fix.
+
+PR 78 on task-2-mgba (5cda9d4) integrates the approved ARM64 development build as the separate mgba-dev case. I tested the actual runner at 878905b on the M4, with the same 21-loopback1 procedures, 57ff2d7 guest and ebfee51 host. The integrated profile supplied the game copy, controller bindings and guest GL directory. The interactive test supplied the previous native save and raw input. Direct Continue, horizontal motion, menu controls, exact restoration, tint placement, intact save, loaded libraries, 2400 by 1504 hardware HEVC and exit 0 passed. No Venus refusal occurred. All 42 matrix tests passed on Linux. The Mac passed 40 with two Linux-only skips. The Mac is released and all new guest disks were recovered through the guard. Windows remains on hold pending user authorization. No shared production dispatch was enabled. TASK-26 still needs cross-application validation.
 <!-- SECTION:NOTES:END -->
