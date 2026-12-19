@@ -1,13 +1,15 @@
 --- a/src/venus/vkr_image.h
 +++ b/src/venus/vkr_image.h
-@@ -26,3 +26,4 @@
+@@ -27,3 +27,4 @@
     bool drm_linear;
 +   bool iosurface;
     /* memory planes bound one by one (DISJOINT), else 1 */
     uint32_t plane_count;
 --- a/src/venus/vkr_image.c
 +++ b/src/venus/vkr_image.c
-@@ -20,3 +20,4 @@
+@@ -18,5 +18,6 @@
+ #define VKR_IMAGE_USAGE_FLAGS_KNOWN 0x0efcffffu
+ 
 -static void
 +/* Return whether a dedicated export must use the host allocation selected here. */
 +static bool
@@ -30,12 +32,13 @@
     }
 +   return false;
  }
-@@ -441,4 +450,3 @@
+@@ -441,5 +450,4 @@
     /* if host does not natively support dmabuf we need to patch create info */
 -   if (dev->physical_device->is_dma_buf_emulated) {
 +   const bool iosurface = dev->physical_device->is_dma_buf_emulated &&
        vkr_image_fix_create_info(dev, (VkImageCreateInfo *)args->pCreateInfo);
 -   }
+ 
 @@ -485,4 +493,6 @@
     struct vkr_image *image = vkr_image_create_and_add(dispatch->data, args);
 -   if (image)
@@ -46,7 +49,9 @@
  }
 --- a/src/venus/vkr_device_memory.c
 +++ b/src/venus/vkr_device_memory.c
-@@ -107,8 +107,8 @@
+@@ -105,12 +105,12 @@
+ }
+ 
 -/* Allocates the memory as an IOSurface; false leaves everything as it was (the caller
 - * takes the normal path). */
 +/* Import shared storage or allocate a new surface when shared is NULL. */
@@ -58,6 +63,8 @@
 -                                  uint32_t property_flags)
 +                                  uint32_t property_flags,
 +                                  IOSurfaceRef shared)
+ {
+    static atomic_bool told_yes, told_no;
 @@ -122,3 +122,18 @@
 -   IOSurfaceRef surface = vkr_iosurface_create(size, &base, &why);
 +   IOSurfaceRef surface = NULL;
