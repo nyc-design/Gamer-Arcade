@@ -4,6 +4,7 @@ title: 'C3: Make mGBA gameplay work with shared graphics libraries'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:05Z'
+updated_date: '2026-12-19T01:12:05Z'
 labels:
   - compatibility
   - mgba
@@ -31,3 +32,13 @@ The M4 can display a moving intro with isolated guest GL dispatch, but the offic
 - [ ] #3 Verify mapped Start, controlled play, save and fresh reload on M4 and check Windows x86-64.
 - [ ] #4 Any production graphics dispatch works across applications without a global library override or a capability cap.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+December 18 handoff: On M4 the official d1ffd5840 development build with isolated guest GLVND dispatch and displayDriver=1 showed a moving Pokémon Ruby intro through hardware HEVC. All 20 samples used guest libraries. One input handle does not prove button response. The bundled GLES build aborted. Do not repeat the paired trial or replace the stable pin. Read gamer-mgba-m4-moving-opengl-2026-12-18 and gamer-mgba-development-arm-candidate for the private fixture and successful setup.
+
+Imported from c658f10: Open. The [official ARM64 mGBA AppImage](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-mgba-context-selection-2026-12-18) exited after presenting black frames with bundled GLES. The system-library diagnostic rejected ES 3.2 and did not confirm a clean application exit.
+
+[The official M4 AppImage](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#mac-mgba-context-selection-2026-12-18) swapped black frames with bundled GLES. It rejected the valid ES 3.2 context with guest libraries.
+<!-- SECTION:NOTES:END -->
