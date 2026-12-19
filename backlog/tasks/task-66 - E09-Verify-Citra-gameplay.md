@@ -4,6 +4,7 @@ title: 'E09: Verify Citra gameplay'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:13:00Z'
+updated_date: '2026-12-19T01:13:01Z'
 labels:
   - workload
   - blocked-at-import
@@ -29,3 +30,9 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 <!-- AC:BEGIN -->
 - [ ] #1 Stage the pinned build and play the same 3DS scene as E08.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked. Citra fixture missing.
+<!-- SECTION:NOTES:END -->
