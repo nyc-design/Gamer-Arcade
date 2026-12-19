@@ -37,6 +37,14 @@ class FrameHistory(unittest.TestCase):
     def test_late_release_and_explicit_drop(self):
         self.verify(self.history)
 
+    def test_held_frame_waits_for_the_previous_read(self):
+        # No producer write intervenes, so the next wait uses the preceding read's signal.
+        self.history[4]['release'] = self.history[5]['release'] = 2
+        self.verify(self.history)
+        self.history[4]['release'] = self.history[5]['release'] = 1
+        with self.assertRaises(ValueError):
+            self.verify(self.history)
+
     def test_wrong_resource_color_adapter_or_lifetime(self):
         for index, changes in [(1, dict(source=11)), (1, dict(format='RGBA')),
                                (1, dict(adapter=9)), (3, dict(texture=23)),

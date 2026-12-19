@@ -258,7 +258,7 @@
       },
       {
         "file": "patches/virglrenderer/0024-process-direct-video.patch",
-        "sha256": "a952b3bb97fed90157f123ae373f50f2f95ede47ce964627d60a13c82a767dca"
+        "sha256": "5638abf2fc2e08cd0490489d6a130b95d52cb11001ba5fb3aa4a739e69019f23"
       }
     ]
   }

@@ -19,6 +19,16 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
     guest = mesa / 'src/virtio/virtio-gpu'
     if (host / 'virgl_direct_video.h').read_bytes() != (guest / 'virgl_direct_video.h').read_bytes():
         raise ValueError('Guest and host disagree on the direct video payload')
+    # A recovery keyframe may read the held image again without a new Vulkan write.
+    direct = (host / 'vrend/virgl_video_win32_direct.h').read_text()
+    submit = (host / 'venus/vkr_video_submit.h').read_text()
+    if (re.search(r'source->released\s*=(?!=)', direct) or
+            'images[index]->released = transfers->items[index].release;' not in submit or
+            '!source->released || source->failed' not in direct or
+            'ID3D11DeviceContext4_Wait(direct_context, source->fence, release)' not in direct or
+            'ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1)' not in direct or
+            'source->value = release + 1;' not in direct):
+        raise ValueError('Only producer transitions can change ownership between synchronized reads')
     # Exercise the VA frontend itself with a new surface that already has a clear fence.
     frontend = (mesa / 'src/gallium/frontends/va/postproc.c').read_text()
     start = frontend.index('static VAStatus\nvlVaProcessEncodeTarget(')

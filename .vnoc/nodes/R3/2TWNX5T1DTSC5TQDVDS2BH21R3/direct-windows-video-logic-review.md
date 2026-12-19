@@ -31,7 +31,7 @@ The direct path covers the observable operations from capture through encoder su
 [vlVaProcessEncodeTarget()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L247
 [virgl_process_encode_target()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L21
 [gamer_convert_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L491
-[gamer_submit_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L552
+[gamer_submit_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L553
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L344
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
-[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L149
+[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L159

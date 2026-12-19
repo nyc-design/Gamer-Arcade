@@ -176,10 +176,10 @@ index de52c16..ca3eaf4 100644
  /*
 diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
 new file mode 100644
-index 0000000..b035cfe
+index 0000000..7c8136e
 --- /dev/null
 +++ b/src/vrend/virgl_video_win32_direct.h
-@@ -0,0 +1,443 @@
+@@ -0,0 +1,444 @@
 +#pragma once
 +#include "virgl_direct_video.h"
 +struct vrend_context;
@@ -521,8 +521,9 @@ index 0000000..b035cfe
 +    if (SUCCEEDED(hr)) hr = gamer_blt(source, slot, request);
 +    if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
 +    if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
-+    source->released = false;
 +    if (SUCCEEDED(hr)) {
++        /* Only a Vulkan acquire ends the producer's release. A second read of
++         * a held frame waits for the previous D3D11 read on the same fence. */
 +        source->value = release + 1;
 +        ID3D11DeviceContext_Flush(g_vid.context);
 +        conversion_sequence = slot->frame;
