@@ -4,6 +4,7 @@ title: 'S6: Bound WebDAV memory and recover interrupted uploads'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:34Z'
+updated_date: '2026-12-19T01:12:34Z'
 labels:
   - storage
 dependencies: []
@@ -28,3 +29,9 @@ Local delayed reads and retries do not establish remote performance or save inte
 - [ ] #2 Record stalls, memory, interrupted uploads and restored digest.
 - [ ] #3 The delayed local mock does not prove remote throughput.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. [#52](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#webdav-read-buffers-2026-12-18) cut peak anonymous rclone memory from 1,958,820 to 60,780 KiB at equal RAM. A small guest recovered. Windows seeks, remounts and two failed uploads before success preserved data.
+<!-- SECTION:NOTES:END -->
