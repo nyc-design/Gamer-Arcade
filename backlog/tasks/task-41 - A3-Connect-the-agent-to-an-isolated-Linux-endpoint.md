@@ -4,6 +4,7 @@ title: 'A3: Connect the agent to an isolated Linux endpoint'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:36Z'
+updated_date: '2026-12-19T01:12:37Z'
 labels:
   - session
   - blocked-at-import
@@ -28,3 +29,9 @@ Reusing an existing desktop does not establish session isolation.
 <!-- AC:BEGIN -->
 - [ ] #1 Meet B3 with a real local endpoint rather than a host desktop.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Blocked. Linux checks an existing session.
+<!-- SECTION:NOTES:END -->
