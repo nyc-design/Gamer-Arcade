@@ -1,21 +1,34 @@
 ---
 id: TASK-12
 title: 'B3: Run an isolated accelerated Linux session'
-status: In Progress
+status: In Review
 assignee:
   - '@task-12-linux-session'
 created_date: '2026-12-19T01:12:12Z'
-updated_date: '2026-12-19T08:54:20Z'
+updated_date: '2026-12-19T09:46:07Z'
 labels:
   - platform
   - blocked-at-import
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L70
+  - https://github.com/nyc-design/Gamer-Arcade/pull/81
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - AGENTS.md
+  - docs/arcade-status.md
+  - docs/runtime-architecture.md
+  - docs/test-matrix.md
+  - hosts/linux/cage-session.sh
+  - testing/matrix/linux-cage.sh
+  - testing/matrix/linux-client.sh
+  - testing/matrix/linux-game.py
+  - testing/matrix/linux-spot.sh
+  - testing/matrix/linux_spot.py
+  - testing/matrix/test_run.py
 ordinal: 12000
 ---
 
@@ -27,7 +40,7 @@ Exposing a device node alone left the image without usable GPU access. The headl
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Provision the [isolated environment](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#linux-session-boundary-for-review) on authorized Linux hardware.
+- [x] #1 Provision the [isolated environment](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#linux-session-boundary-for-review) on authorized Linux hardware.
 - [ ] #2 Demonstrate OpenGL and Vulkan readback, native device access, hardware encode, input, audio, saves, streaming and teardown on both architectures.
 - [ ] #3 Do not repeat device-only tests or incur charges.
 <!-- AC:END -->
@@ -78,6 +91,8 @@ At 7ef372f the real amd64 image 27 session passed native GPU buffer sharing and 
 The user approved the disposable test of Cage PR 539. On b2d9373 with Cage bb90d095 and wlroots 0.20.3 temporarily mounted on amd64 image 27, the isolated Tesla T4 session passed native sharing, accelerated Cage, a separate Hyprland display with a monitor, PipeWire control and the Punktfunk 0.49.0 compositor probe. Stock Cage had aborted at Wayland version negotiation. Direct GPU capture opened PF-0 at 1280 by 720, but the first frame failed with buffer constraints (reason 1) after a config reload. The session hit its timeout. No verified encode, client frames, audio playback, controls, save reload or graceful session teardown yet. All cloud resources were removed. No production change or private binary was committed. The user asked to use a new GCP VM for ARM64. The available native ARM64 GPU machines each require four GPUs, exceeding the project quota. No ARM64 machine was requested. Do not repeat the unchanged trial.
 
 At 851b056 the amd64 desktop trial now passes direct GPU capture, hardware HEVC encoding, packet loopback and clean exit. On image 27 with Cage bb90d095, pinning Hyprland in stock Punktfunk 0.49.0 kept the parent display enabled. The first frame arrived without a display reload. NVENC then failed to load. Verified Ubuntu 580.196.07 links the encoder to libnvcuvid.so.1. Supplying that matching library restored encoding. With the Vulkan workload mapped, 240 of 240 frames encoded at a requested 1280 by 720 and 30 Hz. All 240 encoded units were recovered byte-for-byte with zero mismatches (5,120,921 bytes). The desktop exited zero and all cloud resources were removed. This was an in-process transport test, not decoded gameplay or a throughput measurement. No CPU fallback, Punktfunk changes, or production image changes. The final coordinator verifies the trial binary before spending. Compared final payload with the hardware run. All 47 matrix tests, 12 image tests, nested shell syntax and unpaid payload validation passed. Changed hosts/linux/cage-session.sh, testing/matrix/linux-cage.sh, linux_spot.py, test_run.py, AGENTS.md and docs/test-matrix.md. The user deferred ARM64. Keep the task open for a real client, audio, input, saves, fresh restore and the remaining session boundary checks.
+
+On December 19 the user explicitly deferred ARM64 and authorized the separate capped GPU campaign. Original criteria 2 and 3 remain unchecked as written: we did not verify both architectures or run for free. The accepted scope is amd64 within the authorized budget. At 10aebd1 both fresh desktops passed stock client input, audio, HEVC playback and teardown. The earlier image 21 OpenGL and Vulkan readbacks are separate from the streamed image 27 Vulkan test. A Wayland OpenGL window did not get an EGL display. No CPU fallback or Punktfunk code changes were used. The five cloud inventories were empty after cleanup. All 48 matrix and 12 image tests passed. The final scorer accepted the successful client run and rejected the failed control offline.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -101,3 +116,9 @@ May I test the existing unmerged Cage change 539 in the disposable session only,
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The isolated Linux amd64 session uses the shared image and a temporary Cage parent with Hyprland. The stock reference client received hardware video, non-silent audio and keyboard-controlled motion. NVDEC decoded 288 and 333 frames. The second desktop restored score 7 and advanced to 8. Both desktops exited cleanly. ARM64 is deferred by the user. The separate agent connection belongs to TASK-41.
+<!-- SECTION:FINAL_SUMMARY:END -->
