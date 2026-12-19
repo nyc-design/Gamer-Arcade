@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T09:02:23Z'
+updated_date: '2026-12-19T10:18:23Z'
 labels:
   - compatibility
 dependencies: []
@@ -60,6 +60,8 @@ The user approved testing both token delivery and an encrypted private Steam pro
 Steam desktop 1797451042: the owner authorized the official Linux client once. Steam exited 0, the encrypted volume locked, and QEMU and the mocks stopped. A new VM boot and session with a separate game library unlocked the same protected profile and reached Steam, Friends and the owned Digimon install dialog without another Steam Guard prompt. The new library still requested the game EULA. This verifies one machine and reused data volume only. A synthetic steam_token reached the private guest runtime file and was removed, absent from parameters and environment values. The client launcher scripts have no direct token input. No real desktop token exchange or cross-machine claim.
 
 The same protected sign-in launched G01 build 23932740 with the controller already present. Wine opened the broker output. Loaded Chapter 18, moved, selected the empty middle row and created a new save successfully. The two original slots and all seven original files remained identical. The new save is 843568 bytes with 784 bytes of slot metadata. The 2400×1504 HEVC game-only capture decoded 1165 frames. Six guest references matched in order including party, items and movement. After the recorded stream disconnected the game still had a window, but the next reconnect showed a static black picture. Steam shutdown exited 0 and cloud logs showed upload completion. No performance claim. The clean-disk restore must still prove the new slot loads.
+
+December 19, 2026: The user authorized the one empty-slot save including Steam Cloud sync, resolving comment 1. On Windows at be7a6a4 the encrypted Steam profile signed into a newly enrolled guest on a fresh data disk without another approval. The restored installation had no Proton prefix or active G01 cloud cache. After launch all nine files, including the new slot and all seven prior files, matched the protected copies byte for byte and still matched after Steam exited. The new prefix used Local Settings/Application Data rather than AppData/Local. The game process exited before a playable window was verified. Loading the restored slot in game remains open. The stream used Wayland DMA-BUF and one VA-API session with no CPU path reported. The journal fault check found zero matches. Steam exited 0, the encrypted volume locked and the VM and listeners stopped. This is a private trial, not production token sign-in. No production change or PR.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
