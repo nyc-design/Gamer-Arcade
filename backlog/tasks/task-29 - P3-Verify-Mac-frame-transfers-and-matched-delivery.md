@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T13:54:38Z'
+updated_date: '2026-12-19T14:49:14Z'
 labels:
   - performance
 dependencies: []
@@ -46,6 +46,8 @@ At 4d33805, two private instrumented copies of the retained M4 package ran the s
 The user approved direct GPU sharing. The instrumented IOSurface prototype (renderer 3c7430ce) reached 3,120 encodes without triggering the previous CPU upload counter. All seven mGBA gameplay captures and the restored save matched the control. The display stayed focused at 2400x1504 60 Hz with VRR off. This is functional evidence, not end-to-end zero copy or timing. The Mac renderer still has GPU passes for row layout and encoder delivery. Branch task-29-mac-frame-transfer at 07587d6 adds hosts/macos/patches/virgl-venus-iosurface-images.patch, wires omacvm-build.patch, extends venus-image-content.inc and records test modes in AGENTS.md. On M4, code bde62b4 passed the build prerequisite check. An incremental renderer build passed zink-linear, zink-query, zink-extended-modifier and devreq-zink under both Metal heap and IOSurface sharing. All 16 producer and consumer reads matched 3,904 pixels each. The Mac is released. Both criteria remain open pending the remaining GPU transfer work, a fresh package with loaded-library checks, hardware gameplay and matched native R2/R3 testing on a confirmed idle Mac.
 
 The branch is pushed through ede5fca. Code 4735abb adds hosts/macos/patches/virgl-iosurface-sampling.patch, updates omacvm-build.patch and venus-image-content.inc and records results in docs/arcade-status.md and docs/research/patches/omacvm-runtime/README.md. On the M4 the incremental renderer sampled the actual image rows directly during mGBA play. The capture showed no row repack, CPU encoder copy or guest map error. Seven captures and the save matched, and all eight heap/IOSurface pixel cases passed. A separate private encoder prototype rendered both NV12 planes directly into VideoToolbox input. At 2400x1504 and 1920x1080 it reached 3,181 direct submissions per run, with no observed premature reuse and 84 and 72 distinct sampled crops. An early prototype crashed at pool creation. The corrected pool passed a held-buffer rejection and same-surface reuse check. The failed trial disk is preserved. The prototype is not in the branch. The Mac is released. Both criteria remain open for safe encoder ownership, crop correctness, package tests, and explicitly idle matched delivery.
+
+The user approved rejecting writes to encoder-owned storage. Commit 638497d adds virgl-encoder-iosurface-planes.patch to the Mac overlay. In the pinned tests, sending a padded picture to a smaller session scaled the image (23.5 dB). Encoding the full surface and changing only the sequence header restored the correct crop. The three upstream encoder modes and the eight cross-context pixel checks passed. A full pair of inline plane uploads can discard all old content into separate storage. A partial write cannot reuse busy storage. Package validation, ownership controls and the explicitly idle comparison are outstanding.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
