@@ -4,6 +4,7 @@ title: 'A19: Verify the visible Vulkan game region under shaders'
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:12:51Z'
+updated_date: '2026-12-19T01:12:51Z'
 labels:
   - session
 dependencies: []
@@ -27,3 +28,9 @@ A presentation surface may contain controls or unused borders outside the actual
 - [ ] #1 Meet R5 on each Vulkan workload and layout.
 - [ ] #2 Confirm the shown region rather than just the presentation surface.
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Imported from c658f10: Partial. Vulkan shader acknowledgements exist, not full picture proof.
+<!-- SECTION:NOTES:END -->
