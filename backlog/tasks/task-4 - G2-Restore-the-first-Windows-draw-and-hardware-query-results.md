@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T03:57:09Z'
+updated_date: '2026-12-19T04:10:24Z'
 labels:
   - graphics
 dependencies: []
@@ -58,6 +58,8 @@ The user approved the Legion Go comparison. Connected through the Windows deskto
 The user authorized closing the Legion settings menu. A matched native comparison with the captured Vulkan 1.3 shader pair and identical test script (SHA-256 a5a71b78…) passed in two fresh Legion processes on driver 32.0.23044.19: one white center, 24 blue neighbours and one precise sample. The desktop on 31.0.21927.6001 left 25 blue with zero samples. Clipping produced one primitive on both, but fragment invocations were 1 vs 0. Only the test process had GPU usage above the gate during the measured submissions. No warm-up or extra copy. Both architecture and driver changed, so this is not proof that a driver update alone fixes the desktop. Native comparison only.
 
 Legion guest preflight returned zero allocatable guest memory. Last reading was 4431 MiB free against a 3072 MiB guest minimum plus 1536 MiB host reserve. No VM started. Restored the original scheduled test script by hash, confirmed Ready, and verified no trial processes on either PC. No production change. The full guest checks and desktop correction remain open. Preserve the clean native pair in project memory gamer-task4-legion-native-comparison.
+
+On the same 5800H host and current Windows kernel driver, the unchanged native replay (a5a71b78…) passed with the signed Vulkan libraries from AMD 24.3.1 and 25.8.1. It failed with 26.1.1, 26.5.2, 26.11.2 and the installed 26.12.1. The 25.8.1 module bcc242da… produced one sample, a white center and 24 blue neighbours. It reports the same DLL version 9.2.10.279 and Vulkan 1.3.260 as the failures, so version strings alone cannot select a working driver. Verified loaded DLL path and hash. Only isolated processes changed. No system install.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
