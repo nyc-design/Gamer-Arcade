@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-19-steam-proton'
 created_date: '2026-12-19T01:12:18Z'
-updated_date: '2026-12-19T10:47:51Z'
+updated_date: '2026-12-19T11:31:46Z'
 labels:
   - compatibility
 dependencies: []
@@ -66,6 +66,8 @@ December 19, 2026: The user authorized the one empty-slot save including Steam C
 December 19, 2026, Windows x64 at be7a6a4: Recovered the failed G01 launch on the fresh disk. The interrupted private library transfer left 1,738 unreadable empty files instead of Proton symlinks. Restored their exact targets from the integrity-checked archive and verified all 1,899 links. No change to Proton, the game or production. Steam signed in without interaction. Proton finished prefix setup and exposed the cloud save under AppData/Local. Correction: the newly created middle row is labeled 02 in the game and uses file index 0001. The game confirmed a successful load. Controller input moved the character, opened Party and selected Items. The game opened the render node with Gallium, Venus and OpenGL. A game-only 2400x1504 HEVC recording decoded 1,158 frames. The ordered scene comparisons matched at frames 135, 255, 390, 510, 630 and 750. The first and fourth field views were similar. Capture used Wayland DMA-BUF with two VA-API opens and no reported CPU path. QEMU video activity appeared in 30 of 34 samples. Both copies of all nine files matched after exit. The journal fault check found no matches. Steam exited 0, the profile locked, and the VM and listeners stopped. ARM, authorized G02, production authentication and matched native performance are separate checks.
 
 Windows x64, be7a6a4: Ran the official desktop through the launch procedure with a mock steam_token in the private agent secret file. The file monitor detected a control read before launch and no opens or reads by Steam across 137 seconds. The console search found the control command but no matching refresh_token, refreshtoken or steam_token command. The encrypted profile signed in. This rules out automatic consumption of that file in this run, not other integrations. No real refresh token was used. The agent removed the file, Steam exited 0, the volume locked and the guest stopped. A separate Windows game with DX9 and DX10/11 launch options is a candidate for DXVK. No new title was installed.
+
+December 19, 2026, Windows x64 at be7a6a4: The owner accepted the Civilization V agreement. Steam installed Windows build 26577625 using Proton Experimental. Both signed client launcher selections (DirectX 10/11 and DirectX 9) reached first-run setup in separate boots. QEMU exited in amdvlk64.dll twice with exception c0000005 at offset 0x1e5e2f. Neither run verified a game frame or the game renderer. Both boots passed the four graphics controls with the same renderer and driver. The Windows Vulkan translation layer reported its eight-device table was full, but a successful earlier run also had the warning. A Proton helper reported that DXVK 3.2.1 could not use the Venus adapter because VK_KHR_load_store_op_none was unavailable. Neither symptom establishes the cause of the crash. The Digimon restore check still passed after the first crash. No production change. The tested branch has no unique commits over main. Keep criterion 1 limited to the separate Digimon result. ARM and the authorized G02 fixture remain open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
