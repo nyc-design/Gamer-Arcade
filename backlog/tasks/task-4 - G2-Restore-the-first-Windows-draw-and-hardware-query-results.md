@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T04:24:06Z'
+updated_date: '2026-12-19T04:26:26Z'
 labels:
   - graphics
 dependencies: []
@@ -62,6 +62,8 @@ Legion guest preflight returned zero allocatable guest memory. Last reading was 
 On the same 5800H host and current Windows kernel driver, the unchanged native replay (a5a71b78…) passed with the signed Vulkan libraries from AMD 24.3.1 and 25.8.1. It failed with 26.1.1, 26.5.2, 26.11.2 and the installed 26.12.1. The 25.8.1 module bcc242da… produced one sample, a white center and 24 blue neighbours. It reports the same DLL version 9.2.10.279 and Vulkan 1.3.260 as the failures, so version strings alone cannot select a working driver. Verified loaded DLL path and hash. Only isolated processes changed. No system install.
 
 Windows f5e1df0 with 21-loopback1, isolated 25.8.1 Vulkan library, g10 57ff2d7 and renderer 52fe127. The first guest passed the original point (one precise sample, white center, 24 untouched blue neighbours), queries and texel views. Stock g10 read red/red. With the tested Layer patch (SHA-256 5f84ebf…, from 950d515), it read red/green. No injected clear, extra image transfer or disabled gate. A second guest with only the manifest selection loaded two host driver DLLs and was rejected. The final guest used the process-local loader selection with the switchable layer disabled. QEMU loaded only bcc242da… and renderer c6d303dc…. The point, 15/16/17/31/32/33/513/1, texel and red/green checks all passed in separate processes. The selected guest libraries matched the candidate in vkcube and glxgears. Both presented and streamed 2400x1504 HEVC over Wayland DMA-BUF with VA-API, QEMU video-engine activity and no reported CPU path. Three decoded samples changed in each stream. No performance score because of other GPU activity. Shutdown and temporary mount cleanup verified. The guest checks and older driver are not production defaults. M4 has existing texel/query/Layer evidence at 6af00c9 but matching VA-API and presentation evidence remains to be confirmed. No Eden gameplay claim or image publication. Reuse private gamer-task4-windows-working-icd-2026-12-19.
+
+On hold at the user’s request until the user grants Mac access. The Windows desktop is released to the Eden tests. The two Windows controls and driver comparison are preserved. No active VM. Resume only the missing Mac evidence.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
