@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T06:18:06Z'
+updated_date: '2026-12-19T06:21:11Z'
 labels:
   - graphics
 dependencies: []
@@ -40,6 +40,8 @@ A draw can disappear before any query, even outside the VM. Hardware admission f
 The user approved a Windows desktop driver comparison. Check official packages for the same GPU model and use an isolated signed Vulkan implementation for the frozen point test before considering system changes. Verify the loaded module and feature support, then run the unchanged guest gates if a native candidate passes. Do not downgrade the desktop system to explore a hypothesis.
 
 The user approved a Windows compatibility preflight and a separately configured, verified Vulkan implementation for the test VM process only. Keep working systems on the default driver. Do not bundle drivers, install packages or change system settings. Verify gameplay, controls, saving and a fresh reload with the shared graphics candidate on the Mac. The user reserved the Windows PC for another chat, so defer all live Windows checks until access is granted. The Eden OpenGL exception covers the Mac only.
+
+Reconcile the two g10 Zink patches separately with Mesa 26.3.2, include the tested Layer change and its regression, and retire the two unused D3D12 patches for a new Mesa build. Verify package publication cannot replace existing assets. Test the launcher on signed procedures and keep the new matrix identity separate.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -74,6 +76,8 @@ December 19, 2026: M4 guest at runner 2263524, 21-loopback1, g10 57ff2d7, host p
 All three checks are proved for the test candidate only. The installed Windows Vulkan library still fails the point control. No production driver, Mesa release, performance claim or gameplay change. The Layer patch still requires both gameplay checks. No code changes or evidence-only PR. Keep the production decision separate from the hardware evidence.
 
 December 19: The M4 gameplay check passed on runner 2263524 with g10 57ff2d7, Layer 5f84ebf and host ebfee51. Official mGBA d1ffd5840 accepted controller input, moved and saved. A fresh guest restored only the new 131088-byte save and exported identical bytes. All seven reload frames matched the TASK-2 reference pixel for pixel. Moving left and returning, opening and closing the menu, and turning off the shader restored the post-save picture. Verified candidate libraries, clean journal, exit 0, DMA-BUF and VA-API, and moving decoded 2400x1504 HEVC in both sessions. Interactive samples are not benchmarks. Both disposable disks were reclaimed after clean shutdown. The Mac is released. The Windows gameplay check is still required before promoting Layer. No release change yet.
+
+Correction: PR #79 merged on main at e80cfa3 while the M4 check finished. The independent Windows TASK-2 mGBA save, fresh reload and moving hardware video used exactly g10 57ff2d7, renderer 52fe127, Layer 5f84ebf and the single process-local 25.8.1 implementation. Reuse that evidence for the second gameplay check. Windows remains reserved by the user, so do not run live Windows validation yet.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
