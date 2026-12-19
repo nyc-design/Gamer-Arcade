@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-3-cemu-registration'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T01:34:00Z'
+updated_date: '2026-12-19T01:42:07Z'
 labels:
   - compatibility
   - cemu
@@ -47,4 +47,6 @@ December 18 handoff: On Windows at 08ee588, Cemu 2.6-4 accepted a mock name with
 Imported from c658f10: Open. The Mac [arm64 nightly requested ten levels](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-image-request-2026-12-18) before Venus for a 480×288 image that permits nine. The [pinned ARM64 nightly](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-recompiler-selection-2026-12-18) avoids the old package selection problem. A [configured controller](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-controller-profile-2026-12-18) advanced the introduction. Recompiler correctness during battle is unverified. Windows Vulkan acknowledged tint. One off-white OpenGL picture cannot establish a gameplay defect.
 
 The [M4 controller profile](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#cemu-controller-profile-2026-12-18) advanced OpenGL through dialogue to trainer registration. Cemu held the broker device in 39 of 39 application samples.
+
+Recovered the actual application log contents from the stopped 08ee588 Windows trials. Both APIs recorded CPU-Mode 3 (the v2.6 multi-core recompiler). Neither recorded a fatal signal or the cause of exit 1. Vulkan selected Venus on Radeon with title update v64. The next test changes the supported CPU profile and retains application stderr independently of the journal. Runner b3963da matches 08ee588 for image, procedures and matrix. Both preflight rows are ready, not gameplay passes.
 <!-- SECTION:NOTES:END -->
