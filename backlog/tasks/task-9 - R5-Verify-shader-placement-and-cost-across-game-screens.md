@@ -1,0 +1,30 @@
+---
+id: TASK-9
+title: 'R5: Verify shader placement and cost across game screens'
+status: To Do
+assignee: []
+created_date: '2026-12-19T01:12:09Z'
+labels:
+  - release
+dependencies: []
+references:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L52
+documentation:
+  - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+ordinal: 9000
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+A preset acknowledgement does not show which pixels changed. Combine the GL and Vulkan workload evidence without replacing plain gameplay checks.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 After plain play works, verify disabled, tint and real scanline transitions on both APIs across all game screens and layouts.
+- [ ] #2 Check motion, borders, scaling, rotation and cost against matched plain and native runs.
+- [ ] #3 See G3, G4, P4, A17 and A19.
+<!-- AC:END -->
