@@ -4,6 +4,14 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Direct Mac capture sampling, 2026-12-19
+
+Two instrumented M4 controls at `4d33805` showed why the guest's Wayland DMA-BUF report is not enough. The host read a Metal heap and uploaded a 2400×1504 texture on the CPU. At the last paired checkpoints the upload and encode counters both reached 3,180 and 3,240 respectively. The resources were dedicated Vulkan images, not the transfer buffers covered by OmacVM's window switch.
+
+At `4735abb` an incremental renderer build on the M4 used the Vulkan row pitch and sampled the same IOSurface directly in the conversion shader. The HEVC run logged direct sampling and no GPU row repacking, guest map errors or CPU encoder copies. The loaded renderer and KosmicKrisp hashes matched the trial package. The `2263524` harness used the g10 Layer setup and mGBA development build 0.11-9234. All seven controller checkpoints and the restored save matched the control. PF-0 remained focused at 2400×1504 and 60 Hz with VRR off. Decoding yielded 73 distinct centre crops in 247 samples. Each of the four modifier cases passed in separate Metal heap and IOSurface processes. All 16 reads matched all 3,904 pixels.
+
+The renderer at `4735abb` still blits the two converted planes into the encoder's pixel buffer. Separate private trials rendered directly into the encoder's storage at 2400×1504 and 1920×1080. Each reached the 3,181st direct submission without a row repack or busy buffer. These are functional trials, not a clean package build, proof of VideoToolbox internals or a matched throughput comparison.
+
 ## Agent on an isolated amd64 Linux endpoint, 2026-12-19
 
 TASK-41 verified the [Linux endpoint](runtime-architecture.md#linux-endpoint) at `037afb8` on a Tesla T4 with driver 580.196.07. The [endpoint trial](test-matrix.md#linux-spot-prerequisites) used the unchanged image 27 root, Cage `bb90d095` and stock Punktfunk 0.49.0. Each boot started a private user manager with a new boot ID and SSH key. The real agent ran signed commands, returned journal markers and exit code 4, cancelled a command and reconnected to a running unit. When the test removed the unit while the agent was offline, the agent reported it lost.

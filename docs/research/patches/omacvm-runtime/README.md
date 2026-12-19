@@ -20,6 +20,12 @@ OmacVM's `app/runtime/build-kosmickrisp.sh` builds the Metal Vulkan driver from 
 
 The [remaining Mac changes](../../../../hosts/macos/patches/) cover packaging, Metal heap imports, image tests, sampler handling and diagnostic labels. Retire each change when upstream passes the corresponding image, command and video tests without it. Verify both loaded libraries in a hardware stream from the resulting package.
 
+## Mac capture images
+
+On the pinned OmacVM revision, `OMACVM_VK_WINDOWS=iosurface` covers window buffers but not the dedicated BGRA images used for capture. `virgl-venus-iosurface-images.patch` extends that allocation path and lets another Venus context import the same storage. Retire the patch when the upstream renderer passes the four [cross-context pixel checks](../../../../hosts/macos/patches/venus-image-content.inc) in both modes and shares the capture images without a CPU upload.
+
+`virgl-iosurface-sampling.patch` uses the image's native row pitch. A simple 2D shader can then read a matching rectangle texture directly. Other sampler operations still need the GPU to rearrange the rows. The guest maps the Vulkan allocation, not just the visible rows. A 2400×1504 capture needs 14,450,688 bytes of mapped storage even though the visible rows occupy only 14,438,400 bytes. Retire this patch when the upstream path passes the padded-row checks and [real gameplay](../../../arcade-status.md#direct-mac-capture-sampling-2026-12-19) without repacking or failing guest mappings.
+
 ## B2 regression check
 
 Run the unmodified OmacVM video tests from the retained build directory. Set `runtime` to the absolute path of a separate signed runtime copy. The loader trace must identify that copy, not the installed renderer. The threaded case deliberately delays the picture copy beyond the decoder timeout. A valid final picture alone is not a pass.
