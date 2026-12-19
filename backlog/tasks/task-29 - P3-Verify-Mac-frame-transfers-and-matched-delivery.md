@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T15:14:59Z'
+updated_date: '2026-12-19T22:23:40Z'
 labels:
   - performance
 dependencies: []
@@ -50,6 +50,8 @@ The branch is pushed through ede5fca. Code 4735abb adds hosts/macos/patches/virg
 The user approved rejecting writes to encoder-owned storage. Commit 638497d adds virgl-encoder-iosurface-planes.patch to the Mac overlay. In the pinned tests, sending a padded picture to a smaller session scaled the image (23.5 dB). Encoding the full surface and changing only the sequence header restored the correct crop. The three upstream encoder modes and the eight cross-context pixel checks passed. A full pair of inline plane uploads can discard all old content into separate storage. A partial write cannot reuse busy storage. Package validation, ownership controls and the explicitly idle comparison are outstanding.
 
 The clean M4 package at 19c3003 passed the full pinned build, both B2 modes and all six ownership and crop controls at ba6da7b. The window diagnostic again identifies a successful window allocation without mislabelling an image. The renderer logged 3,167 direct NV12 submissions at 2400×1504 and 3,210 at 1920×1080. The streaming context sampled the Vulkan IOSurface directly without a row repack. The two shader conversions render into encoder storage, without a CPU upload or a second plane blit. Each session verified both loaded libraries, moving HEVC, all seven inputs, the restored save and focused PF-0 at 60 Hz with VRR off. The package and harness results are in docs/arcade-status.md at 0815c8b. The 49 matrix tests passed. No matched performance claim or PR yet. The Mac is released. The next step requires explicit idle confirmation for real-play R2 and R3.
+
+On December 19 the user confirmed the M4 was idle and reserved it for TASK-29. Rechecked the 2400×1504 functional evidence at 0815c8b: 3,167 submissions and 75 distinct crops in 245 observations are correct. The separate idle check used the same 19c3003 package, g10 guest and pinned mGBA 0.11-9234. A fresh single 2400×1504 HEVC stream recorded 6,077 direct submissions across five buffers. The client reported 6,075 frames and zero mismatches. The intervals differ. The post-disconnect check recorded Wayland DMA-BUF, one VA-API open, no fallback report and no numeric CPU peak. All three loaded package files and sampled guest drivers matched. Decoding every fifteenth picture showed 80 transitions between the two reference poses. Four scripted game frames matched native RGB exactly in both guest runs. The 60-second core counts were 3,565 local and 3,580 streamed with video sync, not presentation counts. The whole connection including setup measured 38.597 ms p50 and 57.031 ms p95. These are not matched latency deltas. No R3 score is available. The native window geometry changed during lock. Sunshine targets displays. The unmodified macOS Punktfunk host can mirror a physical screen on virtual display failure. Neither established application-only capture, so no native stream was attempted. All trial processes stopped and six fresh disks were reclaimed by their guards. The Mac was released. Criterion 2 remains open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -79,6 +81,15 @@ created: 2026-12-19T15:04:26Z
 ---
 
 Can you confirm a fresh idle window on the M4 before the matched native and guest R2/R3 runs? The native ARM64 mGBA build has the guest revision. The shared-use functional streams are not timing samples.
+
+---
+
+author: @task-29-mac-frame-transfer
+created: 2026-12-19T22:23:40Z
+
+---
+
+May I build a private, test-only native reference that selects only the mGBA window with ScreenCaptureKit, stops on window loss and uses hardware VideoToolbox? I would first verify whether the existing unmodified transport and probe can preserve matched measurement boundaries. I will not substitute display capture or score a different transport as matched. A fresh unlocked idle window will be needed for timing.
 
 ---
 <!-- COMMENTS:END -->
