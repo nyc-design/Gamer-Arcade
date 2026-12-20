@@ -1,0 +1,38 @@
+--- a/app/runtime/Tests/virgl/test-vulkan-window-restride.c
++++ b/app/runtime/Tests/virgl/test-vulkan-window-restride.c
+@@ -10,3 +10,4 @@
+ #include "vrend/vrend_blitter.c"
++#include "vrend/vrend_metal.h"
+ #include "cgl-context.h"
+ #include <CoreFoundation/CoreFoundation.h>
+@@ -145,3 +146,30 @@
+    if (failures)
+       return failures;
++   /* The last three texels in each storage row are padding, not part of the image. */
++   IOSurfaceRef surface = make_surface(64, 3);
++   check(surface != NULL, "padded BGRA surface allocated");
++   if (!surface)
++      return failures;
++   IOSurfaceLock(surface, 0, NULL);
++   uint32_t *pixels = IOSurfaceGetBaseAddress(surface);
++   for (unsigned i = 0; i < 64 * 3; ++i)
++      pixels[i] = 0xff000000u | i;
++   IOSurfaceUnlock(surface, 0, NULL);
++   GLuint texture;
++   glGenTextures(1, &texture);
++   glBindTexture(GL_TEXTURE_RECTANGLE, texture);
++   unsigned width, height;
++   check(virgl_metal_iosurface_bind_rect(surface, 61, 256, &width, &height) && width == 64 && height == 3,
++         "the backing row still spans 64 texels");
++   GLint visible = 0;
++   glGetTexLevelParameteriv(GL_TEXTURE_RECTANGLE, 0, GL_TEXTURE_WIDTH, &visible);
++   check(visible == 61, "the rectangle excludes padding");
++   uint32_t result[64 * 3] = { 0 };
++   glGetTexImage(GL_TEXTURE_RECTANGLE, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, result);
++   check(result[60] == 0xff000000u + 60 && result[61] == 0xff000000u + 64 &&
++         result[3 * 61 - 1] == 0xff000000u + 2 * 64 + 60 && glGetError() == GL_NO_ERROR,
++         "the second row skips padding and the last pixel is intact");
++   glDeleteTextures(1, &texture);
++   CFRelease(surface);
++
+    run_case(b, current(), bind, "BGRA", 0, 37, 19, 0);

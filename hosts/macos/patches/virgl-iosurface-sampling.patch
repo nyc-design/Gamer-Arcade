@@ -131,6 +131,34 @@
     return surface ? IOSurfaceGetBaseAddress(surface) : NULL;
  }
  
+@@ -372,3 +371,4 @@
+-bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned *width, unsigned *height)
++bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned visible_width, uint64_t stride,
++                                     unsigned *width, unsigned *height)
+ {
+    IOSurfaceRef surface = (IOSurfaceRef)iosurface;
+@@ -378,5 +378,9 @@
+    if (!cgl || IOSurfaceGetPixelFormat(surface) != 'BGRA' || IOSurfaceGetBytesPerElement(surface) != 4)
+       return false;
+-   return CGLTexImageIOSurface2D(cgl, GL_TEXTURE_RECTANGLE, GL_RGBA8, *width, *height, GL_BGRA,
++   /* CGL uses the IOSurface pitch. Keep padding out of textureSize and clamp-to-edge sampling. */
++   unsigned view = *width;
++   if (visible_width && visible_width <= *width && stride == (uint64_t)*width * 4)
++      view = visible_width;
++   return CGLTexImageIOSurface2D(cgl, GL_TEXTURE_RECTANGLE, GL_RGBA8, view, *height, GL_BGRA,
+                                  GL_UNSIGNED_INT_8_8_8_8_REV, surface, 0) == kCGLNoError;
+ }
+--- a/src/vrend/vrend_metal.h
++++ b/src/vrend/vrend_metal.h
+@@ -59,4 +59,4 @@
+-/* Binds it to the GL_TEXTURE_RECTANGLE texture bound in the current CGL context, as
+- * BGRA8 texels (GL_RGBA8 with GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV), and tells its size
+- * in texels. */
+-bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned *width, unsigned *height);
++/* Bind a BGRA rectangle and return the storage dimensions in texels. Pass zero for
++ * visible_width when the shader needs the entire row, including padding. */
++bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned visible_width, uint64_t stride,
++                                     unsigned *width, unsigned *height);
 --- a/src/vrend/vrend_renderer.h
 +++ b/src/vrend/vrend_renderer.h
 @@ -124,6 +124,7 @@
@@ -338,16 +366,25 @@
        ctx->sub->views[shader_type].samplers[start_slot + i] = state;
        ctx->sub->views[shader_type].dirty_mask |= (1u << (start_slot + i));
     }
-@@ -18647,6 +18681,8 @@
+@@ -18641,12 +18675,16 @@
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_RECTANGLE, tex);
+-   const bool ok = virgl_metal_iosurface_bind_rect(gr->iosurface, &width, &height);
++   const unsigned visible_width = !offset && !mode ? gr->base.width0 : 0;
++   const bool ok = virgl_metal_iosurface_bind_rect(gr->iosurface, visible_width, stride,
++                                                   &width, &height);
+    glBindTexture(GL_TEXTURE_RECTANGLE, bound);
+    if (!ok || !vrend_iosurface_layout_ok(offset, stride, gr->base.width0, gr->base.height0,
+                                          util_format_get_blocksize(format), width, height)) {
        glDeleteTextures(1, &tex);
        return;
     }
-+   gr->iosurface_exact = !offset && !mode && width == gr->base.width0 &&
++   gr->iosurface_exact = visible_width && visible_width <= width &&
 +      height == gr->base.height0 && stride == (uint64_t)width * 4;
     gr->iosurface_rect = tex;
     gr->iosurface_row = width;
     gr->iosurface_first = (uint32_t)(offset / 4);
-@@ -18721,13 +18757,17 @@
+@@ -18721,13 +18759,17 @@
        }
     }
  
