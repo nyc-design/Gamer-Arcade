@@ -4,6 +4,29 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## M4 allocator lifetime and shader cost, 2026-12-20
+
+**TASK-30.** Uncapped Azahar OpenGL aborted OmacVM during Metal allocator destruction, including with Metal validation enabled. The [driver patch](research/patches/omacvm-runtime/README.md#metal-command-allocator-lifetime) in `daaec07` keeps each recording's storage exclusive and paces submitted work. Exclusivity alone exhausted the Venus host memory budget. The clean arm64 package passed the pinned driver suites and signature checks. The [regression](../hosts/macos/test-allocator-lifetime.c) from `51b2a80` used eight allocators for eight recordings instead of one, then completed a queue wait signaled by the recording thread. All four modifier checks matched all 4,096 pixels each.
+
+The VM loaded the packaged OmacVM, KosmicKrisp `e30ba08875fc` and virglrenderer `209d60751a23`. Under uncapped OpenGL load one pool released 12,266 allocators with a peak of six live. No pool reported a ceiling wait or failure. The VM and graphics context survived. We excluded the uncapped series from timing because the faster movement sometimes entered a dialogue. We also excluded earlier runs on a different package.
+
+**Normal-speed comparison.** The M4 on AC used runner `ee90c9c`, image `57ff2d7`, Azahar 2127.1 and the preset from `c1f1265` at 1920×1280 and 60 Hz. Each configuration restored the same full save in a separate profile. The API indicator, Zink renderer log for OpenGL and mapped libraries confirmed the paths through Venus. The plain runs loaded neither hook. The disabled and active runs loaded the matching OpenGL `daa8ecce9abe` or Vulkan `a4119770403a` library. Only the active runs showed 240 scanline cycles on both panels.
+
+After a 30-second warm-up, each configuration ran three 60-second samples. Each sample repeated two left and two right inputs every four seconds. All 72 pictures from the first and last cycles matched the expected direction more closely than the opposite direction. This demonstrates movement and return, not equivalent input latency. The VM reported no stalls. Both shader mounts were removed, the original save hash matched, and the guard reclaimed the test disk after flush, unmount and shutdown.
+
+Each FPS value averages 60 rounded Azahar readings. The range is the minimum to maximum run mean. Speed is relative to the game's target, not native hardware. Work time is Azahar's frame statistic, not a GPU timer or input latency.
+
+| API and hook | Mean FPS by run | Median FPS | FPS range | Median speed | Median work by run (ms) | Median work (ms) |
+| --- | --- | ---: | --- | ---: | --- | ---: |
+| OpenGL, absent | 29.917, 29.917, 29.917 | 29.917 | 29.917–29.917 | 99.83% | 2.755, 2.745, 2.390 | 2.745 |
+| OpenGL, disabled | 29.917, 29.917, 29.900 | 29.917 | 29.900–29.917 | 99.82% | 2.835, 2.790, 2.825 | 2.825 |
+| OpenGL, active | 29.917, 29.917, 29.917 | 29.917 | 29.917–29.917 | 99.83% | 2.940, 2.630, 2.920 | 2.920 |
+| Vulkan, absent | 28.633, 28.633, 28.717 | 28.633 | 28.633–28.717 | 95.63% | 17.440, 17.430, 17.395 | 17.430 |
+| Vulkan, disabled | 28.717, 28.683, 28.667 | 28.683 | 28.667–28.717 | 95.83% | 17.405, 17.420, 17.430 | 17.420 |
+| Vulkan, active | 28.667, 28.550, 28.650 | 28.650 | 28.550–28.667 | 95.60% | 17.440, 17.515, 17.435 | 17.440 |
+
+The scanlines showed no consistent FPS loss against the plain controls. OpenGL stayed near the cap, so these readings cannot establish uncapped headroom. Vulkan ran about 4% below target even without the layer. No display stream, native comparison or input-to-display timing was performed.
+
 ## Scanlines at native resolution, 2026-12-20
 
 For TASK-9, TASK-55 and TASK-57, the M4 used the [shared preset](session-tooling.md#scanlines-on-opengl-and-vulkan) from `c1f1265`. Both trials verified the same WebDAV shader and preset hashes. The private controller reused runner `ee90c9c` (`21-recovery3`), image `57ff2d7` and runtime `e292ed3`. These were guest captures, not `21-scanline1` matrix scores. Neither trial streamed or measured performance.

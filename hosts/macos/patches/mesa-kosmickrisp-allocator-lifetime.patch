@@ -1,0 +1,109 @@
+Keep a Metal allocator exclusive until its recording is discarded or completed.
+Use the pool's existing condition variable to pace committed work separately
+from command buffers that the application has only recorded.
+
+--- a/src/kosmickrisp/vulkan/kk_device.h
++++ b/src/kosmickrisp/vulkan/kk_device.h
+@@ -111,4 +111,5 @@
+    bool in_use;   /* borrowed by a recording command buffer; Metal allows one at a time */
+    bool draining; /* over budget: never borrowed again, released once pending hits 0 */
++   bool submitted;
+    uint32_t uses; /* recordings so far, for the stats */
+    /* os_time_get_nano() when the last borrow ended: the decay clock. 0 = borrowed. */
+@@ -122,4 +123,5 @@
+    cnd_t room;
+    uint32_t waiters;
++   uint32_t committed; /* Submissions still awaiting Metal feedback. */
+    struct util_dynarray allocs; /* struct kk_pooled_alloc * */
+    uint64_t budget_bytes;
+--- a/src/kosmickrisp/vulkan/kk_device.c
++++ b/src/kosmickrisp/vulkan/kk_device.c
+@@ -53,4 +53,9 @@
+  * (limina perf/kk-alloc-pool-2026-10-01, spikes/kk-alloc-pool). */
+ #define KK_ALLOC_BUDGET_MIB_DEFAULT 16
++/* Pace submissions, not frames. One frame can contain several commits.
++ * A semaphore signal may still need the caller, so never wait indefinitely. */
++#define KK_ALLOC_PACE_COMMITS 4
++#define KK_ALLOC_PACE_NS 8000000ull
++
+ /* Growth past this is reported. The pool is per VkDevice, and the busiest device is the vrend
+  * tier's: host zink's one device serves every guest GL client, and each of its contexts keeps
+@@ -217,4 +222,5 @@
+    unsigned n_doomed = 0;
+    uint64_t deadline = 0;
++   uint64_t pace_until = 0;
+ 
+    mtx_lock(&pool->mtx);
+@@ -228,5 +234,6 @@
+       util_dynarray_foreach(&pool->allocs, kk_pooled_alloc_ptr, pap) {
+          struct kk_pooled_alloc *pa = *pap;
+-         if (pa->in_use || pa->draining)
++         /* Ending a recording returns the borrow, not its Metal storage. */
++         if (pa->in_use || pa->draining || pa->pending)
+             continue;
+          if (!found || pa->idle_since > found->idle_since)
+@@ -257,12 +264,22 @@
+       pool->live = live_after;
+ 
+-      if (found || !pool->ceiling || pool->live < pool->ceiling)
+-         break;
++      const bool full = !found && pool->ceiling && pool->live >= pool->ceiling;
++      if (!full) {
++         if (pool->committed < KK_ALLOC_PACE_COMMITS)
++            break;
++         if (!pace_until)
++            pace_until = now + KK_ALLOC_PACE_NS;
++         if (now >= pace_until)
++            break;
++         /* Another recorder can take or retire this allocator while we sleep. */
++         found = NULL;
++      }
+ 
+-      /* At the ceiling. A lost device completes nothing, so nothing will ever drain. */
++      /* A lost device completes nothing, so nothing will ever drain. */
+       if (vk_device_is_lost_no_report(&dev->vk))
+          break;
+ 
+-      if (!deadline) {
++      /* Only the hard pool ceiling can cause an allocation failure. */
++      if (full && !deadline) {
+          deadline = now + pool->wait_ns;
+          if (util_is_power_of_two_nonzero64(++pool->ceiling_waits)) {
+@@ -273,5 +290,5 @@
+                     (unsigned long long)pool->ceiling_waits);
+          }
+-      } else if (now >= deadline) {
++      } else if (full && now >= deadline) {
+          if (util_is_power_of_two_nonzero64(++pool->ceiling_fails)) {
+             fprintf(stderr,
+@@ -297,5 +314,5 @@
+       struct timespec abs;
+       timespec_get(&abs, TIME_UTC);
+-      uint64_t left = deadline - now;
++      uint64_t left = (full ? deadline : pace_until) - now;
+       abs.tv_sec += left / 1000000000ull;
+       abs.tv_nsec += left % 1000000000ull;
+@@ -412,6 +429,9 @@
+    if (pa->pending > 0)
+       pa->pending--;
+-   /* A drained over-budget allocator is what frees room at the ceiling. */
+-   if (pa->pending == 0 && pa->draining)
++   if (pa->submitted) {
++      pa->submitted = false;
++      dev->alloc_pool.committed--;
++   }
++   if (pa->pending == 0)
+       kk_alloc_pool_wake(&dev->alloc_pool);
+    mtx_unlock(&dev->alloc_pool.mtx);
+--- a/src/kosmickrisp/vulkan/kk_queue.c
++++ b/src/kosmickrisp/vulkan/kk_queue.c
+@@ -319,4 +319,9 @@
+       d->dev = kk_queue_device(queue);
+       d->pa = cmd->charged;
++      /* Publish the submission before Metal can deliver its feedback. */
++      mtx_lock(&d->dev->alloc_pool.mtx);
++      d->pa->submitted = true;
++      d->dev->alloc_pool.committed++;
++      mtx_unlock(&d->dev->alloc_pool.mtx);
+       cmd->charged = NULL;
+    }

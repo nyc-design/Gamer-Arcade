@@ -20,6 +20,25 @@ OmacVM's `app/runtime/build-kosmickrisp.sh` builds the Metal Vulkan driver from 
 
 The [remaining Mac changes](../../../../hosts/macos/patches/) cover packaging, Metal heap imports, image tests, sampler handling and diagnostic labels. Retire each change when upstream passes the corresponding image, command and video tests without it. Verify both loaded libraries in a hardware stream from the resulting package.
 
+## Metal command allocator lifetime
+
+On `liminavm/mesa` at `544c046482`, ending a Vulkan command buffer returned its Metal allocator to the pool even if the recording had not been submitted or had not completed. Uncapped guest rendering on the M4 aborted OmacVM while releasing an allocator. The [lifetime patch](../../../../hosts/macos/patches/mesa-kosmickrisp-allocator-lifetime.patch) keeps the allocator exclusive through discard or Metal feedback. This affects the Mac driver used by Vulkan and Zink, not the guest image.
+
+Exclusivity alone let an uncapped guest exhaust the host memory limit. When four submissions are outstanding, an acquisition gives Metal up to 8 ms to make progress. This is not a frame limit. A thread that still has to signal a semaphore must be able to proceed. Each acquisition gets its own bounded wait because disabling pacing after one timeout let hundreds of submissions accumulate. The hard allocation ceiling still applies.
+
+Run the [Vulkan regression](../../../../hosts/macos/test-allocator-lifetime.c) with `repo` set to this checkout, `mesa` to the extracted pinned Mesa source and `runtime` to the unpacked package. The old driver reports one live allocator for eight recordings. The test also queues a wait, records another command buffer, then signals from that same thread.
+
+```bash
+set -eo pipefail
+xcrun clang -Wall -Wextra -Werror -I"$mesa/include" "$repo/hosts/macos/test-allocator-lifetime.c" \
+  "$runtime/lib/libvulkan.1.dylib" -o test-allocator-lifetime
+DYLD_LIBRARY_PATH="$runtime/lib" VK_DRIVER_FILES="$runtime/share/vulkan/icd.d/kosmickrisp_mesa_icd.json" \
+  LIMINA_KK_ALLOC_STATS=8 python3 -c 'import subprocess; subprocess.run(["./test-allocator-lifetime"], check=True, timeout=10)' 2>&1 | \
+  grep -E 'begins=8 live=8 .*pending=7 '
+```
+
+Remove the patch when the maintained driver safely retires command storage and sustains the same uncapped moving scene on both APIs without a VM abort, growing backlog or loss of the graphics context. If a different ownership design needs fewer allocators, replace the counter assertion with a check of the new lifetime rule.
+
 ## Mac capture images
 
 On the pinned OmacVM revision, `OMACVM_VK_WINDOWS=iosurface` covers window buffers but not the dedicated BGRA images used for capture. `virgl-venus-iosurface-images.patch` extends that allocation path and lets another Venus context import the same storage. Retire the patch when the upstream renderer passes the four [cross-context pixel checks](../../../../hosts/macos/patches/venus-image-content.inc) in both modes and shares the capture images without a CPU upload.

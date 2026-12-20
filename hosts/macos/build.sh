@@ -31,11 +31,14 @@ cd app/runtime
 cp "$GAMER_MAC_PATCHES/venus-image-content.inc" Tests/virgl/
 glslangValidator -V "$GAMER_MAC_PATCHES/content.vert" --vn vertexCode -o Tests/virgl/content-vert.h
 glslangValidator -V "$GAMER_MAC_PATCHES/content.frag" --vn fragmentCode -o Tests/virgl/content-frag.h
-# Register the driver diagnostic patch with both upstream manifest checks.
-guard_patch=mesa-kosmickrisp-guard-label.patch
-guard_sha=86f28eee48434a4a5aaf50aeb8e5ec46765e28ae31ce737c62d499e2a77f4b8f
-cp "$builder/patches/$guard_patch" patches/
-printf '%s  %s\n' "$guard_sha" "$guard_patch" >> patches/SHA256SUMS
+# Register the driver patches with both upstream manifest checks.
+while read -r digest driver_patch; do
+  cp "$GAMER_MAC_PATCHES/$driver_patch" patches/
+  printf '%s  %s\n' "$digest" "$driver_patch" >> patches/SHA256SUMS
+done <<'PATCHES'
+cd1483ea9aefce7cc98cd9ad945a5b83420818b4bad2695f00485b859da9b989  mesa-kosmickrisp-allocator-lifetime.patch
+86f28eee48434a4a5aaf50aeb8e5ec46765e28ae31ce737c62d499e2a77f4b8f  mesa-kosmickrisp-guard-label.patch
+PATCHES
 (cd patches && shasum -a 256 -c --quiet SHA256SUMS)
 export CC=cc CXX=c++ OBJC=cc OMACVM_FIRMWARE=qemu OMACVM_RUNTIME_KOSMICKRISP=1
 unset OMACVM_KOSMICKRISP_FROM OMACVM_RUNTIME_KEEP_WORK OMACVM_RUNTIME_KEEP_SCRATCH
