@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T18:27:48Z'
+updated_date: '2026-12-20T18:32:03Z'
 labels:
   - session
 dependencies: []
@@ -14,6 +14,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
   - https://github.com/nyc-design/Gamer-Arcade/pull/90
   - https://github.com/nyc-design/Gamer-Arcade/pull/92
+  - https://github.com/nyc-design/Gamer-Arcade/pull/94
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -76,4 +77,6 @@ After #92 the split-window output follows resolution changes without reissuing p
 Rechecked the retained 21-storage2 guest captures rather than running games. E01, E04, E13, E15, E17 and E18 OpenGL each showed an upper-half tint band. E18 ares dropped from 121 of 160 tint candidates on row 49 to 9 on row 50 of the 160×100 sample. Red pixels below that are not a continuous tint band. Do not treat one frame or a preset reply as a live transition or cost result.
 
 With the shared c1f1265 preset, M4 Azahar OpenGL retained 240 cycles on both panels during movement and 400/320 cycles after rotation. The peaks disappeared when disabled and returned on restore. The rotated side borders stayed black. Reuse these tests alongside TASK-9. No timing run.
+
+PR #94 merged at 12b9b07 and was verified on origin/main. Reuse the shared preset from c1f1265. TASK-30 owns the separate cost checks.
 <!-- SECTION:NOTES:END -->
