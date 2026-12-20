@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-20T07:20:56Z'
+updated_date: '2026-12-20T07:22:36Z'
 labels:
   - session
 dependencies: []
@@ -28,6 +28,12 @@ Restart and cancellation tests do not exercise every failure across WebDAV and g
 <!-- AC:BEGIN -->
 - [ ] #1 Verify guest restart reports loss, expired commands are refused, WebDAV outage retries safely and concurrent sessions remain separate.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Verify expired signed commands and guest boot changes through the agent. Exercise isolated sessions including an interrupted upload and retry. Protect session boundaries in the shared procedures and reuse existing recovery coverage.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
