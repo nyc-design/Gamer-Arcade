@@ -1,17 +1,18 @@
 ---
 id: TASK-30
 title: 'P4: Measure shader cost on matched moving scenes'
-status: In Progress
+status: In Review
 assignee:
   - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T20:52:09Z'
+updated_date: '2026-12-20T20:55:13Z'
 labels:
   - performance
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L104
   - https://github.com/nyc-design/Gamer-Arcade/pull/94
+  - https://github.com/nyc-design/Gamer-Arcade/pull/95
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -54,3 +55,9 @@ The original abort reproduced with Metal validation enabled after more than 2,50
 
 December 20, 2026. Pushed task-30-shader-cost at da666f2. The macOS build script now pins the allocator lifetime patch in hosts/macos/patches. The independent test is hosts/macos/test-allocator-lifetime.c. AGENTS.md and the OmacVM patch README describe the regression. The six configurations, individual runs, spreads and limits are in docs/arcade-status.md under M4 allocator lifetime and shader cost. On the M4 the clean daaec07 package survived the uncapped failure case. One OpenGL pool released 12,266 allocators with a peak of six and no ceiling waits. Exclude all uncapped timings because input at higher speed entered a dialogue. At normal speed 18 matched local samples passed motion, API and picture checks. All 72 movement frames matched the expected direction. Median FPS without a hook, disabled and active were 29.917, 29.917 and 29.917 on OpenGL and 28.633, 28.683 and 28.650 on Vulkan. Vulkan was already about 4% below target without the layer. Criterion 2 has throughput, spread and functional input evidence only. The captures do not establish latency parity. No display stream or native comparison was run. Both mounts were removed, the save matched, and shutdown and guarded reclamation succeeded. The Mac is free. No other tests are authorized. Awaiting user approval for a PR and decision on the remaining responsiveness criterion.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #95 fixes the reproduced Mac allocator abort. All 18 matched normal-speed samples verified visible input response and compared shader throughput. See docs/arcade-status.md at da666f2 for individual results. Vulkan was below the game target even with no layer. This comparison does not measure maximum throughput or prove equivalent input latency.
+<!-- SECTION:FINAL_SUMMARY:END -->
