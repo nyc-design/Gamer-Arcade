@@ -5,12 +5,13 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T08:52:28Z'
+updated_date: '2026-12-20T08:55:14Z'
 labels:
   - release
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L52
+  - https://github.com/nyc-design/Gamer-Arcade/pull/89
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
