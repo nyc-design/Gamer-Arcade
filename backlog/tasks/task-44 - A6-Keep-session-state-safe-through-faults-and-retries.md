@@ -1,16 +1,17 @@
 ---
 id: TASK-44
 title: 'A6: Keep session state safe through faults and retries'
-status: In Progress
+status: In Review
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-20T07:54:31Z'
+updated_date: '2026-12-20T07:58:48Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L161
+  - https://github.com/nyc-design/Gamer-Arcade/pull/88
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -56,3 +57,9 @@ At 3404adb, the signed expired action was refused. Two concurrent mounts with se
 
 Branch task-45-session-actions is pushed at 991b253. After a clean unmount the M4 VM shut down with a signed test command active. The replacement VM boot ID differed, the previous command reported lost without an exit code and the remount read the recovered bytes. These checks used the 21-recovery3 procedures at 3404adb and mock services. All 94 local tests and V-NOC passed. Waiting on the shared PR slot with draft #85.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #88 keeps competing sessions off the active guest desktop. Signed M4 checks at 3404adb verified loss after restart, refusal after expiry and distinct concurrent uploads across a WebDAV failure and retry. This does not schedule two games in one VM.
+<!-- SECTION:FINAL_SUMMARY:END -->
