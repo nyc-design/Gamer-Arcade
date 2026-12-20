@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T17:02:00Z'
+updated_date: '2026-12-20T17:16:19Z'
 labels:
   - release
 dependencies: []
@@ -69,4 +69,6 @@ The Mac is released. Branch task-9-dual-screens at 3cc151b records the interacti
 PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
 
 Reconciled at 292e5ff. Reuse the December 16 image 19 tint matrix, December 17 corrected profiles, the E02 development build, E06 and E08 layouts, and E19 core checks in the evidence log. E01 SameBoy, E04 Dolphin, E11 Ryujinx, E13 PCSX2 and ARMSX2, E15 PPSSPP, E17 Flycast and E18 ares have placement evidence, not complete gameplay transition or timing coverage. E12 DuckStation has corrected Mac evidence; the later Windows Vulkan black capture is separate TASK-24. E05 Cemu and E10 Eden have partial Windows Vulkan tint evidence, not matched gameplay transitions. Keep E03 plugin differences, E07 missing ARM package, E09 separate Citra, E14 RPCS3 and E16 Vita3K setup gaps separate from shader failures. TASK-30 owns matched timing. Do not repeat passing combinations.
+
+The retained 21-storage2 Mac export has 18 API and workload combinations with both shader states. The five invalid pairs were mGBA OpenGL, both DuckStation APIs and both Eden APIs. Reuse later mGBA development and corrected DuckStation profile evidence. Eden Vulkan in restored gameplay has no matched Mac transition result in that export. Reuse existing M4 station movement and save controls for the missing live preset test; do not restart stock OpenGL work. The Vulkan packed-screen unit regression in 558dcd5 is not evidence about Azahar speed. No guest, stream or benchmark ran in this block.
 <!-- SECTION:NOTES:END -->
