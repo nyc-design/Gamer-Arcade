@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-20T10:10:36Z'
+updated_date: '2026-12-20T10:16:24Z'
 labels:
   - graphics
 dependencies: []
@@ -92,6 +92,8 @@ The user released the Windows PC for TASK-4. Integrated main 4949e74 through PR 
 The amd64 Docker build at 1b09fd1 encountered stale Arch package metadata. A rebuild of the image and kernel module stages was running when the Windows Development connection disappeared. Check the existing build result before starting anything else. No test VM was launched. The live default and compatibility launcher checks, packaged graphics and gameplay still need verification. Private recovery: gamer-task4-windows-build-resume-2026-12-20.
 
 Windows remained up during the build. The packaged amd64 g11 image at 1b09fd1 passed all 111 provider links and loaded EGL, GLX and Venus as gamer. The first signed check ran before Xwayland and failed EGL even with the verified driver. The guest still showed temporary virgl when the streaming service became active. Fixed at 87ee890 by waiting for the Xwayland socket before loading EGL. There is no draw retry or clear. Added timeout and delayed socket coverage. Signed all 13 scripts. Passed 40 storage and 49 matrix tests, the unchanged 14 image tests and V-NOC. Live 21-draw5 rejected the installed driver specifically for the missing first point or sample. It left no descriptor, QEMU process or snapshot. A separate configured launch on the same guest disk passed and published readiness. Verified a single process-local 25.8.1 implementation and renderer 52fe127, without staging replacement Mesa. Fresh independent point, texel, query and layered controls all passed.
+
+The final Windows image at 1b09fd1 with signed 87ee890 procedures passed the hardware and application checks. Both control streams passed. glxgears reported exit 1 at teardown. The journal had no crash or GPU reset. Six unshaded mGBA guest pictures matched the earlier Windows reference exactly, including movement, menu and return. The save was unchanged. All three 2400x1504 HEVC streams decoded with motion over DMA-BUF and VA-API and used the packaged libraries. No timing score. Flush, unmount and shutdown succeeded. No active trial processes or staged application. The private guard retained two disks totaling 2.72 GiB. The failed boot lacked a package store, and the successful guest added the shared package budget record. The PC is released. See gamer-task4-windows-final-2026-12-20. Pushed 47f47b9 including main 7e468f8 (PR 90), which only changes shader behavior outside these unshaded checks. No changes to TASK-4 inputs. All three criteria verified. Waiting for the user to coordinate the review slot while PR 85 remains open as a draft.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -139,6 +141,15 @@ created: 2026-12-20T09:42:44Z
 ---
 
 Please re-enable Windows Development for this chat so I can check the running build and finish the hardware tests.
+
+---
+
+author: @task-4-windows-draw
+created: 2026-12-20T10:16:24Z
+
+---
+
+May I open the TASK-4 review PR while PR 85 is still a draft?
 
 ---
 <!-- COMMENTS:END -->
