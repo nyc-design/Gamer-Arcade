@@ -318,12 +318,34 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(len(cases), 8)
         self.assertEqual(len({case['pair_id'] for case in cases}), 8)
         first = cases[0]
-        self.assertTrue(first['pair_id'].startswith('21-draw5-'))
-        for previous in ('21-draw4-', '21-draw3-', '21-recovery3-', '21-recovery2-'):
-            frozen = first['pair_id'].replace('21-draw5-', previous)
+        self.assertTrue(first['pair_id'].startswith('21-scanline1-'))
+        for previous in ('21-draw5-', '21-draw4-', '21-draw3-', '21-recovery3-', '21-recovery2-'):
+            frozen = first['pair_id'].replace('21-scanline1-', previous)
             self.assertEqual(list(run.select_cases('fast', run.FAST, {(frozen, 1)})), cases)
         self.assertEqual(list(run.select_cases('fast', run.FAST, {(first['pair_id'], 1)})), cases[1:])
         self.assertEqual({case['requested_api'] for case in cases if case['fixture_id'] == 'eden'}, {'vulkan'})
+
+    def test_scanline_requires_the_staged_preset_and_shader(self):
+        with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
+              patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'PROBE', Path(__file__)),
+              patch.object(run, 'preflight', return_value=([], {'eden': ({}, [])})),
+              patch.object(run, 'connect'), patch.object(run, 'storage_ready', return_value=True),
+              patch.object(run, 'STATE', Path(directory) / 'state'), patch.object(run, 'run_case') as launch,
+              patch('sys.stdout', new_callable=io.StringIO),
+              patch('sys.argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'eden'])):
+            folder = run.ROOT / 'presets'
+            folder.mkdir()
+            for asset in (run.SOURCE / 'shader-common/presets').glob('gamer-scanline.*'):
+                (folder / asset.name).write_bytes(asset.read_bytes())
+            launch.side_effect = lambda case, session: case.update(status='PASS', notes='mock launch')
+            run.main()
+            shaded = [call.args[1]['presets']['scanline'] for call in launch.call_args_list
+                      if call.args[0]['preset'] == 'scanline']
+            self.assertEqual(shaded, ['gamer-scanline.slangp'] * 2)
+            (folder / 'gamer-scanline.slang').write_text('wrong shader')
+            launch.reset_mock()
+            run.main()
+            self.assertNotIn('scanline', [call.args[0]['preset'] for call in launch.call_args_list])
 
     def test_all_workloads_and_profiles(self):
         full = list(run.select_cases('full', run.CASES, set()))
