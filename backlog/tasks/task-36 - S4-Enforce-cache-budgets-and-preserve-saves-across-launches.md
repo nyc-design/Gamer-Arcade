@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:32Z'
-updated_date: '2026-12-20T06:42:52Z'
+updated_date: '2026-12-20T07:03:28Z'
 labels:
   - storage
 dependencies: []
@@ -27,7 +27,7 @@ A reused active set exceeded the nominal budget. Mutable user data cannot become
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Verify the backend budget, oversize-game behavior, changed hashes, eviction and repeat launch without mutable user data in shared cache.
-- [ ] #2 Restore an Azahar save across authorized sessions.
+- [x] #2 Restore an Azahar save across authorized sessions.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -46,4 +46,6 @@ Imported from c658f10: Partial. Two Windows boots reused the emulator and ROM. A
 [Private trial cleanup](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#private-trial-storage-2026-12-18) reclaimed 65.71 GiB across 38 test identities. The installed agent was unaffected.
 
 At fdc0cfa a signed mock command with store_budget_gb=0 admitted 500,000 bytes while active. A second session verified that no packages remained after unmount. The contract in the backend branch maps cache_budget_gb to store_budget_gb and defines null as the default. Production delivery remains unverified. The changes touch procedures/build.py, cache.py, package_store.py, unmount.py and gamer_lib.py, testing/storage/test_session_storage.py and the matrix candidate and tests.
+
+The M4 ran a real Azahar 2127.1 Vulkan game from the package store and saved in Vaniville Town at fdc0cfa. A fresh authorized mock session restored the main file exactly but returned to language selection. A third profile restored the complete save tree, verified four hashes and returned to playable Vaniville Town with the matching previous save time. At ee39a41 the 1 GiB budget allowed a 2 GiB ROM during play but kept only the 85,527,523-byte emulator after both sessions. One emulator download across both sessions, 32 game range requests per cold launch and no requests when warm. Local tests cover changes of hash, shared references and eviction. Criterion 1 remains open for actual production backend delivery. Branch task-37-session-storage is pushed at f90092e. Draft PR #85 occupies the slot.
 <!-- SECTION:NOTES:END -->
