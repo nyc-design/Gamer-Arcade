@@ -20,6 +20,13 @@ Checks record the user's December 19, 2026 approval of the logic, not implementa
 - [x] In [gamer_retire_direct_video()] and [vkr_video_retire()], protect resources against early reuse, late callbacks, resize and disconnect. Never recycle a texture just because another frame produced output.
 - [x] In [check_frames()], account for each capture, including explicit drops. Test distinct frames and deliberately broken traces. Verify a moving decoded game with input using the loaded renderer DLL.
 
+The user approved the Windows event loop extension on December 20, 2026. These checks record the agreed logic, not a performance result.
+
+- [x] Have the [polled renderer] share one completion event with the Vulkan worker, the D3D11 conversion fence and the existing encoder notification. Leave threaded callbacks unchanged.
+- [x] In [virtio_gpu_virgl_watch_fences()], register the borrowed event with the Windows main loop. Keep periodic polling if the event is unavailable.
+- [x] In [virtio_gpu_virgl_fence_wake()], clear the event before scheduling the normal poll. The existing completion checks still decide which guest fences can retire.
+- [x] In [virtio_gpu_virgl_unwatch_fences()], detach the wait before reset or teardown. The renderer retains ownership until its workers have stopped.
+
 The direct path covers the observable operations from capture through encoder submission. The hardware encoder's internal operations are not visible at that boundary. Test readbacks must stay outside the stream.
 
 [gamer_direct_video_supported()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L282
@@ -35,3 +42,7 @@ The direct path covers the observable operations from capture through encoder su
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L367
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
 [check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L254
+[polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L99
+[virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L74
+[virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L55
+[virtio_gpu_virgl_unwatch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L101

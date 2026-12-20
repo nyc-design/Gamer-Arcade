@@ -153,6 +153,10 @@
       {
         "file": "patches/qemu/0036-reclaim-discarded-sparse-file-ranges.patch",
         "sha256": "2d32845bd8725dfce2cfb83dd074850a809b2c7c04cf9f25476701afa68a1268"
+      },
+      {
+        "file": "patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch",
+        "sha256": "6b2ede9be7004d0ad101645e1a755e076259eaf396f2c9b387e38207c9f1038b"
       }
     ]
   },
@@ -259,6 +263,10 @@
       {
         "file": "patches/virglrenderer/0024-process-direct-video.patch",
         "sha256": "4db5e7148e2c7128e0535dff268bc3e20e7f812fbb879755e51c7253cfb799e0"
+      },
+      {
+        "file": "patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch",
+        "sha256": "a960829d80ed79a5299801afce174f624b5b4bb9a3b7daf77efc31bc05223a8f"
       }
     ]
   }

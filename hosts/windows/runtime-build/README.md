@@ -37,6 +37,17 @@ the driver. `test-direct-video-traces.py` tests rejected transfers and reuse.
 Remove both patches and the guest command when the pinned stack supports
 shared producer synchronization and direct encoder input without extra copies.
 
+On Windows without threaded fence callbacks, a finished frame can wait for
+QEMU's next timer tick at each stage. Renderer patch `0025` signals a shared
+Windows event after Vulkan timeline updates, D3D11 conversion and encoder
+output. QEMU patch `0037` uses that event to run the existing poll sooner.
+The event never authorizes frame reuse. The normal fence checks and periodic
+timer remain in place. Set `GAMER_DISABLE_GPU_WAKE=1` before starting QEMU
+for a timer-only comparison with the same binaries. Run `test-gpu-wake.py
+QEMU RENDERER` against the patched sources. Remove both patches when the
+pinned Windows stack wakes the main loop for all three completions and
+preserves fallback polling and teardown safety.
+
 Patch `0022` fixes the Windows device registry in virglrenderer `e80354b8`.
 The ninth live Vulkan device lost the Windows handle translations. A game
 starting alongside Steam and the compositor could therefore use a different
