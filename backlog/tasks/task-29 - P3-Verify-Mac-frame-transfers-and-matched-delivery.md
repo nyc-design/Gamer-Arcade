@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-20T05:14:24Z'
+updated_date: '2026-12-20T05:18:47Z'
 labels:
   - performance
 dependencies: []
@@ -41,6 +41,8 @@ The user authorized a focused M4 latency fix. Split the existing probe timings, 
 For criterion 2, correct the private clock readiness check so a timeout cannot start a scored run. Reject unstable measurements and nonzero game exits using the retained examples. Verify supported native capture options without personal desktop capture, a different streaming transport or Punktfunk changes. Do not start a new benchmark without fresh idle confirmation.
 
 The user has explicitly authorized main-display streaming during this idle window. Use an isolated test profile, a fullscreen game and the stock 0.49.0 native host and probe on the Mac. Keep media local and discard the video. Confirm hardware encode and mode before comparing timings. Stop and release the Mac after the session.
+
+Per the user on December 20, eliminate the padded-row GPU pass, run focused correctness checks at the failing geometry and avoid further benchmarking unless it changes the implementation decision. Leave formal release throughput scoring to TASK-7. Merge through GitHub and close TASK-29 once the fix is verified and merged.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
