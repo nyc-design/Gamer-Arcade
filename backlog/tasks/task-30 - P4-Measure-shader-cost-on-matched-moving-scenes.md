@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T19:04:45Z'
+updated_date: '2026-12-20T19:06:41Z'
 labels:
   - performance
 dependencies: []
@@ -35,6 +35,8 @@ Unmatched Windows Dolphin measurements cannot establish the cost of a preset on 
 
 <!-- SECTION:PLAN:BEGIN -->
 Reuse the verified preset and a repeatable moving scene in the M4 guest. Verify actual API, input sequence, picture, and timing source before scoring. Compare no hook, disabled and enabled with hardware rendering. Report individual results and spread. Separate throughput from responsiveness and native parity. No display stream, Windows or cloud.
+
+The user expanded TASK-30 to fix the M4 host abort first. Verify allocator ownership in the pinned runtime and maintained sources. Test the fix independently, then check the original uncapped launch before resuming the matched comparison. Retain crash data and require fresh idle AC confirmation for timing.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
