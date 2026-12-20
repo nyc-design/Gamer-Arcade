@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T05:29:21Z'
+updated_date: '2026-12-20T05:47:54Z'
 labels:
   - release
 dependencies: []
@@ -88,6 +88,8 @@ Windows December 20: PR 85 at 2618573 records two bbcf580 live trials. Default d
 December 20: d066b9b adds Windows renderer 0025 and QEMU 0037, their source lock, runtime build regression, recipe and Logic Review. The Windows wake fixture, worker and full unpublished build 50580393985 passed. Both archives, executable and renderer hashes were verified in the workspace. Local ARM64 ThreadSanitizer failed to start due to its memory mapping; sanitizer CI passed. Compare with the timer-only control on the same binary and guest RAM after Windows staging and fresh idle confirmation. See docs/arcade-status.md. Production and release assets are unchanged.
 
 The d066b9b attempted wake trial logged event creation failure in the renderer. Both sessions used the timer. The Windows native event passed set, wait, reset and timeout, but conversion to a C file descriptor failed with errno 9. The guard reclaimed both disks.
+
+Windows d066b9b: timer control 17.40 ms median / 33.82 p95 for host capture to send, seconds 30–90 with system copy activity. All 13,506 frame lifetimes reconciled across two timer sessions. Both recordings had motion. The timer control lost two guest reports. See docs/arcade-status.md. Revision 75f9522 corrects QEMU 0037 and renderer 0025 to use the native event. Full unpublished CI 50586559454 passed including the real Windows event regression, the worker sanitizer and both archives. The new pair requires a fresh hardware comparison with a registration gate. PR 85 remains a draft.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
