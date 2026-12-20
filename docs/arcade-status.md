@@ -2,7 +2,17 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-draw5` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Scanlines at native resolution, 2026-12-20
+
+For TASK-9, TASK-55 and TASK-57, the M4 used the [shared preset](session-tooling.md#scanlines-on-opengl-and-vulkan) from `c1f1265`. Both trials verified the same WebDAV shader and preset hashes. The private controller reused runner `ee90c9c` (`21-recovery3`), image `57ff2d7` and runtime `e292ed3`. These were guest captures, not `21-scanline1` matrix scores. Neither trial streamed or measured performance.
+
+**Eden Vulkan.** The old preset produced a gradient at 1920×1080. On the same restored station scene in `3726c5790d`, Eden mapped Venus and Vulkan layer `a4119770403a`. With the new preset, all 540 pairs of rows alternated in brightness before and after restoring the effect and during movement. Compared with the disabled picture, median channel gains were 1.00 and 0.75 on alternating rows. With the preset off, both row groups averaged 102.54. After resizing to 1280×800, all 360 pairs in the 720-row picture alternated. Both 40-row borders stayed black.
+
+**Azahar OpenGL.** The process mapped Gallium, Venus and hook `daa8ecce9abe`. Both panels of the restored game showed 240 cycles in the wide layout, including after movement. The rotated layout showed 400 and 320 cycles and black side borders. Both layouts lost their peaks when disabled and regained them when restored.
+
+On both APIs a missing preset failed and the next valid load succeeded. The applications needed cancellation after the stop timeout. Both sessions flushed, unmounted and shut down. The guard reclaimed both test disks and the original save hashes matched.
 
 ## First draw and layered rendering, 2026-12-19
 

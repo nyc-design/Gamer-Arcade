@@ -109,6 +109,12 @@ A sharun AppImage can bring its own Mesa drivers and bypass the driver tested at
 
 An explicit `SHARUN_MESA_PATH` takes precedence. Native Linux, virgl, a missing boot result or an older image without the directory leave the launch environment unchanged. This selection does not set `LD_LIBRARY_PATH` or replace an application's OpenGL dispatch libraries. For example, the [mGBA ARM64 test](arcade-status.md#mgba-gameplay-on-the-m4-2026-12-19) still selects a separate set of guest GL libraries in its test profile.
 
+## Scanlines on OpenGL and Vulkan
+
+Serve [gamer-scanline.slangp](../shader-common/presets/gamer-scanline.slangp) and [gamer-scanline.slang](../shader-common/presets/gamer-scanline.slang) together in the session's WebDAV `presets` folder. Set `appearance.preset` to `{mount}/presets/gamer-scanline.slangp` at launch. To switch during play, send the same path in `appearance.presets` through `apply`. The preset does not replace a player's other shaders.
+
+The preset draws one light and dark pair per source row when the displayed picture has enough rows. Otherwise it alternates output rows. For example, a 240-row picture enlarged to 1080 rows gets 240 pairs. A 1080-row picture displayed at 1080 gets 540 pairs. Each screen uses its own displayed size, not the size of the surrounding window.
+
 ## Shaders for emulators that draw with OpenGL
 
 A Vulkan layer sees only a program that presents its picture with Vulkan. An emulator that presents with OpenGL, such as mGBA or melonDS, is launched with `appearance.opengl: true`. `launch` then preloads the image's OpenGL shader hook, `/usr/lib/gamer/libgamer_opengl_shader.so`, into the emulator and does not enable the Vulkan shader layer. The hook runs the same presets over the game's picture before the emulator draws that picture into its window, and answers the same control socket requests, so `apply` works unchanged. `appearance.source_resolution` is the size of one screen of the system, such as `256x192` for the DS; with it the hook gives each of two screens its own pass and reduces a picture that the emulator enlarged. [opengl-shader.md](opengl-shader.md) describes the hook, its limits and its tests.
