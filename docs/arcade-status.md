@@ -14,7 +14,13 @@ The OpenGL status bar showed zero frames per second in several black captures du
 
 **Separate OpenGL windows (TASK-55).** With `256x192` as the source resolution, melonDS 1.1 showed each screen in a separate 1024×960 window on the same guest output. The original hook rejected both presets because each window showed just one region of the shared texture. At `8facdf9`, the hook [keeps the visible screen's index](opengl-shader.md#two-screens-in-one-texture). The guest verified the replacement arm64 library against SHA-256 `61e6aa971b3beaf65519da259af71e437936946738da57ea60bc75c9a7567668` before launch.
 
-Both windows accepted tint and scanline changes. On the animated title screen, each 1024×768 picture showed 192 cycles, zero when disabled and 192 after restoring the preset. The default test profile had no keyboard bindings. Title animation alone does not establish interactive gameplay.
+Both windows accepted tint and scanline changes. On the animated title screen, each 1024×768 picture showed 192 cycles, zero when disabled and 192 after restoring the preset. The default test profile had no keyboard bindings.
+
+A fresh guest used the same verified library with explicit keys. Input advanced the opening dialogue in Pokémon Platinum. Reducing the output from 2048×960 to 1600×800 left both windows at 1024×960, clipping the pictures. Reapplying the existing left and right placements resized each window to 800×800. This was not automatic reflow.
+
+Each resized picture occupied rows 111–710. Tint covered rows 111–410 in each window and left the outer borders unchanged. Both pictures showed 192 cycles, lost that peak when disabled and regained it on restoration. Advancing the controls guide changed only the first picture. A click on the second screen's No button changed both pictures.
+
+**Combined window regression.** In a single 1600×1536 window with the changed hook, both 757-row pictures showed tint on their first 379 rows. The 192-cycle peak disappeared and returned independently on both pictures. Advancing the guide changed only the first picture. The guest journal reported no application crashes during this session. These results cover the interactive introduction, not overworld movement or play on two client devices.
 
 ## Live shader changes, 2026-12-20
 
