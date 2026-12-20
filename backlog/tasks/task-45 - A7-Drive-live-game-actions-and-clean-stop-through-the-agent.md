@@ -1,11 +1,11 @@
 ---
 id: TASK-45
 title: 'A7: Drive live game actions and clean stop through the agent'
-status: In Review
+status: Done
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:39Z'
-updated_date: '2026-12-20T07:58:48Z'
+updated_date: '2026-12-20T07:59:38Z'
 labels:
   - session
 dependencies: []
@@ -55,6 +55,8 @@ Imported from c658f10: Partial. Guest captures exist. Complete agent-driven acti
 At 3404adb, signed pad changes delivered remapped press and release events. The Vulkan shader changed live. Stop reported a new game window and a player-directed shortcut closed it. Both launch and stop reported exit without cancellation. The original recorder reported success for a two-frame HEVC file. Testing a packet container change in the shared image.
 
 Branch task-45-session-actions is pushed at 991b253. The signed calls used 3404adb with the exact 1425796 replay wrapper temporarily bound in a g10 guest. Both 1600x1000 HEVC uploads decoded to the end. An eight-second setting gave 7.97 and 9.93 seconds. Stop and launch both exited normally with a directed response within the default stop deadline. All 94 local tests and V-NOC passed. The Mac is released. No rebuilt image or live client was tested. Waiting on the shared PR slot with draft #85.
+
+Merged through PR #88 and verified on origin/main at ee90c9c.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
