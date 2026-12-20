@@ -3,9 +3,9 @@ id: TASK-57
 title: 'A19: Verify the visible Vulkan game region under shaders'
 status: In Progress
 assignee:
-  - '@task-9-shader-gaps'
+  - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T17:22:04Z'
+updated_date: '2026-12-20T17:22:49Z'
 labels:
   - session
 dependencies: []
