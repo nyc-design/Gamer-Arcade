@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T08:04:07Z'
+updated_date: '2026-12-20T08:32:29Z'
 labels:
   - session
 dependencies: []
@@ -15,6 +15,10 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - vulkan-shader/src/lib.rs
+  - shader-common/src/control.rs
+  - docs/vulkan-shader.md
 ordinal: 57000
 ---
 
@@ -40,4 +44,6 @@ Check the visible Vulkan game region through shader changes, not just the contro
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. Vulkan shader acknowledgements exist, not full picture proof.
+
+M4 RGB565 Vulkan reproduced the same incorrect preset replies as OpenGL. The shared fix at 46aae50 passed the Linux release build, Clippy and tests. Hardware confirmation and wider picture coverage remain open.
 <!-- SECTION:NOTES:END -->
