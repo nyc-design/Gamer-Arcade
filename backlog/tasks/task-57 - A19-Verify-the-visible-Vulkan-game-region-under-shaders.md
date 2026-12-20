@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T17:02:01Z'
+updated_date: '2026-12-20T17:16:18Z'
 labels:
   - session
 dependencies: []
@@ -22,6 +22,9 @@ modified_files:
   - vulkan-shader/src/lib.rs
   - shader-common/src/control.rs
   - docs/vulkan-shader.md
+  - docs/arcade-status.md
+  - vulkan-shader/src/track.rs
+  - vulkan-shader/src/probe.rs
 ordinal: 57000
 ---
 
@@ -63,4 +66,6 @@ RetroArch Vulkan shaded only x=240–1039, y=0–359 at 1280×720 on both core f
 M4 4949e74 Azahar Vulkan restored the complete save and responded to movement. In the large-screen layout both panels showed 240 scanline cycles. Rotating the layout gave 400 and 320. Both orientations showed tint only at the top of each panel with black borders, and scanlines disappeared while disabled and returned on restore. The status bar showed some 95–97% speed samples. These captures do not prove performance or responsiveness.
 
 PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
+
+TASK-57 at 558dcd5 on task-9-shader-gaps (documentation head 7da96af): a hidden first screen in a packed texture kept the second screen at 256×192 instead of its shown 800×600. The regression failed before the scheduling change. The layer now advances independent of measurement success. All nine release tests, format, release Clippy and build passed in the Linux workspace. This is a tracker regression, not a hardware result. Azahar uses separate Vulkan pictures; melonDS uses OpenGL. Retained 21-storage2 tint captures showed upper-half bands on E04, E11, E13, E15 and E17 Vulkan. Do not repeat these tint checks. Remaining work includes actual gameplay transitions, the distinct Windows DuckStation case and matched cost.
 <!-- SECTION:NOTES:END -->
