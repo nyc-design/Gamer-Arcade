@@ -1,11 +1,11 @@
 ---
 id: TASK-36
 title: 'S4: Enforce cache budgets and preserve saves across launches'
-status: In Progress
+status: Done
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:32Z'
-updated_date: '2026-12-20T07:07:33Z'
+updated_date: '2026-12-20T07:16:28Z'
 labels:
   - storage
 dependencies: []
@@ -52,3 +52,9 @@ The M4 ran a real Azahar 2127.1 Vulkan game from the package store and saved in 
 
 PR #87 merged as bae2b78. The signed mock supplied the tested limit. At the reviewed backend revision, the session command builder describes the mapping but still raises NotImplementedError, and the backend copy of the cache procedure predates this change. Verify the real command delivers the configured budget and updated procedures before closing criterion 1.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The user approved closing the shared image scope after PR #87 merged at bae2b78. The M4 guest enforced a signed 1 GiB retention budget with an active 2 GiB game. Both sessions kept only the emulator after release. Warm requests fetched neither file. A fresh authorized mock session restored the complete Azahar save tree and resumed gameplay. Local tests covered changed hashes, concurrent references and eviction. Criterion 1 remains unchecked because the production Arcade API must still deliver the configured budget and updated procedures. That integration belongs to the backend, not this guest change.
+<!-- SECTION:FINAL_SUMMARY:END -->
