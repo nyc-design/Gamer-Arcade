@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:39Z'
-updated_date: '2026-12-20T07:20:56Z'
+updated_date: '2026-12-20T07:22:35Z'
 labels:
   - session
 dependencies: []
@@ -28,6 +28,12 @@ A guest capture alone cannot establish that the agent delivered a requested acti
 <!-- AC:BEGIN -->
 - [ ] #1 Through the agent change mappings and appearance, deliver a shortcut, upload screenshots and replays, and stop a game with a confirmation dialog.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Exercise signed controls on the shared guest. Route a confirmation to the user through the existing shortcut action without guessing a destructive answer. Verify the launch actually exits. Check live pad and appearance changes and the uploaded native-size screenshot and replay.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
