@@ -25,6 +25,12 @@ On the 5800H, the signed boot procedure rejected the installed Vulkan implementa
 
 `vkcube`, `glxgears` and mGBA `d1ffd5840` mapped the packaged drivers. Each presented moving 2400×1504 HEVC over Wayland DMA-BUF with one additional VA-API open and no reported CPU path. QEMU used the video engine. Both control rows passed. At teardown `glxgears` returned 1. The guest journal showed no crash or GPU reset. mGBA restored the [Windows save](#mgba-gameplay-on-windows-2026-12-19). Continue, gameplay, movement, return, the menu and dismissal matched all six unshaded reference pictures exactly. Decoded frames distinguished Continue, gameplay and movement. The interactive row remains unscored. These checks did not exercise the separate PR 90 shader change or establish Eden compatibility.
 
+## Hidden screens in a Vulkan texture, 2026-12-20
+
+The TASK-57 regression test uses one 256×386 texture with two 256×192 screens. Only the lower screen is visible. Before the fix, the Vulkan layer kept trying to measure the upper screen and used 256×192 for both. At `558dcd5`, the [measurement order](vulkan-shader.md#size-and-turn-of-each-screen) let the lower screen take its 800×600 display size while the upper screen retained its default size.
+
+All nine Vulkan release tests passed locally. This is a test of screen selection and placement, not a hardware or timing result. The Azahar Vulkan trial used separate textures and the melonDS trial used OpenGL. Neither exercises this Vulkan case.
+
 ## Output resize placement, 2026-12-20
 
 On the M4 guest, `testing/screens/run.sh` at `a498b81` passed 16 checks and failed all five checks that required a half-screen window to follow a resolution change. The windows kept their original 1024×960 rectangles when the output shrank from 2048×960 to 1600×800, leaving part of the right window off screen.
