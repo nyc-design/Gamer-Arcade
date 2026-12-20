@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-20T04:45:16Z'
+updated_date: '2026-12-20T04:49:44Z'
 labels:
   - performance
 dependencies: []
@@ -65,6 +65,8 @@ The user requested merging the verified Mac capture and latency fixes to main. P
 PR 84 merged through GitHub at 30f3b21 on December 19, 2026 at the user’s request. Verified that origin/main contains cb4b0dd and the tree matches it. All 49 matrix tests, V-NOC and diff checks passed locally. No PR checks were configured for these paths. The closest published Apple M4 1440p HEVC standalone test in Sunshine issue 5814 reports 5.0 ms per frame with low-latency rate control disabled. This is comparable only to the observed 5.01 ms VideoToolbox submission-to-callback median, not the 8.58 ms capture-to-send median. No matched native stream has been established. Keep criterion 2 open.
 
 The M4 native local control completed with the display awake at 120 Hz. The signed mGBA 0.11-9234 build used Apple GPU OpenGL and application-only capture. Over seconds 31–91 the core advanced 3,594 frames (59.90 fps). The earlier guest local and streamed controls advanced 3,565 (59.42 fps) and 3,580 (59.67 fps) respectively. All four game RGB checkpoints matched the native run in both guest cases. These are single normal-speed core counters, not presentation or receipt rates, and are not a matched streaming comparison. Criterion 2 stays open. The Mac is released. Do not run another benchmark without fresh confirmation.
+
+The previous private controller continued after the readiness wait expired. A separate private driver now refuses to launch on a readiness timeout, samples guest wall time against its raw clock during play, and rejects missing observations, excursions over 1 ms or unsuccessful application exits. Offline checks passed for stable, unsynchronized and drifting clocks, observation gaps, transient drift and five retained exit cases. Generated observer and runner compiled. No new live measurement has been taken. This excludes suspect samples but does not calibrate cross-machine clocks. The stock v0.49.0 Mac capture path accepts a display, not a window. Its embedded demo host caps video at 1920x1080 at 60 Hz and stamps it after encoding, so that route cannot satisfy the matched comparison.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -103,6 +105,15 @@ created: 2026-12-19T22:23:40Z
 ---
 
 May I build a private, test-only native reference that selects only the mGBA window with ScreenCaptureKit, stops on window loss and uses hardware VideoToolbox? I would first verify whether the existing unmodified transport and probe can preserve matched measurement boundaries. I will not substitute display capture or score a different transport as matched. A fresh unlocked idle window will be needed for timing.
+
+---
+
+author: @task-29-mac-frame-transfer
+created: 2026-12-20T04:49:44Z
+
+---
+
+Can we use a dedicated, nonpersonal macOS test login for the stock native stream? This would require approval to capture that isolated display rather than only an application window. Do not capture the personal desktop.
 
 ---
 <!-- COMMENTS:END -->
