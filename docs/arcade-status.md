@@ -1,8 +1,8 @@
-# Arcade evidence log · 2026-12-19
+# Arcade evidence log · 2026-12-20
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-draw3` for local streaming tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-draw4` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
 ## First draw and layered rendering, 2026-12-19
 
@@ -15,6 +15,120 @@ On the M4, runner `2263524` and mGBA `d1ffd5840` restored a save, accepted movem
 The M4 image at `8ce97c2` used the published arm64 g11 package from `30f6711`. All 112 provider links resolved to the packaged files. The `gamer` user loaded EGL, GLX and Venus through the provider. The library hashes matched the earlier disk at `55d5d79`.
 
 With `21-draw3`, the guest portion of the Windows first-draw check passed over SSH on the M4. Separate processes passed the point, texel, query and layered checks above without staging replacement libraries. `vkcube` and `glxgears` mapped the packaged guest drivers. Both runs used the verified `ebfee51` host libraries. Both produced moving 2400×1504 HEVC over Wayland DMA-BUF with one VA-API open per stream and no reported CPU path. The Mac run did not exercise Windows driver selection or rejection.
+
+
+## Live shader changes, 2026-12-20
+
+On the M4, signed `21-recovery3` commands from `ee90c9c` exercised the g10 guest with the `e292ed3` runtime and a guest-only output. A missing preset returned success on both RetroArch OpenGL and Vulkan with the RGB565 core. The renderer then reported an error. Restoring the real scanline preset returned failure even though the next status showed the correct preset running. Both renderers attributed the previous frame's result to the next settings.
+
+At `46aae50`, the control reply uses the version from the completed frame. A new preset list clears the preceding status. An unconfirmed load must not inherit a successful status from another window. Release builds of both libraries, formatting, Clippy and all 23 Rust tests passed in the Linux workspace. The new regression covers a late window result, an unsupported context, a failed load and a successful replacement.
+
+**RetroArch (TASK-23).** The original libraries ran Pokémon Blue with Gambatte (RGB565) and SameBoy (XRGB8888) on both OpenGL and Vulkan. The shader control identified the presentation API separately from the core format. Input changed 2,254 to 4,459 pixels across the four cases. After resizing to 1280×720, the 160×144 game occupied 800×720 pixels. All four captures showed tint at x=240–1039 and y=0–359, with no tinted pixels outside that rectangle. The scanlines repeated every five output rows. The 144-cycle component disappeared when disabled and returned after restoring the preset.
+
+**Live replacement (TASK-55 and TASK-57).** A fresh M4 guest verified and temporarily mounted both arm64 libraries from `46aae50`. Gambatte on Vulkan reported a load error for the missing preset. SameBoy on OpenGL reported a draw error because no preset was loaded. Both commands failed as expected, and the first valid replacement succeeded on each API. Input changed 4,459 pixels in each case. Both captures retained the exact 288,000-pixel tint region after resizing. The 144-cycle component fell to zero when disabled and returned on both APIs.
+
+| Library | SHA-256 of the tested arm64 file |
+| --- | --- |
+| OpenGL | `daa8ecce9abe3512a16e0b3027853db3e519522a5111b885820f2d213507eefb` |
+| Vulkan | `a4119770403a72a92b5852a6157d43d17b8c28838e08d9243978ba924f87d45a` |
+
+**Two screens (TASK-9).** The same OpenGL build ran melonDS with the matrix hardware recipe and `256x192` per screen. The [earlier small window](opengl-shader.md#two-screens-in-one-texture) could not resolve individual scanlines. At 1600×1536 and 1536×1200, the two stacked screens each occupied 757 and 589 rows respectively below a 22-row menu. Each screen showed tint in its own upper half. The side borders stayed black. Both screens had a distinct 192-cycle peak in row brightness before disabling and after restoring scanlines. With the preset off, the peak disappeared on both screens at both sizes.
+
+These checks used guest captures, not a published image, a client stream or a timing comparison. They do not cover separate DS windows, DeSmuME or every rotated layout. The [M4 mGBA development build](#mgba-gameplay-on-the-m4-2026-12-19) already had separate placement evidence.
+
+## Live session actions and restart, 2026-12-20
+
+The M4 ran signed mock commands from `3404adb` on the g10 guest with the `e292ed3` runtime. The `21-recovery3` procedure digest was `a5cb2983e1d5f32365a0b4cee2fac4a722ff5bf4163920307d3885def1f16fa1`. A temporary guest bind supplied the exact recorder from `1425796`. This was not a rebuilt image, a client stream or a latency test.
+
+**TASK-45.** During Pokémon X on Vulkan, the broker changed the virtual pad's south button to east for both press and release. The running shader reported the top-half preset and then confirmed it was disabled. Screenshots reached WebDAV. On two stops, the procedure reported a new game window. After checking the quit question, the test sent the player's answer to that address through `shortcut`. The game exited with code zero both times without cancellation, including once with the default 20-second deadline.
+
+The original recorder produced two frames despite a successful upload. The direct MPEG-TS muxer rejected a hardware HEVC packet. A Matroska pipe restored continuous recording, but including an open segment broke hardware decode at the last frame. With only completed segments and a requested keyframe interval of 60 frames, two uploaded 1600×1000 HEVC clips with AAC decoded through the end on VideoToolbox. Their video durations were 7.97 and 9.93 seconds for an eight-second request. Segment boundaries are approximate. Saving waits for the current segment to close.
+
+**TASK-44.** The agent refused an expired action. Two concurrent mounts wrote different bytes to the same relative name on independent mock servers. One mount flushed while the other was offline. After reconnection the other upload succeeded, and a fresh guest read the correct bytes. The second session could not capture or remap the active desktop. These checks cover separate storage and refusal of conflicting controls, not simultaneous multi-VM gameplay. After a clean unmount, the VM shut down with a signed test command still running. The replacement boot had a different identity and the agent reported the old command as `lost` with no exit code.
+
+## Shared session recovery and package retention, 2026-12-20
+
+The M4 ran signed mock commands through the agent on the existing g10 Linux image with 4 GiB requested and the Mac package from `e292ed3`. The new logic lives in the guest procedures. These runs did not use the production Arcade API or change the host virtualization code.
+
+At `fdc0cfa`, a game process wrote a save and its child aborted. The wrapper exited zero, but the launch procedure reported a failure with signal 6 from the same command's journal. With WebDAV offline, flush reported one pending write and unmount refused to delete it. After reconnection, flush uploaded the file. A second session read identical bytes and launched cleanly. A separate unresponsive program was still running after a one-second graceful stop request. The response took 1.64 seconds including command delivery. The agent then cancelled the launch. A zero retention limit left no packages after unmount.
+
+On the same revision, Azahar 2127.1 ran Pokémon X from the package store using Vulkan. A fresh profile saved in Vaniville Town. The game did not close within ten seconds, so the agent cancelled the launch before the successful flush. The second session verified the exact 415,232-byte main file before launch but returned to language selection. A third fresh profile restored the complete save tree, including the archive metadata and extra data. All four files matched. The game resumed, accepted input and displayed the original save time and location. This proves a restore with the full tree, not which individual companion files are essential.
+
+With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 bytes. Evicting strictly by age sometimes removed the emulator before the 2 GiB game, even though the game could never fit. At `ee39a41`, two independent sessions on the M4 each retained only the 85,527,523-byte emulator after unmount. The WebDAV mock recorded one emulator request across both sessions. The game needed 32 range requests each time. A second cache request during each session fetched neither file again. The three disposable trials shut down and passed the private disk guard.
+
+Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
+
+## Mac capture with padded rows, 2026-12-20
+
+The M4's native Punktfunk 0.49.0 host fitted a 2400×1504 request to 2314×1504. At that encoded size, the guest package at `faefa3d` repacked the input on the GPU even though all 6,104 NV12 submissions went directly to VideoToolbox. At 2304×1496, the same package sampled the input directly. The two runs matched the four native game checkpoints at each size. Guest clock movement exceeded 2 ms in both runs. These single runs do not establish end-to-end latency or native throughput parity.
+
+At 2304×1496 and 60 Hz, the local native stream took 9.956 ms at the median and 19.319 ms at p95 from capture to send. The guest at `faefa3d` took 8.440 ms and 9.323 ms respectively. The guest median was 1.516 ms lower and p95 was 9.996 ms lower over seconds 30–90. These timings predate the padded-row change.
+
+At `e292ed3`, [the Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) binds the visible width instead of including unused texels at the right edge. The M4 package build tested a 61-pixel rectangle backed by 64-texel rows. A framebuffer read verified the last pixel of the first row, the first pixel of the next row and the last pixel of the image. All four Vulkan modifier cases passed with Metal heaps and IOSurfaces in separate processes. All 16 pixel checks matched 3,904 pixels each. The signed package passed the polled and threaded video checks, all six ownership cases and the 1080p crop check.
+
+The `e292ed3` guest replay used a focused 2314×1504 output at 60 Hz with variable refresh disabled. The loaded OmacVM, renderer and KosmicKrisp matched the package. The shader sampled the IOSurface directly without repacking. All 3,234 NV12 submissions used encoder storage directly across five buffers. The renderer reported no CPU copies, failed binds or row conversion failures.
+
+All seven game checkpoints matched pixel for pixel after cropping 43 pixels from each side of the 2400×1504 references. The decoded 2314×1504 HEVC stream contained 96 distinct crops in 250 samples. The application exited zero. The session flushed, unmounted and stopped, and the disk guard reclaimed the trial disk. This replay verified the transfer path, not a latency improvement.
+
+## Mac bitrate encoder latency, 2026-12-19
+
+The M4's VideoToolbox session requested real-time pacing even though the guest already paced submissions. An instrumented 2400×1504 HEVC replay measured 14.10 ms median and 18.21 ms p95 from submission to the VideoToolbox callback. The render fence and callback delivery each took less than 0.03 ms at the median. The [bitrate settings](research/patches/omacvm-runtime/README.md#mac-capture-images) reduced submission-to-callback time to 5.01/5.34 ms without low-latency rate control. Neither the image nor Punktfunk changed.
+
+The full M4 package at `faefa3d` passed the pinned build, both modes of the B2 encode and decode checks, all six ownership cases and the 1080p crop check. The comparison used uninstrumented packages, the same g10 guest with 4 GiB of RAM, mGBA 0.11-9234, the same restored save, timed controller inputs, one 60 Hz output and the stock probe. All eight game captures matched byte for byte. Both applications exited zero. The loaded package files matched, and the post-disconnect journal reported Wayland DMA-BUF, one VA-API open and no fallback.
+
+The table uses the stock probe's per-picture host times over 60 seconds starting 30 seconds after the first timed picture. Each cell shows median / p95 in milliseconds. The host total runs from capture to send, not to display. Each stage has its own distribution.
+
+| Mac package | Timed pictures | Queue | Encode | Host total |
+| --- | ---: | ---: | ---: | ---: |
+| `19c3003` | 3,481 | 1.93 / 2.91 | 19.70 / 37.64 | 21.86 / 40.48 |
+| `faefa3d` | 3,536 | 1.61 / 2.19 | 6.88 / 7.71 | 8.58 / 9.97 |
+
+The original 38.60/57.03 ms result was whole-connection capture to receipt, not host processing. The stock probe estimates the clock offset at connect. On fresh boots, the guest monotonic clock changed rate relative to its raw clock. Some runs reported receipt before send or lost most timing samples. The probe excludes nonpositive capture-to-receipt samples and clamps negative transport estimates to zero. Even the controller comparison above has incomplete timing coverage. Do not score a latency delta across those clocks. The new package's 60 Hz controller run recorded 5,785 frames, zero mismatches and 5,784 timing reports. Its whole-connection capture-to-receipt estimate was 11.73/13.16 ms.
+
+Decoding every fifteenth picture of the new 60 Hz stream produced 386 observations. There were 22 transitions between the two reference poses. The same eight controller checkpoints matched at 120 and 165 Hz, and both runs exited zero with no reported mismatches. The 60-second host median / p95 was 8.80 / 9.95 ms at 120 Hz and 8.62 / 10.01 ms at 165 Hz. Over the whole connection, including setup, host p95 was higher at 20.69 and 19.00 ms respectively. The game ran at normal speed. The output settings do not establish 120 or 165 unique pictures per second.
+
+Separate runs using mGBA's scripting window reported two signal 11 exits on shutdown with the new package. An instrumented control without the change exited on signal 6. The cause is unverified. These are not clean gameplay passes. No native stream or matched throughput ratio is established.
+
+## Direct Mac encoder input, 2026-12-19
+
+The M4 package built at `19c3003` with the [Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) passed the prerequisite check and the full pinned build. The first build at `638497d` failed the upstream `b-window` case because the new generic allocation log no longer identified successful window allocations. The replacement keeps window and image reports separate. The unchanged case passed on both drivers. All eight cross-context pixel tests passed on the incremental renderer before the logging correction.
+
+The same package passed the unmodified polled and threaded encode and asynchronous decode suites with the loaded library verified. Both encoder modes exercised a buffer registered before its codec. The pipeline decoded all 12 pictures in order for each codec. The [six ownership checks](research/patches/omacvm-runtime/README.md#encoder-ownership-check) at `ba6da7b` rejected a busy partial write after handle destruction, incorrect plane formats and sizes, and a replaced handle. The encoder completed a valid picture after both resources were released.
+
+The initial attempt to send 320×240 directly to a 304×232 session scaled the picture. Both codecs decoded at the requested size but the lowest luma PSNR was only 23.5 dB. Encoding the full surface and changing the crop offsets in the sequence header gave 53.6 dB for H.264 and 69.9 dB for HEVC. A separate 1920×1088 HEVC pattern decoded at 1920×1080. The last white row, first grey row, last grey row and first black row had mean luma 230, 114, 111.9 and 16.1. The bright bottom padding was absent.
+
+The two fresh mGBA 0.11-9234 gameplay sessions used the same g10 Layer setup and `2263524` harness as the [sampling controls](#direct-mac-capture-sampling-2026-12-19). The loaded OmacVM, renderer and KosmicKrisp matched the unpacked package after resolving paths. Each session recorded Wayland DMA-BUF capture, one VA-API open and no fallback report. The streaming context sampled the Vulkan IOSurface directly. Two shader draws convert each picture into the encoder's own NV12 planes. No row repack, CPU frame upload, plane blit or rejected encode was observed. The guest journal did not give a numerical CPU fallback peak. These checks cover the renderer handoff, not VideoToolbox internals.
+
+| Guest output | Direct encoder submissions across five buffers | HEVC packets in the client recording | Distinct centre crops at two samples per second |
+| --- | ---: | ---: | ---: |
+| 2400×1504 | 3,167 | 3,059 | 75 of 245 |
+| 1920×1080 | 3,210 | 3,101 | 76 of 248 |
+
+All seven input checkpoints matched the control at each resolution. The restored save matched in both sessions. At every checkpoint PF-0 was focused at the requested dimensions and 60 Hz with VRR off. Both sessions flushed, unmounted and stopped. The encoder and recording intervals were not aligned, so the counts do not measure dropped frames. Neither shared-use run establishes matched throughput or latency.
+
+## Direct Mac capture sampling, 2026-12-19
+
+Two instrumented M4 controls at `4d33805` showed why the guest's Wayland DMA-BUF report is not enough. The host read a Metal heap and uploaded a 2400×1504 texture on the CPU. At the last paired checkpoints the upload and encode counters both reached 3,180 and 3,240 respectively. The resources were dedicated Vulkan images, not the transfer buffers covered by OmacVM's window switch.
+
+At `4735abb` an incremental renderer build on the M4 used the Vulkan row pitch and sampled the same IOSurface directly in the conversion shader. The HEVC run logged direct sampling and no GPU row repacking, guest map errors or CPU encoder copies. The loaded renderer and KosmicKrisp hashes matched the trial package. The `2263524` harness used the g10 Layer setup and mGBA development build 0.11-9234. All seven controller checkpoints and the restored save matched the control. PF-0 remained focused at 2400×1504 and 60 Hz with VRR off. Decoding yielded 73 distinct centre crops in 247 samples. Each of the four modifier cases passed in separate Metal heap and IOSurface processes. All 16 reads matched all 3,904 pixels.
+
+The renderer at `4735abb` still blits the two converted planes into the encoder's pixel buffer. Separate private trials rendered directly into the encoder's storage at 2400×1504 and 1920×1080. Each reached the 3,181st direct submission without a row repack or busy buffer. These are functional trials, not a clean package build, proof of VideoToolbox internals or a matched throughput comparison.
+
+## Agent on an isolated amd64 Linux endpoint, 2026-12-19
+
+TASK-41 verified the [Linux endpoint](runtime-architecture.md#linux-endpoint) at `037afb8` on a Tesla T4 with driver 580.196.07. The [endpoint trial](test-matrix.md#linux-spot-prerequisites) used the unchanged image 27 root, Cage `bb90d095` and stock Punktfunk 0.49.0. Each boot started a private user manager with a new boot ID and SSH key. The real agent ran signed commands, returned journal markers and exit code 4, cancelled a command and reconnected to a running unit. When the test removed the unit while the agent was offline, the agent reported it lost.
+
+Both instances passed offscreen OpenGL texel and Vulkan pixel readbacks on the T4. The test started the reference client through the same pinned SSH endpoint in a separate user unit. Direct capture and NVENC streamed the SDL3 Vulkan workload over private loopback. NVDEC decoded 271 and 279 HEVC frames with the player visible at three and four horizontal positions. Both streams delivered keyboard input and non-silent audio. The second boot restored score 6 and advanced to 7. Shutdown removed the descriptor, runtime directory and management link and disconnected the image each time.
+
+This verifies one prepared amd64 host, not ARM64, other GPUs, remote clients, a windowed OpenGL game or performance parity. The Mac and Windows VM paths were not exercised on hardware in this trial.
+
+## Isolated amd64 Linux stream, 2026-12-19
+
+TASK-12 used the [Linux trial](test-matrix.md#linux-spot-prerequisites) on one Tesla T4 with driver 580.196.07. Earlier OpenGL texel and Vulkan pixel readbacks passed on the host and the shared image 21 root. The desktop trial used the unchanged image 27 root, a private Cage `bb90d095` parent and the image's Hyprland, PipeWire and Punktfunk 0.49.0. At `851b056` direct capture and NVENC returned all 240 HEVC frames through packet loopback without a mismatch.
+
+The client payload at `10aebd1` paired a stock reference client over private loopback in each of two new namespaces. Streamed keyboard input moved the SDL3 Vulkan player. The second desktop loaded score 7 with a fresh home and advanced to 8. NVDEC decoded 288 and 333 frames at the requested 1280×720 mode. The player appeared at four and six distinct horizontal positions in the sampled frames. Both streams delivered non-silent audio. Both desktops exited zero and left no processes in their user namespaces. The VM and disk were deleted. The final marker checks accepted this recording of test results and rejected the preceding failed run offline.
+
+This verifies the test workload, not an agent launch, gamepad, remote network or performance target. An earlier SDL Wayland OpenGL window failed to obtain an EGL display. Offscreen OpenGL readback does not resolve that failure. Linux ARM64 and other GPU vendors were not tested.
 
 ## Shared Mesa selection on Windows, 2026-12-19
 

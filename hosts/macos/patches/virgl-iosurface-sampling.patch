@@ -1,0 +1,407 @@
+--- a/src/venus/vkr_device_memory.c
++++ b/src/venus/vkr_device_memory.c
+@@ -26,6 +26,7 @@
+  * an IOSurface instead, imported into the driver as host memory: vrend binds the same
+  * pages to OpenGL. Its layout is not known yet (the compositor tells it later), so the
+  * IOSurface is rows of VKR_IOSURFACE_ROW_BYTES and vrend re-strides it on the GPU.
++ * A dedicated image already has a layout. Use its row pitch for direct sampling.
+  * Lifetime: the memory, the vkr resource, the virgl resource and vrend's texture each
+  * hold a reference; the memory's is dropped only after the device's queues passed its
+  * vkFreeMemory (vkr_device_release_after_queues).
+@@ -41,18 +42,19 @@
+ }
+ 
+ static IOSurfaceRef
+-vkr_iosurface_create(uint64_t size, void **base, const char **why)
+-{
+-   const uint64_t rows = size / VKR_IOSURFACE_ROW_BYTES;
+-   if (!rows || rows > VKR_IOSURFACE_MAX_ROWS || size % VKR_IOSURFACE_ROW_BYTES) {
++vkr_iosurface_create(uint64_t size, uint64_t width, uint64_t rows, uint64_t pitch,
++                     void **base, const char **why)
++{
++   if (!rows || rows > VKR_IOSURFACE_MAX_ROWS || !width || width > VKR_IOSURFACE_MAX_ROWS ||
++       pitch < width * 4 || pitch > size / rows) {
+       *why = "its size is out of range";
+       return NULL;
+    }
+ 
+    const void *keys[] = { kIOSurfaceWidth, kIOSurfaceHeight, kIOSurfaceBytesPerElement,
+                           kIOSurfaceBytesPerRow, kIOSurfacePixelFormat, kIOSurfaceAllocSize };
+-   const void *values[] = { vkr_cf_number(VKR_IOSURFACE_ROW_PIXELS), vkr_cf_number(rows),
+-                            vkr_cf_number(4), vkr_cf_number(VKR_IOSURFACE_ROW_BYTES),
++   const void *values[] = { vkr_cf_number(width), vkr_cf_number(rows),
++                            vkr_cf_number(4), vkr_cf_number(pitch),
+                             vkr_cf_number('BGRA'), vkr_cf_number(size) };
+    CFDictionaryRef props = CFDictionaryCreate(kCFAllocatorDefault, keys, values, ARRAY_SIZE(keys),
+                                               &kCFTypeDictionaryKeyCallBacks,
+@@ -73,7 +75,7 @@
+    *base = IOSurfaceGetBaseAddress(surface);
+    IOSurfaceUnlock(surface, 0, NULL);
+    if (!*base || (uintptr_t)*base % (uintptr_t)getpagesize() ||
+-       IOSurfaceGetBytesPerRow(surface) != VKR_IOSURFACE_ROW_BYTES ||
++       IOSurfaceGetBytesPerRow(surface) != pitch ||
+        IOSurfaceGetAllocSize(surface) < size) {
+       CFRelease(surface);
+       *why = "the IOSurface's layout is not the one asked for";
+@@ -111,7 +113,7 @@
+                                   struct vkr_device *dev,
+                                   struct virgl_gpu_charge *charge,
+                                   uint32_t property_flags,
+-                                  IOSurfaceRef shared)
++                                  IOSurfaceRef shared, const struct vkr_image *image)
+ {
+    static atomic_bool told_yes, told_no;
+    const VkMemoryAllocateInfo *info = args->pAllocateInfo;
+@@ -120,8 +122,12 @@
+    void *base = NULL;
+ 
+    IOSurfaceRef surface = NULL;
++   if (!size || size < info->allocationSize) {
++      why = "invalid IOSurface allocation size";
++      goto refused;
++   }
+    if (shared) {
+-      if (!size || size > IOSurfaceGetAllocSize(shared)) {
++      if (size > IOSurfaceGetAllocSize(shared)) {
+          why = "the import exceeds the IOSurface";
+          goto refused;
+       }
+@@ -133,7 +139,28 @@
+          goto refused;
+       }
+    } else {
+-      surface = vkr_iosurface_create(size, &base, &why);
++      uint64_t width = VKR_IOSURFACE_ROW_PIXELS;
++      uint64_t rows = size / VKR_IOSURFACE_ROW_BYTES;
++      uint64_t pitch = VKR_IOSURFACE_ROW_BYTES;
++      if (image) {
++         const VkImageSubresource plane = { .aspectMask = VK_IMAGE_ASPECT_MEMORY_PLANE_0_BIT_EXT };
++         VkSubresourceLayout layout = { 0 };
++         dev->proc_table.GetImageSubresourceLayout(dev->base.handle.device, image->base.handle.image,
++                                                   &plane, &layout);
++         if (layout.offset) {
++            why = "the first plane does not start at the surface base";
++            goto refused;
++         }
++         /* Expose whole BGRA texels, including padding, to the existing re-stride shader. */
++         if (layout.rowPitch % 4 || layout.rowPitch / 4 < image->extent.width) {
++            why = "invalid BGRA row pitch";
++            goto refused;
++         }
++         width = layout.rowPitch / 4;
++         rows = image->extent.height;
++         pitch = layout.rowPitch;
++      }
++      surface = vkr_iosurface_create(size, width, rows, pitch, &base, &why);
+    }
+    if (!surface)
+       goto refused;
+@@ -725,7 +752,8 @@
+       (properties & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
+       vkr_device_memory_is_window_buffer(alloc_info);
+    if (shared || image_export || window_export) {
+-      if (!vkr_device_memory_alloc_iosurface(ctx, args, dev, charge, properties, shared)) {
++      if (!vkr_device_memory_alloc_iosurface(ctx, args, dev, charge, properties, shared,
++                                               image_export ? dedicated_image : NULL)) {
+          virgl_gpu_charge_unref(charge);
+          args->ret = VK_ERROR_INVALID_EXTERNAL_HANDLE;
+          return;
+--- a/src/virglrenderer.c
++++ b/src/virglrenderer.c
+@@ -1475,6 +1475,10 @@
+ #ifdef ENABLE_METAL
+          /* OmacVM: the IOSurface's own pages (whole host pages, page aligned) */
+          map = virgl_metal_iosurface_memory(res->iosurface, &map_size);
++         /* Vulkan maps whole host pages, not just the visible rows or allocator padding. */
++         if (res->vulkan_info.allocation_size > map_size)
++            return -EINVAL;
++         map_size = res->vulkan_info.allocation_size;
+ #endif
+          break;
+       case VIRGL_RESOURCE_OPAQUE_HANDLE:
+--- a/src/vrend/vrend_metal.m
++++ b/src/vrend/vrend_metal.m
+@@ -313,8 +313,7 @@
+ void *virgl_metal_iosurface_memory(void *iosurface, uint64_t *size)
+ {
+    IOSurfaceRef surface = (IOSurfaceRef)iosurface;
+-   /* rows x bytes per row: what the Vulkan memory is (an allocation may round up) */
+-   *size = surface ? (uint64_t)IOSurfaceGetHeight(surface) * IOSurfaceGetBytesPerRow(surface) : 0;
++   *size = surface ? IOSurfaceGetAllocSize(surface) : 0;
+    return surface ? IOSurfaceGetBaseAddress(surface) : NULL;
+ }
+ 
+@@ -372,3 +371,4 @@
+-bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned *width, unsigned *height)
++bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned visible_width, uint64_t stride,
++                                     unsigned *width, unsigned *height)
+ {
+    IOSurfaceRef surface = (IOSurfaceRef)iosurface;
+@@ -378,5 +378,9 @@
+    if (!cgl || IOSurfaceGetPixelFormat(surface) != 'BGRA' || IOSurfaceGetBytesPerElement(surface) != 4)
+       return false;
+-   return CGLTexImageIOSurface2D(cgl, GL_TEXTURE_RECTANGLE, GL_RGBA8, *width, *height, GL_BGRA,
++   /* CGL uses the IOSurface pitch. Keep padding out of textureSize and clamp-to-edge sampling. */
++   unsigned view = *width;
++   if (visible_width && visible_width <= *width && stride == (uint64_t)*width * 4)
++      view = visible_width;
++   return CGLTexImageIOSurface2D(cgl, GL_TEXTURE_RECTANGLE, GL_RGBA8, view, *height, GL_BGRA,
+                                  GL_UNSIGNED_INT_8_8_8_8_REV, surface, 0) == kCGLNoError;
+ }
+--- a/src/vrend/vrend_metal.h
++++ b/src/vrend/vrend_metal.h
+@@ -59,4 +59,4 @@
+-/* Binds it to the GL_TEXTURE_RECTANGLE texture bound in the current CGL context, as
+- * BGRA8 texels (GL_RGBA8 with GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV), and tells its size
+- * in texels. */
+-bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned *width, unsigned *height);
++/* Bind a BGRA rectangle and return the storage dimensions in texels. Pass zero for
++ * visible_width when the shader needs the entire row, including padding. */
++bool virgl_metal_iosurface_bind_rect(void *iosurface, unsigned visible_width, uint64_t stride,
++                                     unsigned *width, unsigned *height);
+--- a/src/vrend/vrend_renderer.h
++++ b/src/vrend/vrend_renderer.h
+@@ -124,6 +124,7 @@
+    /* OmacVM: bytes counted against the guest's memory budget, given back when freed */
+    uint64_t budget_bytes;
+    bool bgra_swizzled;
++   bool iosurface_exact;
+    /* OmacVM: decoded pictures still on their way into this video plane
+     * (VideoToolbox decodes beside vrend's thread): read or written by the guest
+     * only after they are in (vrend_video_ready) */
+--- a/src/vrend/vrend_shader.h
++++ b/src/vrend/vrend_shader.h
+@@ -136,6 +136,7 @@
+    uint32_t samplers_used_mask;
+    /* OmacVM: sampler views the shader declares 2D_ARRAY (the first 32) */
+    uint32_t samplers_2d_array_mask;
++   bool simple_2d;
+    uint32_t images_used_mask;
+    uint32_t image_binding_offset;
+    int32_t image_last_binding;
+@@ -239,6 +240,7 @@
+     * texture: normalized coordinates and size queries are scaled by <prefix>logical<i>
+     * (virgl-resource-logical-size.patch) */
+    uint32_t sampler_views_logical_mask;
++   bool iosurface_sampler;
+    uint16_t tex_swizzle[PIPE_MAX_SHADER_SAMPLER_VIEWS];
+ 
+    uint8_t ssbo_binding_offset;
+--- a/src/vrend/vrend_shader.c
++++ b/src/vrend/vrend_shader.c
+@@ -244,6 +244,7 @@
+    struct vrend_shader_sampler samplers[32];
+    uint32_t samplers_used;
+    uint32_t samplers_2d_array_declared;
++   bool complex_sampling;
+ 
+    uint32_t ssbo_first_binding;
+    uint32_t ssbo_used_mask;
+@@ -3999,7 +4000,12 @@
+     * divided first (its own min would come after the divide) */
+    char lbuf[512];
+    const char *lsrcs[4] = { lbuf, srcs[1], srcs[2], srcs[3] };
+-   if (logical) {
++   /* CGL exposes IOSurfaces as rectangles. Convert normalized coordinates to texels. */
++   if (ctx->key->iosurface_sampler && sinfo->sreg_index == 0) {
++      snprintf(lbuf, sizeof(lbuf), "vec4((%s).xy * vec2(textureSize(%s)), 0.0, 1.0)",
++               srcs[0], srcs[sampler_index]);
++      srcs = lsrcs;
++   } else if (logical) {
+       if (inst->Instruction.Opcode == TGSI_OPCODE_TXP && inst->Texture.Texture == TGSI_TEXTURE_2D)
+          snprintf(lbuf, sizeof(lbuf), "vec4(min((%s).xy / (%s).w * %slogical%d.xy, %slogical%d.zw), "
+                   "(%s).z, 1.0)", srcs[0], srcs[0], lpre, sinfo->sreg_index, lpre,
+@@ -6293,6 +6299,11 @@
+       }
+    }
+ 
++   if (inst->Instruction.Texture &&
++       (inst->Instruction.Opcode != TGSI_OPCODE_TEX || inst->Texture.Texture != TGSI_TEXTURE_2D ||
++        inst->Texture.NumOffsets))
++      ctx->complex_sampling = true;
++
+    /* OmacVM: a 2D_ARRAY lookup on a sampler declared 2D for its plain 2D view (add_samplers)
+     * takes the 2D form: the coordinate's x and y, layer 0. A shader that declares no sampler
+     * views (SAMP only: Mesa's deinterlacer, vl_deint_filter.c) has the target only in its
+@@ -7188,6 +7199,8 @@
+ 
+    ptc = vrend_shader_samplerreturnconv(sampler->tgsi_sampler_return);
+    stc = vrend_shader_samplertypeconv(ctx->cfg->use_gles, sampler->tgsi_sampler_type);
++   if (ctx->key->iosurface_sampler && !i)
++      stc = "2DRect";
+    is_shad = samplertype_is_shadow(sampler->tgsi_sampler_type);
+ 
+    if (range)
+@@ -8711,6 +8724,10 @@
+ static void fill_sinfo(const struct dump_ctx *ctx, struct vrend_shader_info *sinfo)
+ {
+    sinfo->use_pervertex_in = ctx->has_pervertex;
++   sinfo->simple_2d = ctx->samplers_used == 1 && !ctx->complex_sampling &&
++      !(ctx->info.indirect_files & (1 << TGSI_FILE_SAMPLER)) &&
++      ctx->samplers[0].tgsi_sampler_type == TGSI_TEXTURE_2D &&
++      !ctx->samplers_2d_array_declared && ctx->cfg->glsl_version >= 140;
+    sinfo->samplers_used_mask = ctx->samplers_used;
+    sinfo->samplers_2d_array_mask = ctx->samplers_2d_array_declared;
+    sinfo->images_used_mask = ctx->images_used_mask;
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -5091,6 +5091,8 @@
+           !view->u.tex.first_level;
+ }
+ 
++#define VREND_VIEW_IOSURFACE (1u << 29)
++
+ /* OmacVM: a slot's key bits with the stage's bound shader: also whether a plain 2D view sits
+  * where the shader declares a 2D_ARRAY sampler (sampler_views_2d_for_array_mask). */
+ static uint32_t vrend_slot_key_bits(struct vrend_sub_context *sub, uint32_t shader_type,
+@@ -5109,6 +5111,10 @@
+    /* sampled at its logical size */
+    if (index < 32 && vrend_view_logical(view))
+       bits |= 1u << 28;
++   if (view && view->texture && view->texture->iosurface_exact &&
++       view->target == GL_TEXTURE_2D && !view->emulated_rect &&
++       (view->format == VIRGL_FORMAT_B8G8R8X8_UNORM || view->format == VIRGL_FORMAT_B8G8R8A8_UNORM))
++      bits |= VREND_VIEW_IOSURFACE;
+    return bits;
+ }
+ 
+@@ -5847,6 +5853,15 @@
+       if (view->target == GL_TEXTURE_2D && i < 32 && (sel->sinfo.samplers_2d_array_mask & (1u << i)))
+          key->sampler_views_2d_for_array_mask |= 1u << i;
+ 
++      /* Rectangle textures support neither mip filtering nor repeating coordinates. */
++      if (!i && type == PIPE_SHADER_FRAGMENT && sel->sinfo.simple_2d &&
++          (vrend_slot_key_bits(sub_ctx, type, i, view) & VREND_VIEW_IOSURFACE) && !vrend_view_logical(view)) {
++         const struct vrend_sampler_state *sampler = sub_ctx->views[type].samplers[i];
++         key->iosurface_sampler = sampler && sampler->base.wrap_s == PIPE_TEX_WRAP_CLAMP_TO_EDGE &&
++            sampler->base.wrap_t == PIPE_TEX_WRAP_CLAMP_TO_EDGE &&
++            sampler->base.min_mip_filter == PIPE_TEX_MIPFILTER_NONE && !sampler->base.compare_mode;
++      }
++
+       /* OmacVM: sampled at the size the guest declared */
+       if (i < 32 && vrend_view_logical(view))
+          key->sampler_views_logical_mask |= 1u << i;
+@@ -6922,22 +6937,22 @@
+     * re-stride and that fence. GL sees Metal's writes to the IOSurface's pages without
+     * a lock or rebind: Apple silicon's memory is one (checked by kit/zchost: exact). */
+    if (res->iosurface_rect) {
++      static bool reported;
++      if (!reported) {
++         reported = true;
++         virgl_info("Repacking a Vulkan IOSurface on the GPU for a 2D sampler\n");
++      }
+       if (vrend_blitter_restride(sub_ctx->gl_context, res->gl_id, res->base.width0,
+                                  res->base.height0, res->iosurface_rect, res->iosurface_row,
+                                  res->iosurface_first, res->heap_stride / 4,
+                                  res->iosurface_mode))
+          return;
+-      static bool told;
+-      if (!told) {
+-         told = true;
+-         virgl_warn("a Vulkan window is copied on the CPU: its GPU re-stride failed\n");
+-      }
+-      glDeleteTextures(1, &res->iosurface_rect);
+-      res->iosurface_rect = 0;
+-   }
+-
+-   const void *data = res->heap_reader ? virgl_metal_heap_reader_read(res->heap_reader)
+-                                       : res->iosurface_data;
++      virgl_error("Cannot sample the Vulkan IOSurface on the GPU\n");
++      vrend_report_context_error(sub_ctx->parent, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, res->gl_id);
++      return;
++   }
++
++   const void *data = virgl_metal_heap_reader_read(res->heap_reader);
+    if (!data)
+       return;
+ 
+@@ -7009,10 +7024,19 @@
+    int sampler_index = 0;
+    uint32_t dirty = shader_view->dirty_mask;
+    uint32_t mask = sprog->samplers_used_mask[shader_type];
++   const bool direct = sprog->ss[shader_type] && sprog->ss[shader_type]->key.iosurface_sampler;
+ 
+ #ifdef ENABLE_METAL
+    for (uint32_t m = mask; m;) {
+       struct vrend_sampler_view *tview = shader_view->views[u_bit_scan(&m)];
++      if (direct) {
++         static bool reported;
++         if (!reported) {
++            reported = true;
++            virgl_info("Sampling a Vulkan IOSurface directly in the guest shader\n");
++         }
++         continue;
++      }
+       if (tview && tview->texture &&
+           (tview->texture->heap_reader || tview->texture->iosurface_data))
+          vrend_resource_heap_refresh(sub_ctx, tview->texture);
+@@ -7069,6 +7093,10 @@
+             GLuint id = tview->gl_id;
+             GLenum target = tview->target;
+ 
++            if (direct) {
++               id = tview->texture->iosurface_rect;
++               target = GL_TEXTURE_RECTANGLE;
++            }
+             debug_texture(__func__, tview->texture);
+ 
+             if (has_bit(tview->texture->storage_bits, VREND_STORAGE_GL_BUFFER)) {
+@@ -7077,6 +7105,8 @@
+             }
+ 
+             glBindTexture(target, id);
++            if (direct)
++               glTexParameteriv(target, GL_TEXTURE_SWIZZLE_RGBA, tview->gl_swizzle);
+             vrend_apply_sampler_state(sub_ctx, tview->texture,
+                                       shader_view->samplers[i],
+                                       next_sampler_id, tview);
+@@ -9511,6 +9541,10 @@
+ 
+       if (state)
+          state->sub_ctx = ctx->sub;
++      if (shader_type == PIPE_SHADER_FRAGMENT && start_slot + i == 0 &&
++          ctx->sub->views[shader_type].samplers[0] != state &&
++          (vrend_slot_key_bits(ctx->sub, shader_type, 0, ctx->sub->views[shader_type].views[0]) & VREND_VIEW_IOSURFACE))
++         ctx->sub->shader_dirty = true;
+       ctx->sub->views[shader_type].samplers[start_slot + i] = state;
+       ctx->sub->views[shader_type].dirty_mask |= (1u << (start_slot + i));
+    }
+@@ -18641,12 +18675,16 @@
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_RECTANGLE, tex);
+-   const bool ok = virgl_metal_iosurface_bind_rect(gr->iosurface, &width, &height);
++   const unsigned visible_width = !offset && !mode ? gr->base.width0 : 0;
++   const bool ok = virgl_metal_iosurface_bind_rect(gr->iosurface, visible_width, stride,
++                                                   &width, &height);
+    glBindTexture(GL_TEXTURE_RECTANGLE, bound);
+    if (!ok || !vrend_iosurface_layout_ok(offset, stride, gr->base.width0, gr->base.height0,
+                                          util_format_get_blocksize(format), width, height)) {
+       glDeleteTextures(1, &tex);
+       return;
+    }
++   gr->iosurface_exact = visible_width && visible_width <= width &&
++      height == gr->base.height0 && stride == (uint64_t)width * 4;
+    gr->iosurface_rect = tex;
+    gr->iosurface_row = width;
+    gr->iosurface_first = (uint32_t)(offset / 4);
+@@ -18721,13 +18759,17 @@
+       }
+    }
+ 
++   if (surface && !gr->iosurface_rect) {
++      virgl_error("Cannot bind Vulkan resource %u as an IOSurface texture\n", res->res_id);
++      vrend_renderer_resource_destroy(gr);
++      return EINVAL;
++   }
+    if (gr->iosurface) {
+       static bool told_surface;
+       if (!told_surface) {
+          told_surface = true;
+-         virgl_info("context %d (%s) shows a Vulkan image %s\n", ctx->ctx_id, ctx->debug_name,
+-                    gr->iosurface_rect ? "without a copy (IOSurface)"
+-                                       : "by CPU copy from an IOSurface (its format)");
++         virgl_info("context %d (%s) bound a Vulkan IOSurface for GPU sampling\n",
++                    ctx->ctx_id, ctx->debug_name);
+       }
+    } else if (gr->heap_reader) {
+       if (!told_copy) {

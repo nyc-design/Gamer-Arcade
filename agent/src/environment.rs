@@ -1,8 +1,6 @@
 //! The environment runner: runs a script as a transient systemd unit inside the environment.
 //!
-//! Every operation is one command line. `Exec` runs a command line and returns its output, either
-//! directly (`transport = local`) or through the system `ssh` program (`transport = ssh`), so both
-//! transports share all of the logic in `Systemd` and in `run_environment`.
+//! Every environment command runs over pinned SSH. A legacy desktop descriptor is not an endpoint.
 
 use std::future::Future;
 use std::io;
@@ -81,15 +79,6 @@ async fn run_program(argv: &[String], stdin: Option<&[u8]>) -> io::Result<Output
         })
 }
 
-/// Runs command lines on the machine the agent runs on.
-pub struct LocalExec;
-
-impl Exec for LocalExec {
-    fn run<'a>(&'a self, argv: &'a [String], stdin: Option<&'a [u8]>) -> ExecFuture<'a> {
-        Box::pin(run_program(argv, stdin))
-    }
-}
-
 /// Runs command lines through the system `ssh` program.
 pub struct SshExec {
     /// The `ssh` command line up to and including `user@host`.
@@ -125,11 +114,23 @@ impl SshExec {
             .as_deref()
             .ok_or_else(|| missing("host_key"))?;
         let port = descriptor.port.unwrap_or(22);
-        let known_hosts = state_dir.known_hosts_file();
-        write_atomic(
-            &known_hosts,
-            known_hosts_line(host, port, host_key).as_bytes(),
-        )?;
+        let known_hosts = if let Some(instance) = &descriptor.linux_instance {
+            // The host service owns this per-start pin. A replacement never writes to the old path.
+            if instance.len() != 32 || !instance.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                return Err(missing("valid Linux service identity"));
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let uid = unsafe { libc::getuid() };
+                std::path::PathBuf::from(format!("/run/gamer-linux-{uid}/hosts-{instance}"))
+            }
+            #[cfg(not(target_os = "linux"))]
+            return Err(missing("Linux host"));
+        } else {
+            let pin = state_dir.known_hosts_file();
+            write_atomic(&pin, known_hosts_line(host, port, host_key).as_bytes())?;
+            pin
+        };
 
         let mut prefix = vec!["ssh".to_string(), "-p".to_string(), port.to_string()];
         if let Some(identity_file) = &descriptor.identity_file {
@@ -147,7 +148,10 @@ impl SshExec {
         ];
         // One shared connection carries the frequent status and journal commands. The Windows
         // ssh program cannot share a connection, so there every command connects anew.
-        if cfg!(unix) {
+        if descriptor.linux_instance.is_some() {
+            // Ignore host SSH aliases and existing control sockets, even if the address is reused.
+            prefix.extend(strings(&["-F", "/dev/null", "-S", "none"]));
+        } else if cfg!(unix) {
             options.extend([
                 "ControlMaster=auto".to_string(),
                 "ControlPath=/tmp/gamer-arcade-agent-%C".to_string(),
@@ -191,7 +195,6 @@ pub fn real_exec(
     state_dir: &StateDir,
 ) -> io::Result<Arc<dyn Exec>> {
     Ok(match descriptor.transport {
-        Transport::Local => Arc::new(LocalExec),
         Transport::Ssh => Arc::new(SshExec::new(descriptor, state_dir)?),
     })
 }
@@ -453,6 +456,9 @@ pub async fn clean_up(state_dir: &StateDir, handle: &UnitHandle, make_exec: &Exe
             exec: &*exec,
             scope: descriptor.systemd,
         };
+        if systemd.boot_id().await.as_deref().ok() != Some(handle.boot_id.as_str()) {
+            return;
+        }
         if let Err(error) = systemd.remove(handle).await {
             tracing::warn!(unit = handle.unit, %error, "could not remove the unit");
         }
@@ -746,7 +752,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let state_dir = StateDir::new(Some(folder.path().to_path_buf()));
         let descriptor =
-            format!(r#"{{"boot_id": "boot-1", "transport": "local"{descriptor_extra}}}"#);
+            format!(r#"{{"boot_id": "boot-1", "transport": "ssh"{descriptor_extra}}}"#);
         std::fs::write(state_dir.environment_file(), descriptor).unwrap();
         let envelope = serde_json::from_value(serde_json::json!({
             "command_id": "c1", "arcade_id": "a1", "session_id": "s1", "kind": "mount",
@@ -869,6 +875,36 @@ mod tests {
             user.journal_argv("gamer-c1.service", None).join(" "),
             "journalctl --user-unit=gamer-c1.service --output=json --no-pager"
         );
+    }
+
+    #[test]
+    fn a_desktop_is_not_an_environment() {
+        assert!(
+            serde_json::from_str::<EnvironmentDescriptor>(
+                r#"{"boot_id":"host","transport":"local"}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_pin_and_connections_are_scoped_to_one_service_invocation() {
+        let temporary = tempfile::tempdir().unwrap();
+        let state = StateDir {
+            root: temporary.path().to_owned(),
+        };
+        let mut descriptor: EnvironmentDescriptor = serde_json::from_str(r#"{"boot_id":"guest","transport":"ssh","host":"169.254.30.2","user":"gamer","host_key":"ssh-ed25519 AAAA","linux_instance":"0123456789abcdef0123456789abcdef"}"#).unwrap();
+        let ssh = SshExec::new(&descriptor, &state).unwrap();
+        assert!(
+            ssh.prefix
+                .iter()
+                .any(|option| option.contains("/hosts-0123456789abcdef0123456789abcdef"))
+        );
+        assert!(ssh.prefix.windows(2).any(|pair| pair == ["-S", "none"]));
+        assert!(!state.known_hosts_file().exists());
+        descriptor.linux_instance = Some("../invalid".into());
+        assert!(SshExec::new(&descriptor, &state).is_err());
     }
 
     #[test]

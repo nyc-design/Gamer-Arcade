@@ -30,8 +30,8 @@ BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
 # Only the procedure set changed. The image and runtime files still match the storage2 manifest.
-CANDIDATE = '21-draw3'
-PROCEDURE_DIGEST = 'ed57dcd2207a86e7bedb4f367bd89959c3af4fcc8b3c90517e8b8e52a21ee087'
+CANDIDATE = '21-draw4'
+PROCEDURE_DIGEST = 'f941251dc2310332a2a951f871fee450d040c0f6538bbc4eb90140931d3a9136'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
@@ -598,13 +598,19 @@ mark('result', confirmed=confirmed)
 
 
 def probe_metrics(text):
-    summary = next((line for line in text.splitlines() if 'stream complete' in line and 'screen stream complete' not in line), '')
+    lines = text.splitlines()
+    summary = next((line for line in lines if 'stream complete' in line and 'screen stream complete' not in line), '')
     # The message itself contains the example “skew_corrected=true”. Only trust the structured field.
     fields = re.sub(r'stream complete \([^)]*\)', '', summary)
     metrics = {field: int(value) for field, value in re.findall(r'\b(frames|mismatched|lat_p50_us|lat_p95_us)=(\d+)', fields)}
+    # Host durations use one clock. The transport estimate also depends on the client's clock.
+    for line in lines:
+        if 'host/network latency split' in line or 'host stage split' in line:
+            metrics.update((key, int(value)) for key, value in re.findall(
+                r'\b((?:host|net|queue|encode|xfer|pace)_p(?:50|95)_us|timing_samples|stage_samples)=(\d+)', line))
     if not re.search(r'\bskew_corrected=true\b', fields):
-        metrics.pop('lat_p50_us', None)
-        metrics.pop('lat_p95_us', None)
+        for key in ('lat_p50_us', 'lat_p95_us', 'net_p50_us', 'net_p95_us'):
+            metrics.pop(key, None)
     return metrics
 
 
@@ -792,8 +798,18 @@ def run_case(case, session):
                     raise InvalidRun('missing or inconsistent probe summary')
                 case['notes'] = f"startup {sample_start - probe_started:.1f} s; {probe_seconds} s probe including startup: {metrics['frames']} frames; "
                 # The probe reports the entire connection. Keep these values out of steady-state comparisons.
-                if metrics.get('lat_p50_us') and metrics.get('lat_p95_us'):
-                    case['notes'] += f"whole-probe latency p50/p95 {metrics['lat_p50_us']/1000:.2f}/{metrics['lat_p95_us']/1000:.2f} ms; "
+                # The probe discards nonpositive receipt times and clamps negative transport estimates to zero.
+                if metrics.get('net_p50_us') == 0:
+                    case['notes'] += 'Check clock drift before using transport or capture-to-receipt times. '
+                for stage, label in (('host', 'host'), ('queue', 'queue'), ('encode', 'encode'), ('xfer', 'transfer'),
+                                     ('pace', 'pacing'), ('net', 'transport estimate'), ('lat', 'capture to receipt')):
+                    median = metrics.get(f'{stage}_p50_us')
+                    tail = metrics.get(f'{stage}_p95_us')
+                    if median is not None and tail is not None:
+                        case['notes'] += f'whole-probe {label} p50/p95 {median/1000:.2f}/{tail/1000:.2f} ms; '
+                for count in ('timing_samples', 'stage_samples'):
+                    if count in metrics:
+                        case['notes'] += f'{count}={metrics[count]}; '
             # Check shader placement when requested and flag unproven gameplay or visual quality for review instead of inferring success from a live process.
             if case['preset'] == 'top-half':
                 case['visual_input_check'] = 'review tint placement'

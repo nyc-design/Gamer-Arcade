@@ -19,7 +19,7 @@ that is absent leaves that part as it is. Parameters:
 
 from gamer_lib import *
 
-values, current = parameters(), session()
+values, current = parameters(), desktop_session()
 replay_unit = f"gamer-replay-{current.session_id}.service"
 
 if "pad" in values:
@@ -39,6 +39,7 @@ if "replay_seconds" in values:
             "-p", "Restart=always", "-p", "RestartSec=2",
             *[f"--setenv={name}={environment[name]}" for name in ("WAYLAND_DISPLAY", "HYPRLAND_INSTANCE_SIGNATURE") if name in environment],
             "/usr/lib/gamer/gamer-replay", "--saved", current.work / "replays", "--seconds", values["replay_seconds"],
+            "--ring", Path(environment["XDG_RUNTIME_DIR"]) / f"gamer-replay-{current.session_id}",
             check=False,
         )
         if started.returncode != 0:
@@ -58,7 +59,7 @@ if "appearance" in values:
         except ConnectionRefusedError:
             # A program that was killed leaves its socket file behind, and nothing listens on it.
             layer.unlink(missing_ok=True)
-        except OSError as error:
+        except (OSError, ValueError) as error:
             fail("the shader pass did not take the change", detail=str(error))
     if not answered:
         fail("no running program has the shader pass; launch the emulator with an appearance first")

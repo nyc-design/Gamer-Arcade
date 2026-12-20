@@ -42,32 +42,39 @@ pub fn wanted() -> std::sync::MutexGuard<'static, Wanted> {
 /// What `WANTED` held at the last swap, so that a draw does not take the lock.
 #[derive(Default, Clone)]
 pub struct Settings {
+    pub version: u64,
     pub enabled: bool,
     pub presets: Vec<String>,
     pub presets_version: u64,
     pub parameters: Vec<(String, f32)>,
 }
 
-/// Returns the settings to draw the next frame with, and the version of `Wanted` they are from.
-pub fn current_settings() -> (Settings, u64) {
+/// Returns the settings and request version for the next frame together.
+pub fn current_settings() -> Settings {
     let wanted = wanted();
-    let settings = Settings {
+    Settings {
+        version: wanted.version,
         enabled: wanted.enabled,
         presets: wanted.presets.clone(),
         presets_version: wanted.presets_version,
         parameters: wanted.parameters.clone(),
-    };
-    (settings, wanted.version)
+    }
 }
 
 /// Records that a frame was drawn with the settings of `version`, and what happened if anything did.
 /// A request on the control socket waits for this before it answers.
 pub fn applied(version: u64, status: Option<String>) {
     let mut wanted = wanted();
+    // A second window can finish an earlier frame after the player selected a different preset.
+    if version != wanted.version {
+        return;
+    }
     if let Some(status) = status {
         wanted.status = status;
     }
-    wanted.applied_version = wanted.applied_version.max(version);
+    if !wanted.enabled || wanted.presets.is_empty() || !wanted.status.is_empty() {
+        wanted.applied_version = version;
+    }
 }
 
 /// The size of one screen of the system in its own pixels, from `GAMER_SHADER_SOURCE_RES` (such as `256x192`).
@@ -126,6 +133,7 @@ fn answer_request(line: &str, renderer: &str) -> serde_json::Value {
                         .filter_map(|path| path.as_str().map(str::to_string))
                         .collect();
                     wanted.parameters.clear();
+                    wanted.status.clear();
                     wanted.presets_version += 1;
                     wanted.version += 1;
                 }
@@ -156,7 +164,7 @@ fn answer_request(line: &str, renderer: &str) -> serde_json::Value {
     }
     let wanted = wanted();
     serde_json::json!({
-        "ok": error.is_none() && !wanted.status.starts_with("error"),
+        "ok": error.is_none() && (!wanted.enabled || wanted.presets.is_empty() || wanted.status.starts_with("running ")),
         "error": error,
         "renderer": renderer,
         "enabled": wanted.enabled,
@@ -165,4 +173,41 @@ fn answer_request(line: &str, renderer: &str) -> serde_json::Value {
         "applied": wanted.applied_version >= version,
         "status": wanted.status,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preset_replies_follow_the_frame_that_used_the_request() {
+        let initial = current_settings();
+        applied(initial.version, Some("running previous".into()));
+        for (preset, status, succeeds) in [
+            ("unsupported", "unsupported OpenGL context: 2.1", false),
+            ("missing", "error loading missing", false),
+            ("scanline", "running scanline", true),
+        ] {
+            let previous = current_settings();
+            let request = serde_json::json!({"cmd": "load_presets", "paths": [preset]});
+            let reply = std::thread::spawn(move || answer_request(&request.to_string(), "test"));
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while current_settings().version == previous.version {
+                assert!(Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            let frame = current_settings();
+            assert_eq!(frame.presets, [preset]);
+            applied(previous.version, Some("running previous".into()));
+            applied(frame.version, None);
+            assert!(wanted().status.is_empty());
+            assert_eq!(wanted().applied_version, previous.version);
+            applied(frame.version, Some(status.into()));
+            applied(previous.version, Some("error from an older window".into()));
+            let reply = reply.join().unwrap();
+            assert_eq!(reply["applied"], true);
+            assert_eq!(reply["ok"], succeeds);
+            assert_eq!(reply["status"], status);
+        }
+    }
 }

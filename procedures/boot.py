@@ -5,7 +5,7 @@
 environment.json, which tells the Arcade Agent how to reach it.
 
 On a Mac or a Windows PC the environment is a virtual machine that runs the Gamer image. On a
-Linux machine that runs the image itself, boot only checks that the environment is ready.
+Linux host, boot starts the registered instance of the shared image and verifies its private endpoint.
 
 Parameters: `manifest_url` and `manifest_sha256` name a release manifest (see
 docs/release-manifest.md); boot downloads the image and the VM runtime it lists for this machine,
@@ -27,6 +27,7 @@ import shutil
 import socket
 
 from gamer_lib import *
+from linux_endpoint import *
 
 values = parameters()
 state = Path(os.environ["GAMER_STATE_DIR"])
@@ -40,15 +41,60 @@ def write_descriptor(descriptor: dict) -> None:
     temporary.replace(descriptor_file)
 
 
+# IMPLEMENTED: boot_linux
+def boot_linux() -> None:
+    """Start or reconnect to the isolated Linux environment and publish its verified endpoint."""
+    # Refuse root execution and a missing host service. Never check the desktop user's Punktfunk as evidence of an isolated session.
+    with linux_lifecycle():
+        if not (state / "linux-key").is_file() or linux_control("show", "--property=LoadState", "--value") != "loaded":
+            fail("Register the Linux key and install the isolated session service before booting")
+
+        # Serialize boot and shutdown in the agent state directory. Reuse a live instance only when its trusted endpoint and saved boot identity agree.
+        endpoint = linux_endpoint()
+        already = endpoint is not None
+        if already and descriptor_file.exists() and json.loads(descriptor_file.read_text()) != endpoint:
+            fail("The active Linux instance does not match the saved descriptor")
+
+        # Ask the host manager to start only the administrator-configured service for this UID. Never pass a command, image path or device list to a privileged launcher.
+        if not already:
+            linux_control("start")
+
+        # Read the per-start address, SSH host key and instance identity from the protected host runtime directory. Reject stale data or an address outside the private management link.
+        endpoint = linux_endpoint()
+        if endpoint is None:
+            fail("Linux service stopped before it published an endpoint")
+        try:
+            # Pin the key before the first SSH connection. Verify the isolated boot ID, image version, writable state, user manager and Punktfunk as gamer.
+            deadline = time.monotonic() + 35
+            while True:
+                check = linux_guest(endpoint, "test $(id -u) = 1000 && test ! -w /usr || exit 20; "
+                                    "test -w /var/lib/gamer || exit 21; "
+                                    "systemctl --user is-active --quiet punktfunk-host.service || exit 22; "
+                                    "punktfunk-host ctl pair status >/dev/null 2>&1 || exit 23; "
+                                    "cat /proc/sys/kernel/random/boot_id /etc/gamer-image-version")
+                if not check.returncode:
+                    break
+                if time.monotonic() >= deadline:
+                    reason = {20: "account or filesystem isolation", 21: "writable state", 22: "user service",
+                              23: "Punktfunk control socket", 255: "SSH authentication or connection"}
+                    fail("Linux readiness failed: " + reason.get(check.returncode, "guest identity probe"))
+                time.sleep(1)
+            if check.stdout.splitlines() != [endpoint["boot_id"], endpoint["image_version"]]:
+                fail("Linux instance failed the boot ID or image version check")
+
+            # Publish the SSH descriptor atomically with user scope and return the stream address. On failure stop only the newly started instance, retaining recovery state if cleanup fails.
+            if linux_endpoint() != endpoint:
+                fail("Linux instance changed during startup")
+            write_descriptor(endpoint)
+        except BaseException:
+            if not already:
+                stop_linux_instance(endpoint)
+            raise
+        mark("result", status="ready", already=already, stream_address=endpoint["host"])
+
+
 if host_os == "Linux":
-    # The machine is itself the environment. It is ready when the gamer user's Punktfunk runs.
-    if run("systemctl", "--user", "is-active", "--quiet", "punktfunk-host.service", check=False).returncode != 0:
-        fail("Punktfunk is not running on this machine")
-    data = Path(values.get("state_dir", "/var/lib/gamer"))
-    if not os.access(data, os.W_OK):
-        fail(f"{data} is not writable by this user")
-    write_descriptor({"boot_id": Path("/proc/sys/kernel/random/boot_id").read_text().strip(), "transport": "local", "systemd": "user", "state_dir": str(data)})
-    mark("result", status="ready")
+    boot_linux()
     sys.exit(0)
 
 vm = state / "vm"

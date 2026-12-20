@@ -62,8 +62,10 @@ cargo clippy --all-targets --features tray -- -D warnings && cargo test --featur
 
 The tests in `tests/agent.rs` start the real binary against a fake backend and a real Redis. They need `python3`, and either Docker or `GAMER_TEST_REDIS_URL`. They start the container `gamer-arcade-agent-test-redis` once and leave it running; `docker rm -f gamer-arcade-agent-test-redis` removes it.
 
-One test is ignored by default, because it needs a machine that systemd booted: `environment_commands_run_as_real_systemd_units`. It runs the environment runner with `transport = local` against real units. Copy the test binary and the agent into such a machine, with a program `uv` on the units' `PATH`, and run:
+Linux uses the same SSH runner as the VMs. The [administrator-installed service](../docs/runtime-architecture.md#linux-endpoint) owns the isolated instance. The agent must not run as root or execute environment commands on the host. Its `linux-key` is separate from the VM key. Legacy `local` descriptors no longer start commands.
+
+The ignored `environment_commands_run_as_real_systemd_units` test needs a disposable, active Linux endpoint. Use the descriptor from the built boot procedure. The test runs signed commands against the isolated user manager, restarts the agent, cancels a unit and removes another one to test loss reporting.
 
 ```
-GAMER_ARCADE_AGENT_BIN=<agent> [GAMER_TEST_SYSTEMD_SCOPE=user] <test binary> --ignored environment
+GAMER_ARCADE_AGENT_BIN=<agent> GAMER_TEST_ENDPOINT=<environment.json> <test binary> --ignored environment
 ```

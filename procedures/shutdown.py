@@ -1,28 +1,59 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-"""shutdown: stops the Gamer environment's virtual machine and removes environment.json.
+"""shutdown: stops the Gamer environment and removes environment.json.
 
 Refuses while a session's rclone still runs, because that session has not been unmounted.
-Parameter `force` (default false) shuts down anyway. On a Linux machine that is itself the
-environment, shutdown only removes environment.json.
+Parameter `force` (default false) permits stopping with pending mounts.
 """
 
 import platform
 
 from gamer_lib import *
+from linux_endpoint import *
+
+
+# IMPLEMENTED: shutdown_linux
+def shutdown_linux(force: bool) -> None:
+    """Stop the isolated Linux instance. The force flag allows stopping with pending mounts but never overrides identity checks."""
+    # Take the same lifecycle lock as boot and reread the saved endpoint. A missing instance is already stopped, not permission to power off the host.
+    with linux_lifecycle():
+        endpoint = linux_endpoint()
+        if endpoint is None:
+            descriptor_file.unlink(missing_ok=True)
+            mark("result", status="stopped", already=True)
+            return
+
+        # Match the protected instance identity and pinned SSH destination before inspecting the guest. Never target another user's service or a replacement instance.
+        if not descriptor_file.exists() or json.loads(descriptor_file.read_text()) != endpoint:
+            fail("The saved descriptor does not identify the active Linux instance")
+
+        # Check the guest user's active rclone units. Refuse pending mounts or an inconclusive mount check unless force was explicitly requested.
+        if not force:
+            mounted = linux_guest(endpoint, "systemctl --user list-units --plain --no-legend --state=active 'gamer-rclone-*.service'")
+            if mounted.returncode or mounted.stdout.strip():
+                fail("Linux mounts are active or could not be checked. Keeping the environment running.")
+
+        # Stop the fixed host service and verify that its processes, mount and endpoint disappeared. Keep the descriptor on failure so a retry can finish cleanup.
+        stop_linux_instance(endpoint)
+
+        # Remove only the matching descriptor and report stopped. Never run the VM poweroff or PID kill path for a Linux endpoint.
+        descriptor_file.unlink()
+        mark("result", status="stopped")
+
 
 values = parameters()
 state = Path(os.environ["GAMER_STATE_DIR"])
 descriptor_file = state / "environment.json"
+if platform.system() == "Linux":
+    shutdown_linux(values.get("force") is True)
+    sys.exit(0)
 if not descriptor_file.exists():
     mark("result", status="stopped", already=True)
     sys.exit(0)
 descriptor = json.loads(descriptor_file.read_text())
-if descriptor["transport"] == "local":
-    descriptor_file.unlink()
-    mark("result", status="stopped")
-    sys.exit(0)
+if descriptor.get("transport") != "ssh" or "linux_instance" in descriptor:
+    fail("Expected a virtual machine descriptor")
 
 windows = platform.system() == "Windows"
 

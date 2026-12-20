@@ -1,6 +1,6 @@
 # Release manifest
 
-Use the [storage2 pins](../testing/21-storage2.json) with the [candidate instructions](arcade-status.md). The example below illustrates the format only. Linux currently checks a local environment before manifest handling.
+Use the [storage2 pins](../testing/21-storage2.json) with the [candidate instructions](arcade-status.md). The example below illustrates the format only. Linux uses the [administrator-pinned shared image](runtime-architecture.md#linux-endpoint) instead of downloading a VM runtime. A session cannot supply a path to a privileged mount.
 
 A release manifest tells an arcade which Gamer image and which VM runtime to run. It is one JSON file, published as a release asset of this repository. The backend puts the manifest's URL and SHA-256 into the boot command's signed values (`manifest_url`, `manifest_sha256`), so the backend decides which version an arcade runs and a changed manifest is refused.
 

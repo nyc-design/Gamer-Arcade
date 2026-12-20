@@ -1,0 +1,145 @@
+diff --git a/src/venus/vkr_device.c b/src/venus/vkr_device.c
+index 07cd7dd..717c052 100644
+--- a/src/venus/vkr_device.c
++++ b/src/venus/vkr_device.c
+@@ -514,6 +514,9 @@ vkr_dispatch_vkCreateDevice(struct vn_dispatch_context *dispatch,
+                                         args->pCreateInfo->pQueueCreateInfos);
+    free(all_queue_infos);
+    if (args->ret != VK_SUCCESS) {
++#ifdef _WIN32
++      vkr_win32_device_remove_shim(dev);
++#endif
+       struct vn_device_proc_table *vk = &dev->proc_table;
+       vk->DestroyDevice(dev->base.handle.device, NULL);
+       free(dev);
+diff --git a/src/venus/vkr_device.h b/src/venus/vkr_device.h
+index e296416..1b79150 100644
+--- a/src/venus/vkr_device.h
++++ b/src/venus/vkr_device.h
+@@ -13,6 +13,12 @@
+ #ifdef _WIN32
+ #include <vulkan/vulkan_win32.h>
+ 
++struct vkr_win32_device_entry {
++   struct list_head link;
++   struct vkr_device *dev;
++   struct vn_device_proc_table saved_proc_table;
++};
++
+ /* Entry for deferred Vulkan object destruction on Windows.
+  *
+  * The Intel Windows Vulkan driver crashes when a non-dispatchable handle value
+@@ -41,6 +47,7 @@ struct vkr_device {
+    struct vn_device_proc_table proc_table;
+ 
+ #ifdef _WIN32
++   struct vkr_win32_device_entry shim;
+    PFN_vkGetMemoryHostPointerPropertiesEXT GetMemoryHostPointerPropertiesEXT;
+    struct vkr_host_memory *host_memories;
+    PFN_vkGetMemoryWin32HandleKHR GetMemoryWin32HandleKHR;
+diff --git a/src/venus/vkr_win32_shim.c b/src/venus/vkr_win32_shim.c
+index 4c655af..3c3be68 100644
+--- a/src/venus/vkr_win32_shim.c
++++ b/src/venus/vkr_win32_shim.c
+@@ -16,37 +16,25 @@
+ #include "vkr_device.h"
+ #include "vkr_physical_device.h"
+ 
+-/*
+- * Device map: lookup vkr_device from raw VkDevice handle.
+- *
+- * The shim functions receive raw VkDevice handles (after vn_replace) and
+- * need access to the vkr_device to find Win32 function pointers and the
+- * real (original) proc table entries.  We maintain a small table of
+- * active devices for this purpose.
++/* Each device owns its entry so another worker cannot move it during a call.
++ * The caller keeps its own device alive. Only the shared list needs locking.
+  */
+-#define VKR_WIN32_MAX_DEVICES 8
+-
+-struct vkr_win32_device_entry {
+-   VkDevice handle;
+-   struct vkr_device *dev;
+-   /* Full copy of the proc table before any shim replacements.
+-    * Used to restore the original entries and for shim functions
+-    * that need to call through to the real driver.
+-    */
+-   struct vn_device_proc_table saved_proc_table;
+-};
+-
+-static struct vkr_win32_device_entry vkr_win32_devices[VKR_WIN32_MAX_DEVICES];
+-static int vkr_win32_device_count;
++static SRWLOCK vkr_win32_devices_lock = SRWLOCK_INIT;
++static struct list_head vkr_win32_devices = { &vkr_win32_devices, &vkr_win32_devices };
+ 
+ static struct vkr_win32_device_entry *
+ vkr_win32_lookup_device(VkDevice device)
+ {
+-   for (int i = 0; i < vkr_win32_device_count; i++) {
+-      if (vkr_win32_devices[i].handle == device)
+-         return &vkr_win32_devices[i];
++   struct vkr_win32_device_entry *found = NULL;
++   AcquireSRWLockShared(&vkr_win32_devices_lock);
++   list_for_each_entry (struct vkr_win32_device_entry, entry, &vkr_win32_devices, link) {
++      if (entry->dev->base.handle.device == device) {
++         found = entry;
++         break;
++      }
+    }
+-   return NULL;
++   ReleaseSRWLockShared(&vkr_win32_devices_lock);
++   return found;
+ }
+ 
+ /*
+@@ -570,16 +558,8 @@ VKR_WIN32_DEFERRED_DESTROY_SHIM(VkAccelerationStructureKHR, AccelerationStructur
+ void
+ vkr_win32_device_install_shim(struct vkr_device *dev)
+ {
+-   if (vkr_win32_device_count >= VKR_WIN32_MAX_DEVICES) {
+-      vkr_log("win32 shim: too many devices, shim not installed");
+-      return;
+-   }
+-
+    struct vn_device_proc_table *vk = &dev->proc_table;
+-   struct vkr_win32_device_entry *entry =
+-      &vkr_win32_devices[vkr_win32_device_count++];
+-
+-   entry->handle = dev->base.handle.device;
++   struct vkr_win32_device_entry *entry = &dev->shim;
+    entry->dev = dev;
+ 
+    /* Save the entire proc table so we can restore it on removal */
+@@ -637,25 +617,18 @@ vkr_win32_device_install_shim(struct vkr_device *dev)
+    if (vk->DestroyAccelerationStructureKHR)
+       vk->DestroyAccelerationStructureKHR = vkr_win32_DestroyAccelerationStructureKHR;
+ 
++   AcquireSRWLockExclusive(&vkr_win32_devices_lock);
++   list_add(&entry->link, &vkr_win32_devices);
++   ReleaseSRWLockExclusive(&vkr_win32_devices_lock);
+ }
+ 
+ void
+ vkr_win32_device_remove_shim(struct vkr_device *dev)
+ {
+-   for (int i = 0; i < vkr_win32_device_count; i++) {
+-      if (vkr_win32_devices[i].dev == dev) {
+-         struct vkr_win32_device_entry *entry = &vkr_win32_devices[i];
+-
+-         /* Restore the entire proc table from the saved copy.
+-          * This undoes all shim replacements (create, destroy, export, import).
+-          */
+-         dev->proc_table = entry->saved_proc_table;
+-
+-         /* Remove from table by swapping with last */
+-         vkr_win32_devices[i] = vkr_win32_devices[--vkr_win32_device_count];
+-         return;
+-      }
+-   }
++   AcquireSRWLockExclusive(&vkr_win32_devices_lock);
++   list_del(&dev->shim.link);
++   ReleaseSRWLockExclusive(&vkr_win32_devices_lock);
++   dev->proc_table = dev->shim.saved_proc_table;
+ }
+ 
+ void

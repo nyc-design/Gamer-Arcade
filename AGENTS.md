@@ -28,10 +28,22 @@ Use the CLI or web board. Never hand-edit tasks or run `backlog init` in a code 
 
 ## Platform and component checks
 
+For Steam trials, match DXVK logs to the game executable. A Proton helper such as `xalia.exe` can reject an adapter before the game starts.
+
 Keep one image. Fix shared causes, not individual applications. Launchers derive resources and addresses from the host and explain preflight failures. Use the [session tools](docs/session-tooling.md) and the user's [tailnet](docs/networking.md) without custom routing or a relay. Follow the [matrix safety and host checks](docs/test-matrix.md#host-and-guest-checks) before accessing hardware.
 
+- Run the [Linux Cage trial](docs/test-matrix.md#linux-spot-prerequisites) only inside a fresh isolated image, never on a host desktop. Use `--cage BINARY --prepare` for unpaid payload checks. Add `--client PROBE` for two fresh sessions instead of packet loopback. Check shared reservation memories and `--budget` before paid work. A missing ledger is not a fresh budget.
+- Run `python3 procedures/build.py` before an `--endpoint BUILDS` preview. Only the isolated service test exercises the agent. A working foreground Cage session is not a systemd endpoint.
+- For shared session changes, run `python3 -B -m unittest discover -s testing/storage -b`. Check an Azahar restore with the full save tree. A matching main file alone can still start a new game.
+- For [live shader changes](docs/arcade-status.md#live-shader-changes-2026-12-20), request a missing preset and immediately restore a valid one. Check both replies against the pictures because a later status query alone can hide a stale reply.
+- For [live session actions](docs/arcade-status.md#live-session-actions-and-restart-2026-12-20), answer a quit prompt only with an explicit player shortcut. Decode two uploaded replays through the last frame. A successful save once produced just two frames.
+- For crash recovery, test a child that aborts under a wrapper that exits zero. The agent runs each signed launch in its own systemd service. Do not attribute unrelated journal reports to the game.
 - Keep matrix output separate from VM state. Use the [trial storage checks](docs/test-matrix.md#host-and-guest-checks) even in private drivers. Never delete a reused disk at shutdown.
 - Build arm64 on the Mac and amd64 on Windows with Docker Desktop when authorized. Reserve CI for published images. Create rootfs symlinks in `image/Dockerfile`, not Git. Kernel patches rebuild only `virtio-gpu`. For Mesa patch changes, bump `MESA_BUILD` in the same commit and run `Gamer guest Mesa packages` before the image build. Never overwrite release assets.
+- On the Mac, run the four KosmicKrisp modifier content cases in separate processes with `OMACVM_VK_WINDOWS` unset and set to `iosurface`. The renderer reads the switch only once. A passing Metal heap test does not verify IOSurface sharing.
+- For [Mac video regressions](docs/research/patches/omacvm-runtime/README.md#b2-regression-check), compile the decode test from a retained source path. The test finds the VP9 clips relative to `__FILE__`, so a binary copied from the temporary package build loses its fixtures.
+- Check Mac capture at a width that forces row padding, such as 2314 pixels. Direct NV12 submissions alone do not rule out a GPU repack before conversion.
+- For [stream latency](docs/arcade-status.md#mac-bitrate-encoder-latency-2026-12-19), check host stages, timing sample counts and guest clock drift. The probe's `skew_corrected=true` confirms an initial handshake, not a stable clock throughout play.
 - For [bundled graphics checks](docs/arcade-status.md#shared-mesa-selection-on-windows-2026-12-19), verify the application’s mapped drivers and the game picture. Dolphin’s configured movie can override the requested graphics API. Check the movie’s `videoBackend` field.
 - For mGBA E02 on [ARM64](docs/arcade-status.md#mgba-gameplay-on-the-m4-2026-12-19) and [Windows x86-64](docs/arcade-status.md#mgba-gameplay-on-windows-2026-12-19), use `--only mgba-dev --lane gamer`. The stable `mgba` reference uses different controller bindings. Stop continuous pad input and release held buttons before testing individual presses.
 - Keep [Windows Vulkan selection](docs/release-manifest.md#windows-first-draw-check) local to QEMU. Verify the loaded module as well as the no-clear draw. The manifest alone previously loaded two AMD drivers.

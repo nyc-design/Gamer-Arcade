@@ -902,7 +902,7 @@ impl Renderer {
             usable,
             embedded: version.is_embedded,
             native_size: control::native_size(),
-            settings: current_settings().0,
+            settings: current_settings(),
             frame: 1,
             window_size: None,
             draw_framebuffer: 0,
@@ -1166,7 +1166,7 @@ impl Renderer {
         }
         self.read_probes();
         self.frame = frame;
-        self.settings = current_settings().0;
+        self.settings = current_settings();
         if frame - self.tidied_frame >= PROBE_INTERVAL {
             self.tidied_frame = frame;
             self.free_deleted_sources();
@@ -2098,11 +2098,11 @@ impl SavedState {
 
 /// Called before every real swap: starts the next frame and takes over what the control socket asked for.
 unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
-    let (settings, version) = current_settings();
-    let status = with_renderer(|renderer| {
+    with_renderer(|renderer| {
+        // The status belongs to the frame being swapped, not the settings fetched by new_frame.
+        let version = renderer.settings.version;
         renderer.shared().frame += 1;
         renderer.new_frame();
-        renderer.settings = settings;
         if debug() && renderer.frame.is_multiple_of(120) {
             let calls = CALLS.lock().map(|mut calls| std::mem::take(&mut *calls));
             let shared = renderer.shared();
@@ -2150,9 +2150,8 @@ unsafe fn before_swap(binding: Binding, display: *mut c_void, drawable: usize) {
         if let (true, Some(status)) = (debug(), &status) {
             eprintln!("gamer-opengl-shader: status: {status}");
         }
-        status
+        control::applied(version, status);
     });
-    control::applied(version, status.flatten());
 }
 
 /// Gives the real OpenGL function `$name` as a function of type `$kind`; see `real_address`.
