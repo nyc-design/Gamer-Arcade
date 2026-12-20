@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T18:02:39Z'
+updated_date: '2026-12-20T18:07:03Z'
 labels:
   - session
 dependencies: []
@@ -51,6 +51,8 @@ Use the M4 guest and the verified libraries merged in PR 89. Check missing Azaha
 December 20 continuation from 292e5ff. Reuse existing shader placement and gameplay evidence by workload. Prioritize shared defects with a reproducible player-visible effect. Reuse PR #92 for the output resize issue. Keep missing fixtures and Windows-only checks separate. Use TASK-30 for matched performance only after correctness and idle authorization. No new streaming or benchmarking without approval.
 
 Reproduce the Vulkan measurement loop with a packed two-screen texture where the first area is hidden. Advance to the next area independently of whether the last measurement yielded pixels. Preserve rotation handling, previously measured regions and the single-screen path. Verify by an isolated Rust regression without retesting separate-texture layouts.
+
+Fix the approved 1:1 scanline defect in a shared WebDAV preset. Limit stripe frequency to one cycle per two output rows but keep source-row frequency for enlarged low-resolution games. Pin both files under a new matrix candidate. Check failed 1920×1080 Eden Vulkan input, OpenGL, lower resolution, resizing and preset switching without a stream or benchmark. Preserve the original control and arbitrary user presets.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
