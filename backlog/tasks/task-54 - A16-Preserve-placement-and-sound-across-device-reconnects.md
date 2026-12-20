@@ -1,10 +1,11 @@
 ---
 id: TASK-54
 title: 'A16: Preserve placement and sound across device reconnects'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-54-window-resize'
 created_date: '2026-12-19T01:12:48Z'
-updated_date: '2026-12-19T01:12:49Z'
+updated_date: '2026-12-20T10:11:46Z'
 labels:
   - session
 dependencies: []
@@ -28,6 +29,12 @@ Headless placement checks can miss a window that is off the visible output after
 - [ ] #1 Use two real devices with multi-window games.
 - [ ] #2 Check launch before connect, placement, disconnect, reconnect, sound and clean stop.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Handle the approved resize issue in the shared guest window watcher. Reproduce clipping when a connected output changes size, preserve explicit left and right placements, and test shrink, growth and unaffected windows. Reuse existing headless checks. Real two-device and audio testing is not part of this resize change.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
