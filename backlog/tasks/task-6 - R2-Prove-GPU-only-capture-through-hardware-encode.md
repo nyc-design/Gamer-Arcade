@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T10:54:46Z'
+updated_date: '2026-12-20T16:52:36Z'
 labels:
   - release
 dependencies: []
@@ -54,6 +54,8 @@ Keep the existing direct conversion submission and all waits. Use the video buff
 Add opt-in Windows timing to the existing direct video trace. Correlate conversion, submission, encoder output and polling by frame on the Windows performance counter. Test frame reuse and missing or inconsistent timestamps before any hardware comparison. Keep imports, pacing, synchronization and Media Foundation behavior unchanged until measurements identify the expensive wait. The Windows PC is reserved by another agent.
 
 Use the timed run to separate repeated guest attachments from actual graphics imports. Reconcile the draft with the g11 patch series under a fresh unpublished identifier. Prepare bounded guest buffer reuse for review, with the conversion and encoder completion checks unchanged. Require a new idle confirmation before measuring a candidate.
+
+The user approved implementing guest buffer reuse on December 20. Extend Mesa 0012 with a bounded hardware reference per encoder slot and return the original memory type on a matching handle. Test repeated and recycled descriptors, failed submissions, wraparound and teardown locally. Keep publication blocked and Windows released until separately authorized.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
