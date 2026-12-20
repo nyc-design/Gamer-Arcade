@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-20T08:04:08Z'
+updated_date: '2026-12-20T08:15:25Z'
 labels:
   - compatibility
 dependencies: []
@@ -40,4 +40,6 @@ Check the ARM fixture and supported renderer before attempting the missing dual-
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Open. Windows DeSmuME streamed plain with a GTK profile, but shaded runs exited before a window appeared.
+
+M4 preflight blocked both cases. There is no ARM DeSmuME fixture. The pinned AppImage release publishes x86-64 only, and Vulkan has no validated recipe. Windows is outside this assignment.
 <!-- SECTION:NOTES:END -->
