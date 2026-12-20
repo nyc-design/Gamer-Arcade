@@ -3,9 +3,9 @@ id: TASK-57
 title: 'A19: Verify the visible Vulkan game region under shaders'
 status: In Progress
 assignee:
-  - '@task-9-game-shaders'
+  - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T08:55:15Z'
+updated_date: '2026-12-20T08:58:24Z'
 labels:
   - session
 dependencies: []
@@ -39,6 +39,8 @@ A presentation surface may contain controls or unused borders outside the actual
 
 <!-- SECTION:PLAN:BEGIN -->
 Check the visible Vulkan game region through shader changes, not just the control reply. Reuse existing placements. Fix any shared defects and keep coverage limitations explicit.
+
+Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
