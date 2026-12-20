@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T08:04:07Z'
+updated_date: '2026-12-20T08:15:26Z'
 labels:
   - release
 dependencies: []
@@ -35,6 +35,8 @@ A preset acknowledgement does not show which pixels changed. Combine the GL and 
 
 <!-- SECTION:PLAN:BEGIN -->
 Reuse the placement matrix and subsequent guest evidence. Check only missing transitions, layouts and scanline behavior on the shared M4 guest. Keep unmatched performance open for TASK-30.
+
+Correct a shared live-control failure reproduced on OpenGL and Vulkan. A missing preset returned success and the next valid one returned failure. Pair replies with the settings used for that frame.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
