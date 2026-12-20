@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T18:32:04Z'
+updated_date: '2026-12-20T18:48:10Z'
 labels:
   - performance
 dependencies: []
@@ -41,4 +41,6 @@ Reuse the verified preset and a repeatable moving scene in the M4 guest. Verify 
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Open. Windows Dolphin GL recorded 59.74 plain and 56.09 with either preset in a diagnostic run.
+
+M4, December 20: The Azahar 2127.1 plain OpenGL launch with the limiter and VSync disabled aborted OmacVM before the first timing sample. The host assertion was in IOGPUMetalDeviceShmemPool dealloc during kk_alloc_pool_acquire. No appearance was requested. This is not evidence of a shader slowdown or proof of what triggered the host failure. Preserve the original crash evidence and exclude the launch from the comparison.
 <!-- SECTION:NOTES:END -->
