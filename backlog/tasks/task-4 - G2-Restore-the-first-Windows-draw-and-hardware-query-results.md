@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-19T07:39:47Z'
+updated_date: '2026-12-20T09:35:23Z'
 labels:
   - graphics
 dependencies: []
@@ -86,6 +86,8 @@ At 55d5d79 the Windows guest probe reuses the launch procedure’s display socke
 December 19 checkpoint: Both arm64 and amd64 g11 packages published successfully from 30f6711 in run 50454443043. The M4 built the arm64 image and disk at 55d5d79. The VM guard stopped before allocating a disk because memory headroom stayed at 34 with elevated pressure. No trial VM or mock remains. Docker held a 12 GB physical footprint. The shared Redis and Docker settings are untouched. After PR 80 merged, pushed 8ce97c2 with the shared provider and the new combined 21-draw3 digest. The provider only changes the later image stage. Package inputs match the published tag. Passed 12 image, 16 lifecycle and 42 matrix tests, the 13 mock signatures and V-NOC checks. The Mac preflight reported two control rows ready, not run. Rebuild the final image with provider links and verify the packaged checks when memory permits. Live Windows admission and final image checks await user access. No PR or merge yet. Private build details are in gamer-task4-g11-private-build-2026-12-19.
 
 December 19: The provider-enabled M4 image at 8ce97c2 passed with the published arm64 g11 package and 21-draw3. All 112 provider links matched the package. EGL, GLX and Venus loaded as gamer. The guest part of the production point check passed over SSH. Independent hardware controls passed with one white point, 24 unchanged blue neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. Both vkcube and glxgears mapped the expected guest and host libraries and delivered moving 2400x1504 HEVC via DMA-BUF and VA-API without a reported CPU path. No performance claim. The user approved one Docker restart. The memory limit was unchanged and the shared Redis connection recovered. The VM stopped cleanly, the guard reclaimed 1616437248 bytes, and the Mac is released. The evidence update in docs/arcade-status.md is pushed at 20d9c54. Private recovery details are in gamer-task4-g11-mac-final-2026-12-19. The user has not released the Windows PC. The amd64 build, live Windows default rejection, isolated driver admission, graphics and gameplay checks remain before the single PR. The Windows Eden OpenGL requirement is unchanged.
+
+The user released the Windows PC for TASK-4. Integrated main 4949e74 through PR 89 and pushed 1b09fd1. The 21-draw4 procedures combine the Windows checks with the Linux endpoint and 21-recovery3. Preserved the new recovery tests and older trial identities. Passed 39 storage, 49 matrix and 14 image tests, V-NOC and all 13 signed mock scripts. The TASK-6 private image has different video patches and is not the packaged g11 image. PR 85 is still a draft. Keep the single PR slot free for its owner.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
