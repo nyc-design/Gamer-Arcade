@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T17:37:19Z'
+updated_date: '2026-12-20T18:02:39Z'
 labels:
   - session
 dependencies: []
@@ -73,4 +73,6 @@ TASK-57 at 558dcd5 on task-9-shader-gaps (documentation head 7da96af): a hidden 
 PR #93 merged at 2625a39 and was verified on origin/main. The approved next case is a guest-only Eden Vulkan shader transition on the M4, separate from TASK-67 on Windows. The pinned package and presets passed runner ee90c9c preflight and the original M4 save matched. The host failed both memory checks before launch. No guest, display stream or benchmark ran. Resume only after idle confirmation and normal memory pressure.
 
 December 20 M4 guest-only E10 check. Runner ee90c9c, 21-recovery3, g10 image 57ff2d7, runtime e292ed3, stock Eden 3726c5790d and the verified Vulkan shader from 46aae50 (a4119770403a). This single-screen case did not exercise PR #93. A new profile loaded a verified copy of the station save. The live process mapped Venus and the shader library, not the software Vulkan driver. At 1920×1080, the upper tint covered every pixel in rows 0–539 and stopped at the midpoint. After two movement inputs, 38% of lower-half pixels changed by over 15 mean RGB levels. Scanline, disable and re-enable succeeded. Active and restored row gains correlated 0.9994 and 0.9993 with the preset at 1080 source rows. At 1:1 the preset gives a broad brightness change rather than distinct lines. A larger guest output is needed to check visible bands and borders. No stream, latency or throughput measurement. Normal stop returned running. Cancellation, library unmount, flush, session unmount, shutdown and guarded disk reclamation succeeded. The original save was unchanged.
+
+Correction on December 20: the owner requires visible scanlines regardless of resolution. The 1920×1080 source on a 1920×1080 output failed the visual check. Increasing output resolution is not a remedy. Reuse the existing gradient as a negative control. Judge distinct lines on the game picture at the original resolution, not the preset status or brightness change.
 <!-- SECTION:NOTES:END -->
