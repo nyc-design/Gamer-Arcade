@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:39Z'
-updated_date: '2026-12-20T07:41:44Z'
+updated_date: '2026-12-20T07:54:30Z'
 labels:
   - session
 dependencies: []
@@ -15,6 +15,17 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - procedures/action.py
+  - procedures/stop.py
+  - procedures/apply.py
+  - procedures/gamer_lib.py
+  - image/rootfs/usr/lib/gamer/gamer-replay
+  - testing/image/test_replay.py
+  - testing/storage/test_session_storage.py
+  - docs/session-tooling.md
+  - docs/arcade-status.md
+  - AGENTS.md
 ordinal: 45000
 ---
 
@@ -26,7 +37,7 @@ A guest capture alone cannot establish that the agent delivered a requested acti
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Through the agent change mappings and appearance, deliver a shortcut, upload screenshots and replays, and stop a game with a confirmation dialog.
+- [x] #1 Through the agent change mappings and appearance, deliver a shortcut, upload screenshots and replays, and stop a game with a confirmation dialog.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -41,4 +52,6 @@ Exercise signed controls on the shared guest. Route a confirmation to the user t
 Imported from c658f10: Partial. Guest captures exist. Complete agent-driven actions are unverified.
 
 At 3404adb, signed pad changes delivered remapped press and release events. The Vulkan shader changed live. Stop reported a new game window and a player-directed shortcut closed it. Both launch and stop reported exit without cancellation. The original recorder reported success for a two-frame HEVC file. Testing a packet container change in the shared image.
+
+Branch task-45-session-actions is pushed at 991b253. The signed calls used 3404adb with the exact 1425796 replay wrapper temporarily bound in a g10 guest. Both 1600x1000 HEVC uploads decoded to the end. An eight-second setting gave 7.97 and 9.93 seconds. Stop and launch both exited normally with a directed response within the default stop deadline. All 94 local tests and V-NOC passed. The Mac is released. No rebuilt image or live client was tested. Waiting on the shared PR slot with draft #85.
 <!-- SECTION:NOTES:END -->
