@@ -1,16 +1,17 @@
 ---
 id: TASK-45
 title: 'A7: Drive live game actions and clean stop through the agent'
-status: In Progress
+status: In Review
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:39Z'
-updated_date: '2026-12-20T07:54:30Z'
+updated_date: '2026-12-20T07:58:48Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L162
+  - https://github.com/nyc-design/Gamer-Arcade/pull/88
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -55,3 +56,9 @@ At 3404adb, signed pad changes delivered remapped press and release events. The 
 
 Branch task-45-session-actions is pushed at 991b253. The signed calls used 3404adb with the exact 1425796 replay wrapper temporarily bound in a g10 guest. Both 1600x1000 HEVC uploads decoded to the end. An eight-second setting gave 7.97 and 9.93 seconds. Stop and launch both exited normally with a directed response within the default stop deadline. All 94 local tests and V-NOC passed. The Mac is released. No rebuilt image or live client was tested. Waiting on the shared PR slot with draft #85.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #88 adds explicit interaction with quit windows, confirmed shader controls and complete hardware replay uploads. Signed M4 trials at 3404adb with the recorder from 1425796 verified both normal exits, mapping, appearance, screenshots and two full HEVC decodes. Clip durations depend on keyframes.
+<!-- SECTION:FINAL_SUMMARY:END -->
