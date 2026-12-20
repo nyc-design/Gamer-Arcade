@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T07:47:30Z'
+updated_date: '2026-12-20T08:09:06Z'
 labels:
   - release
 dependencies: []
@@ -100,6 +100,8 @@ December 20: 75f9522, full runtime CI 50586559454. Matched 2400×1504 HEVC, norm
 December 20, PR 85: 3c8eb1d changes renderer patch 0023, lock, runtime README, direct video regression and Logic Review links. The Windows renderer submits the GPU wait, guest work and release signal in one Vulkan driver call. The original fence, native wake and guest VA checks remain. The new regression failed on the prior renderer and passed on the candidate with both Vulkan APIs, including large batches and device loss. Address and undefined behavior sanitizers, six trace cases, wake regression, patch replay, lock and V-NOC passed. CI 50594257205 passed both jobs with publication skipped. Both archives and the source input matched. The only changed runtime file is the renderer DLL. Evidence log at 01dff9b. Await a matched hardware trial with fresh idle confirmation before attributing any latency change. No changes to production, releases or the Mesa merge gate.
 
 December 20: the encrypted build transfer to Windows succeeded. Both 169-file runtime trees verified. The 3c8eb1d renderer on 75f9522 QEMU passed hardware checks, decoded movement and all 6,457 direct transfer lifetimes with no rejections. Host capture to send in seconds 30–90 measured 15.232 ms median and 33.145 ms p95 on 1,941 rows. Two system copy samples in each window and incomplete late timings exclude acceptance. The median difference reversed in the shared QEMU-only seconds. Commit 865e012 removes batching and restores the verified native wake inputs. The 15.29 / 32.38 ms baseline still stands. Controller to display remains unmeasured. One failed setup disk was retained without a receipt. The guard reclaimed the measured disk and the PC is released. See docs/arcade-status.md. AGENTS.md keeps the Windows and shared recovery checks after reconciling main. The source lock, V-NOC and diff checks passed. PR 85 stays in draft. No publication.
+
+At e284085 the direct command reads the imported RGB plane without creating a GL sampler. The old path failed the new regression. Patch replay, direct video checks with and without sanitizers, six trace tests, completion regression, lock, 13 image tests and V-NOC passed. CI 50599225792 passed the Windows build and worker without publication. Windows Docker Desktop built and exported the private g11 guest with the new VA driver. Vulkan, Gallium, kernel and initramfs hashes matched the control. The wrapper verified the 75f9522 runtime without booting. The gameplay comparison awaits idle confirmation. There is no new latency measurement. PR 85 remains a draft because merging would publish Mesa and the image.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
