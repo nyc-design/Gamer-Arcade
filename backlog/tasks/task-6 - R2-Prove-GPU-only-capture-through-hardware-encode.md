@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T09:20:15Z'
+updated_date: '2026-12-20T09:29:04Z'
 labels:
   - release
 dependencies: []
@@ -50,6 +50,8 @@ Keep the approved polled renderer event native throughout. Replace the failed CR
 Reduce Windows capture submission overhead inside renderer patch 0023. Batch the same ordered GPU wait, guest submissions and release signal under one queue call with the original fence. Preserve both Vulkan APIs, the native completion event and the VA waits. Test submission contents, unrelated work and failure handling before an idle-approved matched trial. No publication.
 
 Keep the existing direct conversion submission and all waits. Use the video buffer’s resource accessor in Mesa 0012 instead of creating and deleting an unused virgl sampler for each VA import. Exercise the real guest encoder command, missing resources, staging rejection and fence handling. Verify the isolated g11 combination without publishing release assets. Require fresh idle confirmation before measuring.
+
+Add opt-in Windows timing to the existing direct video trace. Correlate conversion, submission, encoder output and polling by frame on the Windows performance counter. Test frame reuse and missing or inconsistent timestamps before any hardware comparison. Keep imports, pacing, synchronization and Media Foundation behavior unchanged until measurements identify the expensive wait. The Windows PC is reserved by another agent.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
