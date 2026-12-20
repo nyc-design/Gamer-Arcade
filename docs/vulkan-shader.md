@@ -24,6 +24,8 @@ A preset needs to know how large a screen is shown and which way up, because a s
 
 About once in 60 frames for each picture, when a composition pass that showed the picture has ended, the layer repeats the program's composition draws into an image of its own, with a pattern in one screen's place whose red rises with the picture's x and whose green rises with its y. Where the pattern lands gives the shown size, and the directions in which red and green rise give one of the eight possible turns. The result is read some frames later, when the GPU has signalled an event, so nothing waits. A measurement that does not show one clean rectangle is dropped. Until a screen is measured, the screen is shaded at its own size and upright.
 
+When one texture holds two screens, the layer measures them in turn even if only one is visible. For example, a window showing only the bottom screen gives no measurement for the top screen. The next attempt still measures the bottom screen.
+
 ### The part of a picture that is shown
 
 An emulator can keep more in a picture than it shows. DuckStation's picture is the whole video memory of the PlayStation, 1024 by 512 texels, and the window shows only the rectangle that the game displays, such as 320 by 240. A preset must run over that rectangle and not over the whole memory, or a tint of the top half lands somewhere else.
