@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T09:29:04Z'
+updated_date: '2026-12-20T09:47:16Z'
 labels:
   - release
 dependencies: []
@@ -106,6 +106,8 @@ December 20: the encrypted build transfer to Windows succeeded. Both 169-file ru
 At e284085 the direct command reads the imported RGB plane without creating a GL sampler. The old path failed the new regression. Patch replay, direct video checks with and without sanitizers, six trace tests, completion regression, lock, 13 image tests and V-NOC passed. CI 50599225792 passed the Windows build and worker without publication. Windows Docker Desktop built and exported the private g11 guest with the new VA driver. Vulkan, Gallium, kernel and initramfs hashes matched the control. The wrapper verified the 75f9522 runtime without booting. The gameplay comparison awaits idle confirmation. There is no new latency measurement. PR 85 remains a draft because merging would publish Mesa and the image.
 
 Rejected the e284085 sampler change and pushed 1544ffe. The observed median advantage reversed across the 45 shared QEMU-only seconds. The candidate p95 was worse in both comparisons. The retained 75f9522 event baseline measures 15.29 ms median from capture to send in seconds 30–90. This is not controller-to-display latency. The guest loaded the expected VA driver with matched RAM, runtime, scoped Vulkan driver and save. The 2400×1504 HEVC recording changed in 44 of 89 samples. All 6,505 transfers reconciled with no conversion rejection or reported CPU fallback. Three setup attempts ended before timing and their disks remain intact. The successful trial passed guarded cleanup. See docs/arcade-status.md for timing coverage and exclusions. Mesa patch 0012 and the Windows runtime inputs match 865e012 again. The g12-r2d recipe is unpublished. Local direct video, image and V-NOC checks passed. The PC is released. Require fresh idle confirmation for another comparison.
+
+At b5fe6cf, renderer patch 0026 and the direct video checker correlate Vulkan producer release, D3D11 conversion, encoder input, output, polling and feedback on one Windows counter. The trace distinguishes shared image imports from attachments and type requests. CI 50609011826 passed without publication. Both archive checksums and all seven changed renderer sources matched the local replay. The direct protocol, sanitizer build, nine trace tests, wake regression, lock and V-NOC passed. The Windows PC is reserved by another agent and was not accessed. No performance claim follows from the trace build. See ae0f57e for the remaining hardware comparison.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
