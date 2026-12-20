@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-20T07:22:36Z'
+updated_date: '2026-12-20T07:41:45Z'
 labels:
   - session
 dependencies: []
@@ -39,4 +39,6 @@ Verify expired signed commands and guest boot changes through the agent. Exercis
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. The session suite covers agent restart and launch cancellation.
+
+At 3404adb, the signed expired action was refused. Two concurrent mounts with separate mock roots wrote the same relative name. Only the healthy mount flushed during the outage. Retry restored the original bytes. The second session could not take a screenshot or change the active game mapping. This does not add multi-VM scheduling.
 <!-- SECTION:NOTES:END -->
