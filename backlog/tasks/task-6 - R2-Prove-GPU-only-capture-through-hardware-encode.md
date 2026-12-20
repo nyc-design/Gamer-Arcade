@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T08:09:06Z'
+updated_date: '2026-12-20T09:20:15Z'
 labels:
   - release
 dependencies: []
@@ -102,6 +102,8 @@ December 20, PR 85: 3c8eb1d changes renderer patch 0023, lock, runtime README, d
 December 20: the encrypted build transfer to Windows succeeded. Both 169-file runtime trees verified. The 3c8eb1d renderer on 75f9522 QEMU passed hardware checks, decoded movement and all 6,457 direct transfer lifetimes with no rejections. Host capture to send in seconds 30–90 measured 15.232 ms median and 33.145 ms p95 on 1,941 rows. Two system copy samples in each window and incomplete late timings exclude acceptance. The median difference reversed in the shared QEMU-only seconds. Commit 865e012 removes batching and restores the verified native wake inputs. The 15.29 / 32.38 ms baseline still stands. Controller to display remains unmeasured. One failed setup disk was retained without a receipt. The guard reclaimed the measured disk and the PC is released. See docs/arcade-status.md. AGENTS.md keeps the Windows and shared recovery checks after reconciling main. The source lock, V-NOC and diff checks passed. PR 85 stays in draft. No publication.
 
 At e284085 the direct command reads the imported RGB plane without creating a GL sampler. The old path failed the new regression. Patch replay, direct video checks with and without sanitizers, six trace tests, completion regression, lock, 13 image tests and V-NOC passed. CI 50599225792 passed the Windows build and worker without publication. Windows Docker Desktop built and exported the private g11 guest with the new VA driver. Vulkan, Gallium, kernel and initramfs hashes matched the control. The wrapper verified the 75f9522 runtime without booting. The gameplay comparison awaits idle confirmation. There is no new latency measurement. PR 85 remains a draft because merging would publish Mesa and the image.
+
+Rejected the e284085 sampler change and pushed 1544ffe. The observed median advantage reversed across the 45 shared QEMU-only seconds. The candidate p95 was worse in both comparisons. The retained 75f9522 event baseline measures 15.29 ms median from capture to send in seconds 30–90. This is not controller-to-display latency. The guest loaded the expected VA driver with matched RAM, runtime, scoped Vulkan driver and save. The 2400×1504 HEVC recording changed in 44 of 89 samples. All 6,505 transfers reconciled with no conversion rejection or reported CPU fallback. Three setup attempts ended before timing and their disks remain intact. The successful trial passed guarded cleanup. See docs/arcade-status.md for timing coverage and exclusions. Mesa patch 0012 and the Windows runtime inputs match 865e012 again. The g12-r2d recipe is unpublished. Local direct video, image and V-NOC checks passed. The PC is released. Require fresh idle confirmation for another comparison.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
