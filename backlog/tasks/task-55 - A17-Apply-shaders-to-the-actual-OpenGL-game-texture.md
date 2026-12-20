@@ -5,13 +5,14 @@ status: In Progress
 assignee:
   - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T10:07:32Z'
+updated_date: '2026-12-20T10:11:45Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L172
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
+  - https://github.com/nyc-design/Gamer-Arcade/pull/90
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -59,4 +60,6 @@ Two separate OpenGL windows showed live game output but both preset changes fail
 At 8facdf9 the hook keeps the original index when a window shows just one screen of a shared texture. Linux release formatting, Clippy, the added four-case regression and the locked build passed. The M4 guest verified the changed library. Two independent windows at 1024×960 each responded to preset switches. Both showed 192 cycles when active, zero with the shader disabled and 192 again after restoration. These were animated title pictures, not controlled gameplay. The stock profile had no keys. The Mac tool became unavailable before resize and input verification. Azahar on the PR 89 library also showed 240 cycles on both unequal panels and 400/320 after rotation during restored play. Several captures during OpenGL loading showed zero FPS before the field appeared. No timing acceptance.
 
 The resumed M4 trial at 8facdf9 used explicit keys and interactive Pokémon Platinum controls. Both 800×600 pictures showed tint only on rows 111–410 and the 192-cycle peak disappeared and returned in each. A lower-screen click changed both pictures. In one combined window both 757-row pictures retained independent tint and 192-cycle scanlines. Both layouts responded to guide input. The fresh guest journal had no crashes. The original disconnect left a stopped trial disk that failed the guard, so it was preserved. The new guard passed. Other GL workloads and cost are not covered.
+
+PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
 <!-- SECTION:NOTES:END -->
