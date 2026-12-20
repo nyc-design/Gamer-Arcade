@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:32Z'
-updated_date: '2026-12-20T06:03:50Z'
+updated_date: '2026-12-20T06:07:09Z'
 labels:
   - storage
 dependencies: []
@@ -34,6 +34,8 @@ A reused active set exceeded the nominal budget. Mutable user data cannot become
 
 <!-- SECTION:PLAN:BEGIN -->
 Check the Arcade API budget mapping and guest cache inputs. Enforce the retention budget for immutable packages, protect active packages and keep user data separate. Review the oversized working set policy before implementation. Test cold and warm loads, budget changes, eviction, changed hashes and an authorized Azahar save restore. Distinguish mock from actual backend evidence.
+
+Approved: apply one retained cache limit in the shared Linux environment. Permit temporary excess for active games only with sufficient free space for saves. Reclaim excess after play. Never evict saves or pending uploads.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
