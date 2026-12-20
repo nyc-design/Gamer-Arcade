@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T09:46:21Z'
+updated_date: '2026-12-20T10:07:33Z'
 labels:
   - release
 dependencies: []
@@ -57,4 +57,6 @@ The Mac connection recovered. The first VM shut down and the disk guard passed. 
 Branch task-9-game-shaders is pushed at 7dfda6a. The shared 46aae50 reply fix passed on M4 OpenGL and Vulkan. TASK-23 met both criteria. Both stacked melonDS OpenGL screens regained a native 192-cycle pattern after disabling and restoring at two sizes. The M4 mGBA 0.11-9234 placement evidence is in the December 19 TASK-2 section of docs/arcade-status.md. The three guests shut down and their guards reclaimed the disks. No streams or benchmarks ran. Remaining work includes separate windows, rotation, other workloads, blocked DeSmuME and matched cost. Wait for the user to coordinate the PR slot alongside draft 85.
 
 On branch task-9-dual-screens, 93d851b records restored Azahar gameplay on both APIs and both orientations. No changed Vulkan code was needed. The separate-window OpenGL failure is fixed in 8facdf9 and verified on two title pictures at once, not yet with controlled play. Check the Mac guard before resuming. Remaining checks are the separate-window resize, mapped inputs, and the changed hook with both screens together. No display stream or matched cost test ran.
+
+The Mac is released. Branch task-9-dual-screens at 3cc151b records the interactive split-window and combined-window checks and Azahar results. The output resize exposed a separate placement issue. Reducing output size left both floating windows at their original dimensions until the existing left and right actions were reapplied. Shader placement then matched both resized game regions. No performance claims. Coordinate the PR slot with the user while draft 85 is open.
 <!-- SECTION:NOTES:END -->
