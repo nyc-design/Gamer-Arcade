@@ -1,10 +1,11 @@
 ---
 id: TASK-57
 title: 'A19: Verify the visible Vulkan game region under shaders'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-19T01:12:51Z'
+updated_date: '2026-12-20T08:03:04Z'
 labels:
   - session
 dependencies: []
