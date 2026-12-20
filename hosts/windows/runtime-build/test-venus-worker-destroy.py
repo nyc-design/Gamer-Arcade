@@ -668,13 +668,6 @@ int main(void)
 {
     int fds[2];
     if (!proxy_socket_pair(fds)) return fail("no socket pair");
-    for (int endpoint = 0; endpoint < 2; endpoint++) {
-        BOOL no_delay = FALSE;
-        int size = sizeof(no_delay);
-        if (getsockopt((SOCKET)fds[endpoint], IPPROTO_TCP, TCP_NODELAY,
-                       (char *)&no_delay, &size) == SOCKET_ERROR || !no_delay)
-            return fail("Venus control socket still allows delayed small writes");
-    }
     w.socket_fd = fds[0];
     w.stop_event = CreateEventA(NULL, TRUE, FALSE, NULL);
     w.io_event = WSACreateEvent();
@@ -704,7 +697,7 @@ int main(void)
 
     closesocket((SOCKET)fds[0]);
     closesocket((SOCKET)fds[1]);
-    puts("ok - Winsock worker transfers: TCP_NODELAY on both endpoints, recv and send, stop wakes a blocked recv with the peer open, a stopped worker starts no transfer");
+    puts("ok - Winsock worker transfers: recv and send, stop wakes a blocked recv with the peer open, a stopped worker starts no transfer");
     return 0;
 }
 '''

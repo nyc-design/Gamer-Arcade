@@ -92,6 +92,22 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows Venus control sockets, 2026-12-20
+
+**Windows host capture to send measured 15.28 ms median and 33.63 ms p95 with the retained renderer.** In seconds 30–90 after the first timed picture, disabling small-write buffering on the local Venus sockets changed the median by just 0.03 ms but increased p95 to 37.30 ms. Remove `0027` because the median improvement did not justify the worse tail. Neither run measures controller to display.
+
+The control used `b5fe6cf` and the candidate used `de0a6b7`. Only the renderer DLL differed in the two private copies of the `75f9522` event runtime. Both verified the loaded modules, scoped Vulkan driver, `edc9eda` VA driver, same save, 5,540,588 kB guest memory, normal pacing and 2400×1504 HEVC at 60 Hz. Per-frame renderer timing was off. The [native Winsock test](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50663161503) confirmed `TCP_NODELAY` on both endpoints. Neither run logged a socket option error.
+
+| Capture to send, median / p95 in ms | Control (timed pictures) | Candidate (timed pictures) |
+|---|---:|---:|
+| Seconds 30–90 | 15.28 / 33.63 (1,830) | 15.25 / 37.30 (1,932) |
+| Seconds 230–300 | 14.42 / 17.99 (978) | 14.38 / 17.87 (1,024) |
+| All available timings | 14.59 / 23.11 (6,152) | 14.58 / 25.53 (6,502) |
+
+Windows reported four system copy samples in the primary window for the control and three for the candidate. The 47 shared seconds with at least two GPU samples within two seconds and only QEMU in those samples favored the candidate. Restricting those seconds further to the 43 with timings from both runs gave 15.33 / 31.14 ms versus 14.80 / 29.77 ms. Across all 263 shared seconds with timings and the same GPU filter, p95 was worse again at 23.21 ms versus 22.22 ms. The results do not establish a consistent benefit or a native performance score.
+
+The probe matched 6,152 of 6,309 pictures through 320.95 seconds and 6,502 of 6,521 through 320.94 seconds, with no mismatches. The median capture-to-submit queue time was 2.717 ms versus 2.660 ms in the primary window. Both runs registered one completion event without warnings. Wayland DMA-BUF reported no CPU path. All 6,311 and 6,522 transfers reconciled without conversion rejections. The decoded streams changed 47 times in 87 samples and 46 times in 90 samples. The disk guard reclaimed both disks.
+
 ## Windows guest capture buffer reuse, 2026-12-20
 
 **Windows host capture to send measured 15.57 ms median and 33.39 ms p95** over 1,558 timed pictures in seconds 30–90 without renderer timing instrumentation. The [native event control](#windows-native-completion-event-2026-12-20) was faster at both percentiles. Remove the extra encoder references from `70551ed` and keep only the independent memory type correction in [Mesa 0012](research/patches/mesa/0012-direct-video-processing.patch). Neither run measures controller to display.

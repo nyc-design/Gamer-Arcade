@@ -57,16 +57,6 @@ includes preparing the GL context and writing the coded result. These intervals
 include tracing overhead. Do not add the medians, compare raw ticks with the
 guest clock or report these intervals as capture-to-send latency.
 
-The Windows Venus proxy in `e80354b8` sends a command and its fence request
-in separate writes to a local TCP socket. A delayed fence request can keep a
-captured picture waiting before encoder submission. Candidate `0027` sets
-`TCP_NODELAY` at both ends because replies can also span multiple writes.
-The existing connection remains usable if Winsock rejects the option.
-`test-venus-worker-destroy.py` reads back both settings on Windows before
-checking transfers and shutdown. Remove `0027` if the pinned proxy handles
-small writes promptly itself or the gameplay comparison shows no benefit.
-The sockets carry renderer control messages, not the stream to the player.
-
 On Windows without threaded fence callbacks, a finished frame can wait for
 QEMU's next timer tick at each stage. Renderer patch `0025` signals a shared
 Windows event after Vulkan timeline updates, D3D11 conversion and encoder
