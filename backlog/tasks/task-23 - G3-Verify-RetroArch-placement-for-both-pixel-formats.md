@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:21Z'
-updated_date: '2026-12-20T08:32:30Z'
+updated_date: '2026-12-20T08:52:27Z'
 labels:
   - graphics
 dependencies: []
@@ -15,6 +15,8 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - docs/arcade-status.md
 ordinal: 23000
 ---
 
@@ -26,8 +28,8 @@ The two cores negotiate different formats. A format log is not a verified presen
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Verify format, placement, scaling and motion on real game pictures for both cores and APIs.
-- [ ] #2 Confirm resizing, disabling and restoring a preset.
+- [x] #1 Verify format, placement, scaling and motion on real game pictures for both cores and APIs.
+- [x] #2 Confirm resizing, disabling and restoring a preset.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -42,4 +44,6 @@ Use the same game with both core formats and both presentation APIs. Exercise th
 Imported from c658f10: Partial. RetroArch negotiated XRGB8888 and RGB565. SameBoy acknowledged both presets on both APIs.
 
 Existing M4 guest with signed 21-recovery3 commands exercised both core formats. XRGB8888 Vulkan showed scanline modulation at 144 cycles before and after resizing and none when disabled. RGB565 OpenGL showed the in-game menu. Keep remaining pictures for comparison and verification without repeating accepted cases.
+
+The M4 g10 guest ran both Gambatte RGB565 and SameBoy XRGB8888 on OpenGL and Vulkan. Each case showed movement, an 800×720 game after resizing to 1280×720, tint only in the upper 800×360, and 144 scanlines that disappeared and returned on command. At 46aae50, the Vulkan RGB565 and OpenGL XRGB8888 controls also recovered correctly from a missing preset. See docs/arcade-status.md at 7dfda6a. Both criteria are verified. The PR slot is occupied.
 <!-- SECTION:NOTES:END -->
