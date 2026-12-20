@@ -1,70 +1,108 @@
 # /// script
 # requires-python = ">=3.12"
 # ///
-"""cache: copies the session's packages (emulator, tools, game) from the session WebDAV into the
-arcade's package store, where they outlive the session and are shared by later sessions.
+"""Cache immutable packages from the session WebDAV by SHA-256.
 
-Parameters: `packages`, a list of {"path": "/emulators/dolphin/2509/dolphin.tar.zst",
-"sha256": "…", "extract": true} (or "executable": true for a single program file); `store_budget_gb` (default 40). A package lands in
-<state>/packages/<sha256>/, as the file itself or, with `extract`, as the folder `content`.
-The launch procedure names a package by its SHA-256, so nothing depends on this script's output.
+`packages` lists paths and digests, with optional `extract` or `executable` flags.
+`store_budget_gb` limits retained packages, not active games. Null or missing means 40 GiB.
 """
 
 import hashlib
-import shutil
+import tempfile
 
 from gamer_lib import *
+from package_store import *
 
-values, current = parameters(), session()
-store = Path(os.environ.get("GAMER_STATE_DIR", "/var/lib/gamer")) / "packages"
-store.mkdir(parents=True, exist_ok=True)
-wanted = values["packages"]
-
-
-def folder_size(folder: Path) -> int:
-    return sum(file.stat().st_size for file in folder.rglob("*") if file.is_file())
+# Reserve real blocks during staging because archive expansion is not known in advance.
+SAVE_RESERVE = 256 * 2**20
 
 
-for number, package in enumerate(wanted, start=1):
-    folder = store / package["sha256"]
-    name = package["path"].rsplit("/", 1)[-1]
-    if (folder / ".complete").exists():
-        (folder / ".complete").touch()  # its time is when the package was last used
-        continue
-    mark("progress", stage="caching", package=name, number=number, of=len(wanted))
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir()
-    # Straight from the WebDAV, not through the mount, so the bytes are not kept twice.
-    copied = run("rclone", "--config", current.rclone_config, "copyto", "dav:" + package["path"].lstrip("/"), folder / name, "--multi-thread-streams", "4", check=False)
-    if copied.returncode != 0:
-        shutil.rmtree(folder, ignore_errors=True)
-        fail(f"{name} could not be downloaded", detail=copied.stderr[-500:])
-    with (folder / name).open("rb") as file:
-        digest = hashlib.file_digest(file, "sha256").hexdigest()
-    if digest != package["sha256"]:
-        shutil.rmtree(folder, ignore_errors=True)
-        fail(f"{name} does not match its SHA-256", expected=package["sha256"], got=digest)
-    if package.get("extract"):
-        mark("progress", stage="extracting", package=name, number=number, of=len(wanted))
-        # bsdtar reads every archive format a package may use, and keeps file modes.
-        (folder / "content").mkdir()
-        extracted = run("bsdtar", "-xf", folder / name, "-C", folder / "content", check=False)
-        if extracted.returncode != 0:
-            shutil.rmtree(folder, ignore_errors=True)
-            fail(f"{name} could not be extracted", detail=extracted.stderr[-500:])
-        (folder / name).unlink()
-    elif package.get("executable"):
-        # A single-file emulator such as an AppImage; WebDAV carries no file modes.
-        (folder / name).chmod(0o755)
-    (folder / ".complete").touch()
+def stage_package(package: dict, folder: Path, current: Session) -> None:
+    """Verify `package` from the WebDAV of `current` before publishing its files in `folder`."""
+    name = Path(package["path"]).name
+    with tempfile.TemporaryDirectory(dir=current.folder, prefix="package-") as temporary:
+        staging = Path(temporary)
+        source = staging / name
+        copied = run("rclone", "--config", current.rclone_config, "copyto", "dav:" + package["path"][1:],
+                     source, "--multi-thread-streams", "4", check=False)
+        if copied.returncode:
+            fail(f"{name} could not be downloaded; check the connection and free space")
+        with source.open("rb") as file:
+            digest = hashlib.file_digest(file, "sha256").hexdigest()
+        if digest != package["sha256"]:
+            fail(f"{name} does not match its SHA-256", expected=package["sha256"], got=digest)
+        if package.get("extract"):
+            mark("progress", stage="extracting", package=name)
+            content = staging / "content"
+            content.mkdir()
+            if run("bsdtar", "-xf", source, "-C", content, check=False).returncode:
+                fail(f"{name} could not be extracted; check the archive and free space")
+            source.unlink()
+        elif package.get("executable"):
+            source.chmod(0o755)
+        (staging / ".complete").touch()
+        staging.rename(folder)
 
-# Remove the packages used longest ago until the store fits its budget. This session's stay.
-budget = values.get("store_budget_gb", 40) * 2**30
-keep = {package["sha256"] for package in wanted}
-others = sorted((folder for folder in store.iterdir() if folder.name not in keep), key=lambda folder: (folder / ".complete").stat().st_mtime if (folder / ".complete").exists() else 0)
-total = sum(folder_size(folder) for folder in store.iterdir())
-while others and total > budget:
-    oldest = others.pop(0)
-    total -= folder_size(oldest)
-    shutil.rmtree(oldest)
-mark("result", status="cached", packages=len(wanted), store_bytes=total)
+
+# IMPLEMENTED: cache_packages
+def cache_packages() -> None:
+    """Prepare this session's immutable packages without evicting another session's files."""
+    # Reject invalid hashes, mutable inputs and unsafe paths before changing the package store.
+    values, current = parameters(), session()
+    wanted = values["packages"]
+    limit = values.get("store_budget_gb")
+    if limit is not None and (type(limit) is not int or limit < 0):
+        fail("store_budget_gb must be a nonnegative integer or null")
+    budget = (40 if limit is None else limit) * 2**30
+    for package in wanted:
+        path = package["path"]
+        parts = path.split("/")
+        if (not re.fullmatch("[0-9a-f]{64}", package["sha256"]) or len(parts) < 3 or parts[0]
+                or parts[1].lower() not in {"emulators", "tools", "games", "firmware", "bios", "runners"}
+                or any(part in ("", ".", "..") for part in parts[1:]) or "\\" in path
+                or parts[-1] == ".complete" or (parts[-1] == "content" and package.get("extract"))):
+            fail("expected a hashed immutable package under a supported WebDAV directory")
+
+    # Serialize package changes, preserve earlier requests for this session and record the retention limit.
+    with package_lock(current) as store:
+        own, others = package_references(current)
+        requested = {item["sha256"] for item in wanted}
+        protected = own | others | requested
+        write_record(store.parent / "package-budget.json", budget)
+        # Even a cancelled batch can leave completed packages. Unmount must know to release them.
+        write_record(current.folder / "packages.json", sorted(own | requested))
+
+        # Reuse complete packages or stage and verify new content without consuming the space reserved for saves.
+        with tempfile.TemporaryFile(dir=store) as reserve:
+            reserved = False
+            for number, package in enumerate(wanted, start=1):
+                digest = package["sha256"]
+                folder = store / digest
+                marker = folder / ".complete"
+                if folder.is_symlink() or marker.is_symlink():
+                    fail("a cached package must not be redirected")
+                if marker.is_file():
+                    marker.touch()
+                    continue
+                if folder.exists():
+                    if digest in own or digest in others:
+                        fail("an active package is incomplete")
+                    shutil.rmtree(folder)
+                if not reserved:
+                    trim_packages(store, budget, protected)
+                    os.posix_fallocate(reserve.fileno(), 0, SAVE_RESERVE)
+                    reserved = True
+                mark("progress", stage="caching", package=Path(package["path"]).name, number=number, of=len(wanted))
+                stage_package(package, folder, current)
+
+        # Publish only complete packages. Retain oversized active files until the session releases them.
+        if shutil.disk_usage(store).free < SAVE_RESERVE:
+            fail("too little free space for saves")
+        total = trim_packages(store, budget, protected)
+        mark("result", status="cached", packages=len(wanted), store_bytes=total, excess_bytes=max(0, total - budget))
+
+
+try:
+    cache_packages()
+except OSError as error:
+    fail("could not prepare the package store or reserve space for saves", errno=error.errno)

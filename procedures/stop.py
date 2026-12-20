@@ -26,12 +26,18 @@ def emulator_runs() -> bool:
 
 
 if emulator_runs():
-    for window in windows():
-        if descends_from(window["pid"], emulator_pid):
-            try:
-                hyprland(f"return hl.dispatch(hl.dsp.window.close({{window='address:{window['address']}'}}))")
-            except RuntimeError as error:
-                mark("progress", stage="not_closed", window=window["title"], detail=str(error))
-    wait_until(lambda: not emulator_runs(), values.get("timeout_seconds", 20))
+    # A hung compositor must not delay cancellation beyond the game's stop deadline.
+    deadline = time.monotonic() + values.get("timeout_seconds", 20)
+    try:
+        for window in windows(timeout=max(0, deadline - time.monotonic())):
+            if descends_from(window["pid"], emulator_pid):
+                try:
+                    hyprland(f"return hl.dispatch(hl.dsp.window.close({{window='address:{window['address']}'}}))",
+                             timeout=max(0, deadline - time.monotonic()))
+                except RuntimeError as error:
+                    mark("progress", stage="not_closed", window=window["title"], detail=str(error))
+    except (subprocess.TimeoutExpired, OSError, ValueError):
+        mark("progress", stage="not_closed", detail="the compositor did not respond")
+    wait_until(lambda: not emulator_runs(), max(0, deadline - time.monotonic()))
 
 mark("result", status="running" if emulator_runs() else "exited")

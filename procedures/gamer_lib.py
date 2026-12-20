@@ -69,7 +69,10 @@ class Session:
 
 def session() -> Session:
     session_id = os.environ["GAMER_SESSION_ID"]
-    folder = Path(os.environ.get("GAMER_STATE_DIR", "/var/lib/gamer")) / "sessions" / session_id
+    state = Path(os.environ.get("GAMER_STATE_DIR", "/var/lib/gamer"))
+    folder = state / "sessions" / session_id
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", session_id) or folder.resolve() != state.resolve() / "sessions" / session_id:
+        fail("invalid or redirected session directory")
     return Session(
         session_id=session_id,
         folder=folder,
@@ -84,21 +87,39 @@ def session() -> Session:
     )
 
 
-def rclone_rc(current: Session, command: str, **arguments) -> dict:
+def rclone_rc(current: Session, command: str, *, timeout: float = 60, **arguments) -> dict:
     """Calls rclone's remote-control command `command` (such as "vfs/stats") of the session's rclone and returns its answer."""
-    result = run("rclone", "rc", "--unix-socket", current.rclone_socket, command, "--json", json.dumps(arguments), timeout=60)
-    return json.loads(result.stdout or "{}")
+    result = run("rclone", "rc", "--unix-socket", current.rclone_socket, command, "--json", json.dumps(arguments), timeout=timeout)
+    answer = json.loads(result.stdout or "{}")
+    if not isinstance(answer, dict):
+        raise ValueError("unexpected response from the session mount")
+    return answer
 
 
-def pending_uploads(current: Session) -> list[dict]:
+def pending_uploads(current: Session, timeout: float = 60) -> list[dict]:
     """Returns the files that the session's rclone still has to upload, each with its "name" and whether it is "uploading"."""
-    return rclone_rc(current, "vfs/queue").get("queue", [])
+    queue = rclone_rc(current, "vfs/queue", timeout=timeout).get("queue")
+    if not isinstance(queue, list) or not all(isinstance(item, dict) and {"name", "id", "uploading"} <= item.keys() for item in queue):
+        raise ValueError("could not verify the pending upload queue")
+    return queue
 
 
-def systemctl(*arguments: str, check: bool = True) -> subprocess.CompletedProcess:
+# IMPLEMENTED: confirm_uploads
+def confirm_uploads(current: Session, timeout: float = 10) -> None:
+    """Require positive evidence that `current` has no unfinished writes before reporting success."""
+    # Check the session's own queue and disk cache. A lost connection or an incomplete reply does not prove that a save reached the server.
+    stats = rclone_rc(current, "vfs/stats", timeout=timeout).get("diskCache")
+    counters = ("uploadsQueued", "uploadsInProgress", "erroredFiles")
+    if not isinstance(stats, dict) or stats.get("outOfSpace") is not False or any(
+        type(stats.get(key)) is not int or stats[key] != 0 for key in counters
+    ):
+        fail("the session cache still has writes or its state is unknown")
+
+
+def systemctl(*arguments: str, check: bool = True, timeout: float | None = None) -> subprocess.CompletedProcess:
     """Runs systemctl against the user manager when the script runs in one, and the system manager otherwise."""
     scope = ["--user"] if os.geteuid() != 0 else []
-    return run("systemctl", *scope, *arguments, check=check)
+    return run("systemctl", *scope, *arguments, check=check, timeout=timeout)
 
 
 def wait_until(condition, timeout_seconds: float, interval_seconds: float = 0.5) -> bool:
@@ -164,20 +185,20 @@ def shader_request(control_socket: Path, **request) -> dict:
     return json.loads(answer or "{}")
 
 
-def hyprland(lua: str) -> str:
+def hyprland(lua: str, timeout: float | None = None) -> str:
     """Runs one line of Lua in the compositor and returns what it printed. Raises RuntimeError when the compositor reports an error.
 
     The image configures Hyprland in Lua, where a dispatcher is called as hl.dispatch(hl.dsp.<name>({...})).
     """
-    answer = subprocess.run(["hyprctl", "repl", lua], env=display_environment(), capture_output=True, text=True)
+    answer = subprocess.run(["hyprctl", "repl", lua], env=display_environment(), capture_output=True, text=True, timeout=timeout)
     if answer.returncode != 0 or answer.stdout.startswith("error"):
         raise RuntimeError((answer.stdout + answer.stderr).strip()[-500:])
     return answer.stdout
 
 
-def windows() -> list[dict]:
+def windows(timeout: float | None = None) -> list[dict]:
     """Returns the compositor's windows, each with its "pid", "address", "class" and "title"."""
-    listing = subprocess.run(["hyprctl", "-j", "clients"], env=display_environment(), capture_output=True, text=True)
+    listing = subprocess.run(["hyprctl", "-j", "clients"], env=display_environment(), capture_output=True, text=True, timeout=timeout)
     return json.loads(listing.stdout) if listing.returncode == 0 and listing.stdout.strip() else []
 
 
