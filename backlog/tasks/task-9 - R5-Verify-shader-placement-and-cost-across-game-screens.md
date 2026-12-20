@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T18:27:48Z'
+updated_date: '2026-12-20T18:32:02Z'
 labels:
   - release
 dependencies: []
@@ -17,6 +17,7 @@ references:
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/292e5ff/docs/evidence-through-image-19.md#shader-presets-by-emulator
   - https://github.com/nyc-design/Gamer-Arcade/pull/93
+  - https://github.com/nyc-design/Gamer-Arcade/pull/94
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -92,4 +93,6 @@ December 20 M4 guest-only E10 check. Runner ee90c9c, 21-recovery3, g10 image 57f
 Correction on December 20: the owner requires visible scanlines regardless of resolution. The 1920×1080 source on a 1920×1080 output failed the visual check. Increasing output resolution is not a remedy. Reuse the existing gradient as a negative control. Judge distinct lines on the game picture at the original resolution, not the preset status or brightness change.
 
 The shared WebDAV preset at c1f1265 (branch head d3b86bc) fixes the native-size gradient. The M4 verified alternating rows in restored Eden Vulkan and source-aligned cycles in both wide and rotated Azahar OpenGL panels. Both APIs rejected a missing preset and accepted the next valid load. The prior runner ee90c9c, original application builds and isolated profiles kept the negative control comparable. Both applications needed cancellation after stop. Both guards reclaimed the disks. All 50 local matrix tests passed. The 21-scanline1 runner pins both new files. This is not a native timing or stream score. Broader workload and TASK-30 gates remain.
+
+PR #94 merged at 12b9b07 and was verified on origin/main. Reuse the shared preset from c1f1265. TASK-30 owns the separate cost checks.
 <!-- SECTION:NOTES:END -->
