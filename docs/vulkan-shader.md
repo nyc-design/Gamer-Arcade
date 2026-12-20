@@ -40,6 +40,8 @@ To find a second region quickly, the layer hashes the composition draws that sho
 
 The layer opens `$XDG_RUNTIME_DIR/gamer-shader/vulkan-<pid>.sock` and answers `load_presets` with `paths`, `set_param` with `name` and `value`, and `set_enabled` with `enabled`. The `apply` procedure uses these requests for every program, whichever library answers.
 
+Both renderers report `applied` for the settings used by a completed frame, not the settings selected for the next one. Loading a new preset clears the old status. If the renderer cannot confirm the load before the two-second deadline, `applied` stays false. An error can be reported with `applied` true and `ok` false. Check both fields before accepting a change. Neither field verifies which pixels the preset shaded.
+
 ## Known gaps
 
 These are general Vulkan features that the layer does not follow yet. None is a rule about one emulator.

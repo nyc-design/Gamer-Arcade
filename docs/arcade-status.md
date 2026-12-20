@@ -4,6 +4,25 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-recovery3` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `3404adb`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Live shader changes, 2026-12-20
+
+On the M4, signed `21-recovery3` commands from `ee90c9c` exercised the g10 guest with the `e292ed3` runtime and a guest-only output. A missing preset returned success on both RetroArch OpenGL and Vulkan with the RGB565 core. The renderer then reported an error. Restoring the real scanline preset returned failure even though the next status showed the correct preset running. Both renderers attributed the previous frame's result to the next settings.
+
+At `46aae50`, the control reply uses the version from the completed frame. A new preset list clears the preceding status. An unconfirmed load must not inherit a successful status from another window. Release builds of both libraries, formatting, Clippy and all 23 Rust tests passed in the Linux workspace. The new regression covers a late window result, an unsupported context, a failed load and a successful replacement.
+
+**RetroArch (TASK-23).** The original libraries ran Pokémon Blue with Gambatte (RGB565) and SameBoy (XRGB8888) on both OpenGL and Vulkan. The shader control identified the presentation API separately from the core format. Input changed 2,254 to 4,459 pixels across the four cases. After resizing to 1280×720, the 160×144 game occupied 800×720 pixels. All four captures showed tint at x=240–1039 and y=0–359, with no tinted pixels outside that rectangle. The scanlines repeated every five output rows. The 144-cycle component disappeared when disabled and returned after restoring the preset.
+
+**Live replacement (TASK-55 and TASK-57).** A fresh M4 guest verified and temporarily mounted both arm64 libraries from `46aae50`. Gambatte on Vulkan reported a load error for the missing preset. SameBoy on OpenGL reported a draw error because no preset was loaded. Both commands failed as expected, and the first valid replacement succeeded on each API. Input changed 4,459 pixels in each case. Both captures retained the exact 288,000-pixel tint region after resizing. The 144-cycle component fell to zero when disabled and returned on both APIs.
+
+| Library | SHA-256 of the tested arm64 file |
+| --- | --- |
+| OpenGL | `daa8ecce9abe3512a16e0b3027853db3e519522a5111b885820f2d213507eefb` |
+| Vulkan | `a4119770403a72a92b5852a6157d43d17b8c28838e08d9243978ba924f87d45a` |
+
+**Two screens (TASK-9).** The same OpenGL build ran melonDS with the matrix hardware recipe and `256x192` per screen. The [earlier small window](opengl-shader.md#two-screens-in-one-texture) could not resolve individual scanlines. At 1600×1536 and 1536×1200, the two stacked screens each occupied 757 and 589 rows respectively below a 22-row menu. Each screen showed tint in its own upper half. The side borders stayed black. Both screens had a distinct 192-cycle peak in row brightness before disabling and after restoring scanlines. With the preset off, the peak disappeared on both screens at both sizes.
+
+These checks used guest captures, not a published image, a client stream or a timing comparison. They do not cover separate DS windows, DeSmuME or every rotated layout. The [M4 mGBA development build](#mgba-gameplay-on-the-m4-2026-12-19) already had separate placement evidence.
+
 ## Live session actions and restart, 2026-12-20
 
 The M4 ran signed mock commands from `3404adb` on the g10 guest with the `e292ed3` runtime. The `21-recovery3` procedure digest was `a5cb2983e1d5f32365a0b4cee2fac4a722ff5bf4163920307d3885def1f16fa1`. A temporary guest bind supplied the exact recorder from `1425796`. This was not a rebuilt image, a client stream or a latency test.
