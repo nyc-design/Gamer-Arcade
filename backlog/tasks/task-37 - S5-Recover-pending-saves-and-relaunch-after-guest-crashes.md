@@ -1,11 +1,11 @@
 ---
 id: TASK-37
 title: 'S5: Recover pending saves and relaunch after guest crashes'
-status: In Review
+status: Done
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:33Z'
-updated_date: '2026-12-20T07:06:52Z'
+updated_date: '2026-12-20T07:07:32Z'
 labels:
   - storage
 dependencies: []
@@ -45,6 +45,8 @@ Imported from c658f10: Partial. [#44](https://github.com/nyc-design/Gamer-Arcade
 At fdc0cfa, the M4 ran the generated procedures through the agent with signed mock commands on the g10 image. A wrapper exited zero after its child aborted. The launch command failed with signal 6. Offline flush and unmount refused the pending write. After reconnect, the session flushed one file and unmounted. A second session read the exact save bytes, relaunched cleanly and verified zero-budget eviction. The one-second stop request returned running after 1.64 seconds including command delivery. Cancellation succeeded, shutdown completed and the guard reclaimed the private disk. Changes are in procedures/launch.py, stop.py, flush.py, unmount.py and gamer_lib.py. Local checks passed 21 storage, 49 matrix and 12 image tests.
 
 The shared procedure branch task-37-session-storage is pushed at f90092e. No host-specific runtime changes were made. Final checks passed 25 storage, 49 matrix and 12 image tests. Draft PR #85 occupies the shared slot. The full evidence is in docs/arcade-status.md.
+
+PR #87 merged as bae2b78 on December 20, 2026. Verified the tested branch and procedures on origin/main.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
