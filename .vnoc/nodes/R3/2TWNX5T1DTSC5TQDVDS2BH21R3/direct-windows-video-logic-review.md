@@ -35,16 +35,18 @@ The user approved preparing a Windows frame trace on December 20, 2026. The chec
 - [ ] Use the Windows performance counter for [producer submissions] and [direct video events]. Save the capture identity before releasing the pending slot and pass the identity to the [encoder job]. Record output collection, polling and feedback independently of texture retirement.
 - [ ] In [check_frames()], keep the lifetime checks and match the [timing report] by frame ID. Require complete, ordered measurements for timed submissions. Do not treat a host observation as a GPU timestamp or subtract guest timestamps from the Windows clock.
 
-The December 20 trace found that the guest repeatedly attached the same three buffers. The proposed change keeps the guest attachment alive, not the picture or permission to read it. These checks approve logic, not a speed claim.
+The user approved guest buffer reuse on December 20, 2026. The encoder keeps the guest attachment alive, not the picture or permission to read it. These checks approve logic, not a speed claim.
 
-- [ ] When the guest imports another DMA-BUF descriptor, let the kernel identify the buffer. In `virgl_drm_winsys_resource_create_handle`, return the saved memory type on a handle match. Keep the new descriptor's plane, stride, offset and modifier for the [import checks]. Never match by descriptor number.
-- [ ] In [virgl_process_encode_target()], retain a reference to the source hardware resource only after obtaining the conversion fence. Use one reference per existing encoder ring slot. A rejected request or failed flush must leave the slot unchanged.
-- [ ] Release the previous reference on slot replacement and all remaining references in `virgl_video_destroy_codec`. Keep the [source wait], [conversion fence] and coded buffer wait for every picture. Never reuse an old surface, texture or fence in place of the new request.
-- [ ] In [check_protocol()], exercise repeated and recycled descriptors, invalid layouts, a failed submission, ring wrap and teardown. Require fewer attachments and type requests in a new [timing report]. Compare capture to send separately without timing instrumentation.
+- [x] When the guest imports another DMA-BUF descriptor, let the kernel identify the buffer. In [virgl_drm_winsys_resource_create_handle()], return the saved memory type on a handle match. Keep the new descriptor's plane, stride, offset and modifier for the [import checks]. Never match by descriptor number.
+- [x] In [virgl_process_encode_target()], retain a reference to the source hardware resource only after obtaining the conversion fence. Use one reference per existing encoder ring slot. A rejected request or failed flush must leave the slot unchanged.
+- [x] Release the previous reference on slot replacement and all remaining references in [virgl_video_destroy_codec()]. Keep the [source wait], [conversion fence] and coded buffer wait for every picture. Never reuse an old surface, texture or fence in place of the new request.
+- [x] In [check_protocol()], exercise repeated and recycled descriptors, invalid layouts, a failed submission, ring wrap and teardown. Require fewer attachments and type requests in a new [timing report]. Compare capture to send separately without timing instrumentation.
 
-[import checks]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L90
+[virgl_drm_winsys_resource_create_handle()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L385
+[virgl_video_destroy_codec()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L117
+[import checks]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L94
 [source wait]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L518
-[conversion fence]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L259
+[conversion fence]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L283
 
 The direct path covers the observable operations from capture through encoder submission. The hardware encoder's internal operations are not visible at that boundary. Test readbacks must stay outside the stream.
 
@@ -52,20 +54,20 @@ The direct path covers the observable operations from capture through encoder su
 [producer submissions]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L20
 [direct video events]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L72
 [encoder job]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L156
-[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L389
+[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L551
 [gamer_direct_video_supported()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L282
 [check_protocol()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L16
-[vlVaRegisterEncodeTargets()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L150
+[vlVaRegisterEncodeTargets()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L174
 [vkr_video_import_backing()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L702
 [vkr_video_record_transfer()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L155
 [vkr_video_submit()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L529
-[vlVaProcessEncodeTarget()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L247
+[vlVaProcessEncodeTarget()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L271
 [virgl_process_encode_target()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L21
 [gamer_convert_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L518
 [gamer_submit_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L581
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L367
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
-[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L300
+[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L462
 [polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L95
 [virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L73
 [virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L54

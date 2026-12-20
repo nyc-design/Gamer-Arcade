@@ -170,6 +170,168 @@ int main(void) {
     assert(bind_frame(&slot, 1280, 720, 2400, 1504) == -1);
 }
 ''')
+    # Reimport the same kernel buffer through different descriptors and reject invalid layouts even on a match.
+    gallium = mesa / 'src/gallium'
+    driver = gallium / 'drivers/virgl'
+    winsys = (gallium / 'winsys/virgl/drm/virgl_drm_winsys.c').read_text()
+    resource = (driver / 'virgl_resource.c').read_text()
+    lookup = winsys.index('static struct virgl_hw_res *\nvirgl_drm_winsys_resource_create_handle(')
+    allocate = winsys.index('   res = CALLOC_STRUCT(virgl_hw_res);', lookup)
+    done = winsys.index('\ndone:', allocate)
+    imported = resource.index('   res->imported_image =', resource.index('virgl_resource_from_handle('))
+    compile_and_run(guest, r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#define UNUSED
+#define VIRGL_MAX_PLANE_COUNT 4
+#define _debug_printf(...) ((void)0)
+#define p_atomic_inc_return(ptr) (++*(ptr))
+#define mtx_lock(ptr) assert(++*(ptr) == 1)
+#define mtx_unlock(ptr) assert(--*(ptr) == 0)
+#define virgl_drm_winsys(ws) ((struct virgl_drm_winsys *)(ws))
+#define util_hash_table_get(table, key) (table[(uintptr_t)(key)])
+enum { WINSYS_HANDLE_TYPE_FD, WINSYS_HANDLE_TYPE_SHARED };
+struct pipe_resource;
+struct virgl_winsys { int unused; };
+struct winsys_handle { uint32_t handle, type, plane, stride, offset; uint64_t modifier; };
+struct drm_gem_open { int unused; };
+struct drm_virtgpu_resource_info { int unused; };
+struct virgl_hw_res { struct { int count; } reference; int needed_references; uint32_t blob_mem; };
+struct virgl_drm_winsys {
+    struct virgl_winsys base;
+    int fd, bo_handles_mutex;
+    struct virgl_hw_res *bo_names[2], *bo_handles[2];
+};
+static unsigned kernel_handle;
+static int drmPrimeFDToHandle(int fd, int descriptor, uint32_t *handle) {
+    assert(descriptor == 11 || descriptor == 15);
+    *handle = kernel_handle;
+    return 0;
+}
+''' + winsys[lookup:allocate] + r'''
+   /* A miss must reach allocation rather than alias a recycled descriptor. */
+   assert(!res);
+   (void)open_arg;
+   (void)info_arg;
+''' + winsys[done:winsys.index('\n}', done) + 2] + r'''
+static bool reimport(struct virgl_drm_winsys *device, struct winsys_handle input) {
+    struct { uint32_t blob_mem; bool imported_image; } image = {0}, *res = &image;
+    uint32_t plane = 0, stride = 0, plane_offset = 0;
+    uint64_t modifier = 0;
+    struct virgl_hw_res *buffer = virgl_drm_winsys_resource_create_handle(&device->base, &input,
+        NULL, &plane, &stride, &plane_offset, &modifier, &res->blob_mem);
+    assert(!device->bo_handles_mutex && buffer == device->bo_handles[kernel_handle]);
+    assert(stride == input.stride && modifier == input.modifier);
+    if (!buffer) return false;
+    assert(res->blob_mem == buffer->blob_mem);
+''' + resource[imported:resource.index('\n', imported)] + r'''
+    return res->imported_image;
+}
+int main(void) {
+    struct virgl_hw_res buffer = {.reference.count=1, .blob_mem=2};
+    struct virgl_hw_res classic = {.reference.count=1, .blob_mem=0};
+    struct virgl_drm_winsys device = {.bo_handles={&buffer, &classic}};
+    struct winsys_handle input = {.handle=11, .type=WINSYS_HANDLE_TYPE_FD, .stride=128, .modifier=42};
+    assert(reimport(&device, input));
+    input.handle = 15;
+    input.stride = 256;
+    assert(reimport(&device, input) && buffer.reference.count == 3);
+    input.plane = 1;
+    assert(!reimport(&device, input));
+    input.plane = 0;
+    input.offset = 64;
+    assert(!reimport(&device, input));
+    input.offset = 0;
+    kernel_handle = 1;
+    assert(!reimport(&device, input) && buffer.reference.count == 5 && classic.reference.count == 2);
+    device.bo_handles[1] = NULL;
+    assert(!reimport(&device, input));
+}
+''')
+    # Exercise failed flushes, slot replacement and codec destruction with the actual guest reference handling.
+    header = (driver / 'virgl_video.h').read_text()
+    video = (driver / 'virgl_video.c').read_text()
+    encode = (driver / 'virgl_encode.c').read_text()
+    codec = header.index('#define VIRGL_VIDEO_CODEC_BUF_NUM')
+    advance = video.index('static void switch_buffer(')
+    destroy = video.index('static void virgl_video_destroy_codec(')
+    flush = encode.index('   struct pipe_fence_handle *completion = NULL;', encode.index('virgl_process_encode_target('))
+    compile_and_run(guest, r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#define PIPE_VIDEO_ENTRYPOINT_ENCODE 1
+#define virgl_video_codec(codec) ((struct virgl_video_codec *)(codec))
+#define virgl_context(context) (context)
+#define virgl_screen(screen) (screen)
+#define virgl_encode_destroy_video_codec(ctx, codec) assert((ctx) == (codec)->vctx)
+#define pipe_resource_reference(dst, src) assert(!*(dst))
+#define mesa_loge(...) ((void)0)
+struct virgl_hw_res { int refs; } first, next;
+struct virgl_winsys {
+    void (*resource_reference)(struct virgl_winsys *, struct virgl_hw_res **, struct virgl_hw_res *);
+};
+struct pipe_fence_handle { int unused; } conversion, previous;
+struct pipe_screen {
+    struct virgl_winsys *vws;
+    void (*fence_reference)(struct pipe_screen *, struct pipe_fence_handle **, struct pipe_fence_handle *);
+};
+struct virgl_context { struct { struct pipe_screen *screen; } base; };
+struct pipe_video_codec { int entrypoint; struct virgl_context *context; };
+union virgl_picture_desc { int unused; };
+''' + header[codec:header.index('struct virgl_video_buffer {', codec)] + (
+        video[advance:video.index('\n}', advance) + 2] + '\n' + video[destroy:video.index('\n}', destroy) + 2]
+    ) + r'''
+static void retain(struct virgl_winsys *ws, struct virgl_hw_res **dst, struct virgl_hw_res *src) {
+    if (src) src->refs++;
+    if (*dst) assert(--(*dst)->refs >= 0);
+    *dst = src;
+}
+static void reference(struct pipe_screen *screen, struct pipe_fence_handle **dst, struct pipe_fence_handle *src) {
+    *dst = src;
+}
+static bool failed;
+static void virgl_flush_eq(struct virgl_context *ctx, void *closure, struct pipe_fence_handle **fence) {
+    if (!failed) *fence = &conversion;
+}
+static int submit(struct virgl_video_codec *encoder, struct virgl_hw_res *input, struct pipe_fence_handle **out) {
+    struct virgl_context *ctx = encoder->vctx;
+    struct pipe_screen *screen = ctx->base.screen;
+    struct { struct virgl_hw_res *hw_res; } capture = {input}, *source = &capture;
+    struct { struct { struct pipe_fence_handle **out_pipe_fence; } base; } params = {{out}}, *request = &params;
+    assert(source->hw_res);
+''' + encode[flush:encode.index('\n}', flush) + 2] + r'''
+int main(void) {
+    struct virgl_winsys winsys = {retain};
+    struct pipe_screen screen = {&winsys, reference};
+    struct virgl_context context = {{&screen}};
+    for (unsigned count = 0; count <= VIRGL_VIDEO_CODEC_BUF_NUM; count++) {
+        struct virgl_video_codec *encoder = calloc(1, sizeof(*encoder));
+        encoder->base = (struct pipe_video_codec){PIPE_VIDEO_ENTRYPOINT_ENCODE, &context};
+        encoder->vctx = &context;
+        struct pipe_fence_handle *out = &previous;
+        for (unsigned index = 0; index < count; index++) {
+            assert(!submit(encoder, &first, &out) && out == &conversion);
+            switch_buffer(encoder);
+        }
+        assert(first.refs == count);
+        failed = true;
+        out = &previous;
+        assert(submit(encoder, &next, &out) && out == &previous && !next.refs && first.refs == count);
+        failed = false;
+        assert(!submit(encoder, &next, &out) && next.refs == 1);
+        unsigned retained = count == VIRGL_VIDEO_CODEC_BUF_NUM ? count - 1 : count;
+        assert(first.refs == retained);
+        assert(!submit(encoder, &next, &out) && next.refs == 1 && first.refs == retained);
+        virgl_video_destroy_codec(&encoder->base);
+        assert(!first.refs && !next.refs);
+    }
+}
+''')
+
     # Exercise the VA frontend itself with a new surface that already has a clear fence.
     frontend = (mesa / 'src/gallium/frontends/va/postproc.c').read_text()
     start = frontend.index('static VAStatus\nvlVaProcessEncodeTarget(')
