@@ -1,16 +1,17 @@
 ---
 id: TASK-23
 title: 'G3: Verify RetroArch placement for both pixel formats'
-status: In Progress
+status: In Review
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:21Z'
-updated_date: '2026-12-20T08:52:27Z'
+updated_date: '2026-12-20T08:55:13Z'
 labels:
   - graphics
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L90
+  - https://github.com/nyc-design/Gamer-Arcade/pull/89
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -47,3 +48,9 @@ Existing M4 guest with signed 21-recovery3 commands exercised both core formats.
 
 The M4 g10 guest ran both Gambatte RGB565 and SameBoy XRGB8888 on OpenGL and Vulkan. Each case showed movement, an 800×720 game after resizing to 1280×720, tint only in the upper 800×360, and 144 scanlines that disappeared and returned on command. At 46aae50, the Vulkan RGB565 and OpenGL XRGB8888 controls also recovered correctly from a missing preset. See docs/arcade-status.md at 7dfda6a. Both criteria are verified. The PR slot is occupied.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The M4 captured both RetroArch core formats on both APIs with motion, accurate scaling, clean borders and live scanline transitions. The shared reply fix also rejected a missing preset and accepted the next valid replacement on both tested renderers. See PR 89 and the M4 results at 7dfda6a.
+<!-- SECTION:FINAL_SUMMARY:END -->
