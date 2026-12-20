@@ -1,10 +1,11 @@
 ---
 id: TASK-9
 title: 'R5: Verify shader placement and cost across game screens'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-19T01:12:10Z'
+updated_date: '2026-12-20T08:03:03Z'
 labels:
   - release
 dependencies: []
