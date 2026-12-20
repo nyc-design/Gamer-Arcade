@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T08:58:24Z'
+updated_date: '2026-12-20T09:21:58Z'
 labels:
   - session
 dependencies: []
@@ -40,6 +40,8 @@ The hook can acknowledge a preset while modifying the wrong region of a window.
 Follow OpenGL picture selection and resize handling through the real texture. Reuse successful tint checks, including the mGBA development build. Fix shared defects and verify changed paths.
 
 Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
+
+Keep each screen index with its measured region. Skip only regions whose black and white references agree. Keep the last valid measurement if nothing is visible or a visible measurement fails. Exercise both windows, a resize and the combined layout after the change.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -50,4 +52,6 @@ Imported from c658f10: Partial. The OpenGL hook worked in selected cases.
 M4 RGB565 gameplay reproduced an incorrect success on a missing preset and failure on a good replacement. At 46aae50 OpenGL now acknowledges the completed frame. The Linux release build, Clippy and tests passed. Hardware confirmation of the change remains open.
 
 The arm64 library from 46aae50 rejected a missing preset on SameBoy and accepted the immediate replacement. In melonDS, both stacked screens showed a 192-cycle pattern at two output sizes. The pattern disappeared on both screens when disabled. See 7dfda6a for the M4 controls. Other layouts, workloads and matched cost remain open.
+
+Two separate OpenGL windows showed live game output but both preset changes failed on 4949e74. The hook rejected the placement because each window showed only one region of a shared texture.
 <!-- SECTION:NOTES:END -->
