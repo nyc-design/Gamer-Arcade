@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T01:16:53Z'
+updated_date: '2026-12-20T04:09:06Z'
 labels:
   - release
 dependencies: []
@@ -42,6 +42,8 @@ Windows will match shared allocations by adapter and resource identity. Track th
 For the user’s Windows latency priority, compare the existing adaptive setting on moving gameplay and 60 and 120 Hz Vulkan controls. Reuse video processor setup within the existing tracked surface lifetime. Preserve the source fence, explicit conversion settings and hardware-only checks. Retain only improvements that survive live comparison.
 
 Keep Media Foundation. Remove redundant GL context activations on completion polls while preserving timer, timeout, feedback, and fence ordering. Reuse validated conversion and adapter state without skipping GPU waits. Test the Windows renderer independently and compare the same Eden capture-to-send window when the PC is confirmed idle.
+
+The user approved the QEMU extension and isolated full runtime build on December 20. Wake the Windows main loop on Vulkan timeline, D3D11 conversion and encoder completion. Preserve the timer, GPU checks, feedback ordering and other platforms. Verify registration failure, race handling, reset and teardown. Test the ordered patches, build a full non-publishing candidate and compare the same RAM, game and delivery settings only when idle confirmation is current.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
