@@ -4,6 +4,21 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Windows native completion event, 2026-12-20
+
+With the Windows event registered, `75f9522` measured **15.29 ms median and 32.38 ms p95 from host capture to send** in seconds 30–90. The timer-only median was 2.32 ms higher on the same binaries. The event reduced the observed median but did not reach the 10 ms goal. Both runs sampled Windows system copies twice during this interval. These are diagnostics, not performance acceptance or controller-to-display measurements.
+
+The [unpublished full build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50586559454) passed the native event regression and worker tests. The private runner verified all 169 runtime files against the archive, then checked the loaded QEMU, renderer and process-scoped Vulkan driver. QEMU registered one event in the first run and none with `GAMER_DISABLE_GPU_WAKE=1`. Neither run logged a fallback. The restored Eden Vulkan save, 5,540,588 kB guest MemTotal, g11 image with the `edc9eda` VA driver, 2400×1504 HEVC stream at 60 Hz, normal pacing and disabled adaptive retrieval matched.
+
+| Poll mode | Timed / received | Seconds 30–90: samples, median / p95 (ms) | Seconds 230–300: samples, median / p95 (ms) | Whole run: median / p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Native event | 7,277 / 7,439 | 1,958, 15.29 / 32.38 | 973, 14.50 / 18.35 | 15.67 / 31.02 |
+| Timer only | 6,444 / 6,447 | 1,888, 17.61 / 40.92 | 1,010, 17.26 / 21.09 | 17.19 / 28.42 |
+
+Use the [same clock windows and percentiles](#windows-polling-and-delivery-trials-2026-12-20) as the earlier trials. Timings cover only pictures matched to host timing messages. In seconds 230–300 only the event run had QEMU alone in all 45 GPU samples. The control also sampled system copies and WebView2. As a secondary check, select the longest shared stretch in seconds 30–300 where each second has at least two GPU samples within two seconds on either side and all name only QEMU. In that interval (70–124 s), the event measured 15.72 / 37.50 ms over 1,593 timings versus 16.99 / 36.67 ms over 1,563 for the control. Neither this interval nor the whole session shows a consistent p95 improvement.
+
+Both streams used Wayland DMA-BUF, with no reported CPU path or conversion rejections. All 7,442 and 6,451 transfers reconciled through conversion, source release, hardware acceptance and retirement. HEVC decoding showed 33 and 44 sampled changes. The median reported new-picture rates were 15 and 14 per second. The disk guard reclaimed both measured sessions. A separate control boot failed during setup before measurement and lacked a package receipt, so its disk was retained.
+
 ## Windows polling and delivery trials, 2026-12-20
 
 The Windows renderer `bbcf580` avoids making a GL context current when no feedback or GL fence needs it. It reuses the adapter identity from the device probe. Neither change produced a clear latency improvement over `24e4f33`. The guest reported 5,540,588 kB of RAM on `bbcf580` versus 6,056,684 kB on `24e4f33`, so the renderer comparison is not controlled.
@@ -47,6 +62,18 @@ Punktfunk can defer collecting an encoded picture until the next submission. The
 Both `24e4f33` runs reported a median of 14 new pictures per second and zero repeats per second across reporting intervals. Both decoded HEVC recordings changed in 45 sampled transitions. The [direct video checks](../hosts/windows/runtime-build/README.md) reconciled 6,342 and 6,382 captures with conversion, source release, hardware acceptance and retirement. Neither run reported a conversion rejection or CPU path. These observations do not establish the hardware driver's internal operations, unique gameplay rate or input latency.
 
 The earlier `debc96a` Vulkan cube controls reported 60 new pictures per second with either setting at 60 Hz. At 120 Hz the median fell from 67 to 65 with adaptive retrieval off. Neither setting sustained 120. Do not infer a throughput improvement. The `24e4f33` run with adaptive retrieval off reported 15.13 / 27.46 ms to the same-machine receiver. The median was less than the host time, so the clock correction cannot support that comparison. Client decode and display were not measured.
+
+## Mac capture with padded rows, 2026-12-20
+
+The M4's native Punktfunk 0.49.0 host fitted a 2400×1504 request to 2314×1504. At that encoded size, the guest package at `faefa3d` repacked the input on the GPU even though all 6,104 NV12 submissions went directly to VideoToolbox. At 2304×1496, the same package sampled the input directly. The two runs matched the four native game checkpoints at each size. Guest clock movement exceeded 2 ms in both runs. These single runs do not establish end-to-end latency or native throughput parity.
+
+At 2304×1496 and 60 Hz, the local native stream took 9.956 ms at the median and 19.319 ms at p95 from capture to send. The guest at `faefa3d` took 8.440 ms and 9.323 ms respectively. The guest median was 1.516 ms lower and p95 was 9.996 ms lower over seconds 30–90. These timings predate the padded-row change.
+
+At `e292ed3`, [the Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) binds the visible width instead of including unused texels at the right edge. The M4 package build tested a 61-pixel rectangle backed by 64-texel rows. A framebuffer read verified the last pixel of the first row, the first pixel of the next row and the last pixel of the image. All four Vulkan modifier cases passed with Metal heaps and IOSurfaces in separate processes. All 16 pixel checks matched 3,904 pixels each. The signed package passed the polled and threaded video checks, all six ownership cases and the 1080p crop check.
+
+The `e292ed3` guest replay used a focused 2314×1504 output at 60 Hz with variable refresh disabled. The loaded OmacVM, renderer and KosmicKrisp matched the package. The shader sampled the IOSurface directly without repacking. All 3,234 NV12 submissions used encoder storage directly across five buffers. The renderer reported no CPU copies, failed binds or row conversion failures.
+
+All seven game checkpoints matched pixel for pixel after cropping 43 pixels from each side of the 2400×1504 references. The decoded 2314×1504 HEVC stream contained 96 distinct crops in 250 samples. The application exited zero. The session flushed, unmounted and stopped, and the disk guard reclaimed the trial disk. This replay verified the transfer path, not a latency improvement.
 
 ## Mac bitrate encoder latency, 2026-12-19
 
