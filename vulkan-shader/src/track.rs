@@ -184,11 +184,20 @@ pub struct Picture {
     /// Measurements still to make at once, without waiting for `probe_due`.
     pub probe_burst: u32,
     /// The screen to measure next, and the frame from which the next measurement is due.
-    pub probe_next: usize,
+    probe_next: usize,
     pub probe_due: u64,
 }
 
 impl Picture {
+    /// Returns the index and rectangle to measure from the picture's screen `areas`.
+    pub fn next_probe(&mut self, areas: &[Area]) -> Option<(usize, Area)> {
+        let screen = std::mem::take(&mut self.probe_next);
+        let area = *areas.get(screen)?;
+        // A hidden screen yields no measurement, so advance before reading the result.
+        self.probe_next = (screen + 1) % areas.len();
+        Some((screen, area))
+    }
+
     /// A picture that a composition pass of `frame` was first seen to sample.
     fn new(image: vk::Image, layout: vk::ImageLayout, frame: u64) -> Self {
         Self {
@@ -263,7 +272,6 @@ impl Picture {
         }
         let count = areas_of(extent, native, placement.turn).1.len();
         self.regions.resize(count, Vec::new());
-        self.probe_next = (index + 1) % count.max(1);
         let Some(regions) = self.regions.get_mut(index) else {
             return;
         };
@@ -1402,6 +1410,30 @@ mod tests {
         assert_eq!(picture.turn, Some(Turn::UPRIGHT));
         assert_eq!(parts(&picture), [area(0, 0, 1024, 512)]);
         assert!(picture.probe_burst > 0);
+    }
+
+    #[test]
+    fn a_hidden_first_screen_does_not_prevent_measuring_the_second() {
+        let mut picture = picture();
+        let extent = vk::Extent2D {
+            width: 256,
+            height: 386,
+        };
+        let native = Some((256, 192));
+        let (_, areas) = areas_of(extent, native, Turn::UPRIGHT);
+        let shown = placement((800, 600));
+
+        // Only the bottom screen is visible, so the top screen never yields a measurement.
+        assert_eq!(picture.next_probe(&areas), Some((0, areas[0])));
+        let (screen, area) = picture.next_probe(&areas).unwrap();
+        assert_eq!((screen, area), (1, areas[1]));
+        picture.measured(screen, area, shown, extent, native, 2);
+        assert_eq!(picture.next_probe(&areas), Some((0, areas[0])));
+        assert_eq!(picture.next_probe(&areas), Some((1, areas[1])));
+        assert_eq!(
+            picture.screens(extent, native).2,
+            [placement((256, 192)), shown]
+        );
     }
 
     #[test]

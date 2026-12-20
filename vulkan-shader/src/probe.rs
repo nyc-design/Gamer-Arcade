@@ -300,7 +300,6 @@ impl Device {
         let Some(picture) = state.pictures.get_mut(&view) else {
             return;
         };
-        let screen = picture.probe_next;
         // Whatever comes of this measurement, the next one waits its turn.
         picture.probe_due = frame + PROBE_INTERVAL + frame % 7;
         picture.probe_burst = picture.probe_burst.saturating_sub(1);
@@ -309,8 +308,7 @@ impl Device {
         };
         let turn = picture.turn.unwrap_or(Turn::UPRIGHT);
         let (_, areas) = areas_of(extent, state.native, turn);
-        let Some(area) = areas.get(screen).copied() else {
-            picture.probe_next = 0;
+        let Some((screen, area)) = picture.next_probe(&areas) else {
             return;
         };
         let samples_picture = |draw: &&DrawCall| samples(draw, view);
@@ -640,12 +638,8 @@ impl Device {
                 pending.screen, extent.width, extent.height, pending.view
             );
         }
-        match found {
-            Some((part, placement)) => {
-                let (screen, native) = (pending.screen, state.native);
-                picture.measured(screen, part, placement, extent, native, frame);
-            }
-            None => picture.probe_next = 0,
+        if let Some((part, placement)) = found {
+            picture.measured(pending.screen, part, placement, extent, state.native, frame);
         }
     }
 }
