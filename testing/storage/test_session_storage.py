@@ -1,5 +1,6 @@
 """Run the generated Linux session procedures against isolated state."""
 
+from contextlib import ExitStack
 import hashlib
 import io
 import json
@@ -56,6 +57,10 @@ class SessionStorageTests(unittest.TestCase):
             reply = json.dumps(self.queue)
         elif 'vfs/stats' in command:
             reply = json.dumps(self.stats)
+        elif command[0] == 'grim':
+            Path(command[-1]).write_bytes(b'guest pixels')
+        elif command[0] == 'hyprctl' and 'monitors' in command:
+            reply = json.dumps([{'name': 'PF-0'}])
         elif command[0] == 'hyprctl':
             self.assertLessEqual(options['timeout'], 0.1)
             raise subprocess.TimeoutExpired(command, options['timeout'])
@@ -68,12 +73,14 @@ class SessionStorageTests(unittest.TestCase):
         self.output.seek(0)
         self.output.truncate()
         script = PROCEDURES / 'dist' / f'{kind}.py'
-        if success:
-            runpy.run_path(str(script))
-        else:
-            with self.assertRaises(SystemExit) as failure:
+        # Each signed command runs in its own process. Release its locks at the same boundary here.
+        with ExitStack() as cleanup, patch('atexit.register', cleanup.callback):
+            if success:
                 runpy.run_path(str(script))
-            self.assertEqual(failure.exception.code, 1)
+            else:
+                with self.assertRaises(SystemExit) as failure:
+                    runpy.run_path(str(script))
+                self.assertEqual(failure.exception.code, 1)
         marker = self.output.getvalue().splitlines()[-1]
         self.assertTrue(marker.startswith('::result:: '))
         result = json.loads(marker.split(' ', 1)[1])
@@ -177,6 +184,77 @@ class SessionStorageTests(unittest.TestCase):
     def test_stop_has_one_deadline_even_when_compositor_hangs(self):
         (self.session / 'work/emulator.json').write_text(json.dumps({'pid': os.getpid()}))
         self.assertEqual(self.invoke('stop', timeout_seconds=0.1)['status'], 'running')
+
+    def test_capture_survives_invalid_queue_and_same_second_retries(self):
+        self.queue = {'queue': [{'name': None, 'id': 3, 'uploading': False}]}
+        with patch('time.strftime', return_value='same-second'):
+            first = self.invoke('action', action='screenshot')['file']
+            self.assertIn('upload_deferred', self.output.getvalue())
+            second = self.invoke('action', action='screenshot')['file']
+        self.assertNotEqual(first, second)
+        for capture in (first, second):
+            self.assertEqual((self.session / 'mount' / capture).read_bytes(), b'guest pixels')
+        self.invoke('flush', False)
+
+    def test_concurrent_storage_does_not_grant_control_of_another_desktop(self):
+        (self.state / 'sessions/two/work').mkdir(parents=True)
+        self.invoke('action', action='screenshot')
+        with patch.dict(os.environ, GAMER_SESSION_ID='two'):
+            self.invoke('action', False, action='screenshot')
+            self.invoke('apply', False, pad={})
+            self.invoke('stream', False)
+            self.invoke('launch', False, argv=['unused'])
+            self.invoke('flush')
+        self.invoke('unmount')
+        with patch.dict(os.environ, GAMER_SESSION_ID='two'):
+            self.invoke('action', action='screenshot')
+
+    def test_unmount_cannot_release_an_active_desktop(self):
+        library = runpy.run_path(str(PROCEDURES / 'gamer_lib.py'))
+        with ExitStack() as cleanup, patch('atexit.register', cleanup.callback):
+            library['desktop_session']()
+            self.invoke('unmount', False, discard_pending=True)
+            self.assertEqual(self.requests, [])
+        self.invoke('unmount')
+        self.assertFalse(self.session.exists())
+
+    def test_stop_reports_only_the_new_game_window_and_never_answers_for_the_player(self):
+        pid = os.getpid()
+        (self.session / 'work/emulator.json').write_text(json.dumps({'pid': pid}))
+        game = dict(pid=pid, address='0x1', title='Game')
+        dialog = dict(pid=pid, address='0x2', title='Quit?')
+        foreign = dict(pid=1, address='0x3', title='Other')
+        replies = [json.dumps([game]), '', json.dumps([game, dialog, foreign])]
+        with patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], 0, reply, '') for reply in replies]) as calls, \
+                patch('time.sleep'), patch('time.monotonic', side_effect=lambda: float(calls.call_count >= 3)):
+            self.assertEqual(self.invoke('stop', timeout_seconds=1)['status'], 'running')
+        self.assertIn('window_opened', self.output.getvalue())
+        self.assertIn('0x2', self.output.getvalue())
+        self.assertNotIn('0x3', self.output.getvalue())
+        self.assertIn('window.close', calls.call_args_list[1].args[0][-1])
+        self.assertEqual(calls.call_count, 3)
+
+    def test_shortcut_targets_the_reported_address_and_refuses_a_stale_selection(self):
+        window = {'address': '0x123', 'mapped': True}
+        replies = [json.dumps([window]), 'ok', '[]']
+        with patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], 0, reply, '') for reply in replies]) as calls:
+            self.invoke('action', action='shortcut', key='Return', window='0x123')
+            self.invoke('action', False, action='shortcut', key='Return', window='0x123')
+        self.assertIn('address:0x123', calls.call_args_list[1].args[0][-1])
+        self.assertEqual(calls.call_count, 3)
+
+    def test_shader_rejection_or_pending_change_is_not_applied(self):
+        runtime = self.state / 'runtime'
+        controls = runtime / 'gamer-shader'
+        controls.mkdir(parents=True)
+        (controls / 'game.sock').touch()
+        with patch.dict(os.environ, XDG_RUNTIME_DIR=str(runtime)), patch('socket.socket') as client:
+            connection = client.return_value.__enter__.return_value
+            for reply in ({'ok': False, 'applied': True}, {'ok': True, 'applied': False}, {}, None):
+                connection.makefile.return_value.readline.return_value = json.dumps(reply)
+                self.invoke('apply', False, appearance={'enabled': False})
+            connection.makefile.return_value.readline.return_value = json.dumps({'ok': True, 'applied': True})
+            self.assertEqual(self.invoke('apply', appearance={'enabled': False})['status'], 'applied')
 
     def test_unknown_queue_or_cache_preserves_save_for_retry(self):
         save = self.session / 'cache/save'

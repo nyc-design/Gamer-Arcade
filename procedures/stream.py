@@ -11,7 +11,7 @@ import re
 
 from gamer_lib import *
 
-values = parameters()
+values, current = parameters(), desktop_session()
 if systemctl("is-active", "--quiet", "punktfunk-host.service", check=False).returncode != 0:
     fail("Punktfunk is not running")
 armed = run("punktfunk-host", "ctl", "pair", "arm", "--ttl", str(values.get("pairing_seconds", 600)), check=False)

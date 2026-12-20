@@ -10,18 +10,20 @@ A tool goes into the image when it needs root, a system service or a device rule
 |---|---|---|---|
 | Controller mapping | Gamer pad broker (`image/rootfs/usr/lib/gamer/gamer-pad-broker`), a system service | `apply` with `pad` | `testing/pad-broker/run.py` passed [20 checks with a client pad](arcade-status.md#virtual-gamepads-2026-12-17). |
 | Hotkeys from the pad | The same broker: a modifier button plus a button presses a key or runs a command | `apply` with `pad` | Same test |
-| A key pressed from the web app | Hyprland's `send_shortcut` dispatcher. The image configures Hyprland in Lua, so it is called as `hl.dispatch(hl.dsp.send_shortcut({...}))` | `action` with `shortcut` | The call returns without an error. Whether the key arrives in the window has not been checked. |
+| A key pressed from the web app | Hyprland's `send_shortcut` dispatcher. The image configures Hyprland in Lua, so it is called as `hl.dispatch(hl.dsp.send_shortcut({...}))` | `action` with `shortcut` | A signed shortcut to the quit dialog closed a real game without cancellation. |
 | Shaders, and bezels that are shader presets | The image's Vulkan shader layer or OpenGL shader hook, both with librashader, changed during play through a control socket | `launch` with `appearance`, `apply` with `appearance` | `launch` started `vkcube` with a scanline preset; `apply` replaced the preset and then switched the pass off, and the answer's state confirmed each; that test ran with vkSlang, which the Vulkan shader layer replaced on 2026-12-15, and has not been repeated. An emulator launched without an appearance cannot get one during play, because the control socket is opened only for a launch with an appearance. |
 | Screenshot | `grim -o <output>` | `action` with `screenshot` | A PNG arrived in `outputs/captures/` |
-| Replay buffer and clips | wf-recorder and ffmpeg, run by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 2400x1504 HEVC file with AAC sound from the wrapper. See the cost below. The run through the two procedures used the earlier wl-screenrec wrapper. |
+| Replay buffer and clips | wf-recorder and ffmpeg, run by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 2400x1504 HEVC file with AAC sound from the wrapper. See the cost below. Two signed saves with the updated wrapper produced 1600x1000 clips that decoded through the last frame. |
 | Windows and displays | `image/rootfs/usr/lib/gamer/gamer-screens`, which calls Hyprland's window dispatchers; Punktfunk creates one screen per connected device | `action` with `list_windows` and `place_window`; a pad hotkey; the `gamer-screens` service | With two headless screens named like Punktfunk's and two vkcube windows: the service moved the spare window to the new screen, and a window went to the left half, the right half and fullscreen on each screen (`testing/screens/run.sh`, 11 checks). Not tested with two real devices or with an emulator. |
-| Stopping the emulator | Hyprland's `window.close` dispatcher | `stop` | A vkcube that `launch` started exited when `stop` closed its window. Not tested with an emulator that asks before it quits. |
+| Stopping the emulator | Hyprland's `window.close` dispatcher | `stop` | A vkcube exited directly. A game that asked first exited after an explicit shortcut to its new window. |
 | Sound | `wpctl` on the default sink | `apply` with `audio` | The commands work on a sink. Not tested during a stream: the session has no sink until a device connects, and whether Punktfunk's sound follows the sink's volume is unknown. |
 | Audio volume and routing | `wpctl`, PipeWire | Not written | Not tested |
 | In-game clock | libfaketime, or the emulator's own clock setting | The launch environment | Not tested |
 | Performance overlay | MangoHud | Not in the image | Not tested. See below. |
 
-The two procedures were run by hand in the guest, with a local folder in place of the session mount. They have not run through the agent.
+The table records the initial checks. See [live session actions](arcade-status.md#live-session-actions-and-restart-2026-12-20) for the later signed agent checks with a real game. Each guest has one desktop. While one session owns it, other sessions can recover storage but cannot control the display, input, shader or recorder.
+
+`stop` reports `window_opened` progress for each new window of the closing game. The player can answer a prompt with `action` using `shortcut`, the reported `window` address and the chosen `key`. `stop` never guesses an answer. Without a response, the original deadline still applies.
 
 ## Controller mapping and hotkeys
 
@@ -61,7 +63,7 @@ Each run is 36 to 40 seconds with the recorder on for about 20 of them, so a num
 
 **wf-recorder is the choice.** At the stream's own size it does not move the median. Its 95th percentile was at or above the top of the range without a recorder in every run, so there is probably a cost of a few milliseconds on the slowest frames; these short runs cannot say how large. wl-screenrec costs about 5 ms at the median at this size, whatever its settings, and matches wf-recorder only when it shrinks the picture. Why the two differ was not found.
 
-wf-recorder has no replay buffer of its own, so `gamer-replay` builds one. wf-recorder writes its encoded video into a pipe, and ffmpeg copies it, without encoding again, into a ring of 2-second files in memory. A save joins the newest files into one MP4, again without encoding. Recording does not stop for a save: two saves 2 seconds apart gave files of 16.9 and 18.6 seconds, both 2400x1504 HEVC with AAC sound. Thirty seconds at this size is about 27 MB of memory.
+wf-recorder has no replay buffer of its own, so `gamer-replay` builds one. wf-recorder writes hardware HEVC packets into a Matroska pipe. FFmpeg copies the packets into a ring of roughly two-second files in memory. On a save, the recorder waits for the current segment to close and joins the completed files from FFmpeg's list without re-encoding. The clip duration depends on keyframe spacing. Recording continues during the save. In the original test, two saves 2 seconds apart gave files of 16.9 and 18.6 seconds, both 2400x1504 HEVC with AAC sound. Thirty seconds at this size is about 27 MB of memory.
 
 **wl-screenrec** has a replay buffer built in and was the first choice for that reason, with the picture shrunk to hide its cost. It was dropped on 2026-12-14 when the user asked for recording at the stream's own size.
 
