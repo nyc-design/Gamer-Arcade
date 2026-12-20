@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T16:58:19Z'
+updated_date: '2026-12-20T17:02:00Z'
 labels:
   - release
 dependencies: []
@@ -14,6 +14,8 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
   - https://github.com/nyc-design/Gamer-Arcade/pull/90
   - https://github.com/nyc-design/Gamer-Arcade/pull/92
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/292e5ff/docs/evidence-through-image-19.md#shader-presets-by-emulator
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -65,4 +67,6 @@ On branch task-9-dual-screens, 93d851b records restored Azahar gameplay on both 
 The Mac is released. Branch task-9-dual-screens at 3cc151b records the interactive split-window and combined-window checks and Azahar results. The output resize exposed a separate placement issue. Reducing output size left both floating windows at their original dimensions until the existing left and right actions were reapplied. Shader placement then matched both resized game regions. No performance claims. Coordinate the PR slot with the user while draft 85 is open.
 
 PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
+
+Reconciled at 292e5ff. Reuse the December 16 image 19 tint matrix, December 17 corrected profiles, the E02 development build, E06 and E08 layouts, and E19 core checks in the evidence log. E01 SameBoy, E04 Dolphin, E11 Ryujinx, E13 PCSX2 and ARMSX2, E15 PPSSPP, E17 Flycast and E18 ares have placement evidence, not complete gameplay transition or timing coverage. E12 DuckStation has corrected Mac evidence; the later Windows Vulkan black capture is separate TASK-24. E05 Cemu and E10 Eden have partial Windows Vulkan tint evidence, not matched gameplay transitions. Keep E03 plugin differences, E07 missing ARM package, E09 separate Citra, E14 RPCS3 and E16 Vita3K setup gaps separate from shader failures. TASK-30 owns matched timing. Do not repeat passing combinations.
 <!-- SECTION:NOTES:END -->
