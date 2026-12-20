@@ -14,7 +14,7 @@ A tool goes into the image when it needs root, a system service or a device rule
 | Shaders, and bezels that are shader presets | The image's Vulkan shader layer or OpenGL shader hook, both with librashader, changed during play through a control socket | `launch` with `appearance`, `apply` with `appearance` | `launch` started `vkcube` with a scanline preset; `apply` replaced the preset and then switched the pass off, and the answer's state confirmed each; that test ran with vkSlang, which the Vulkan shader layer replaced on 2026-12-15, and has not been repeated. An emulator launched without an appearance cannot get one during play, because the control socket is opened only for a launch with an appearance. |
 | Screenshot | `grim -o <output>` | `action` with `screenshot` | A PNG arrived in `outputs/captures/` |
 | Replay buffer and clips | wf-recorder and ffmpeg, run by `image/rootfs/usr/lib/gamer/gamer-replay` | `apply` with `replay_seconds`, `action` with `save_replay` | A 2400x1504 HEVC file with AAC sound from the wrapper. See the cost below. Two signed saves with the updated wrapper produced 1600x1000 clips that decoded through the last frame. |
-| Windows and displays | `image/rootfs/usr/lib/gamer/gamer-screens`, which calls Hyprland's window dispatchers; Punktfunk creates one screen per connected device | `action` with `list_windows` and `place_window`; a pad hotkey; the `gamer-screens` service | With two headless screens named like Punktfunk's and two vkcube windows: the service moved the spare window to the new screen, and a window went to the left half, the right half and fullscreen on each screen (`testing/screens/run.sh`, 11 checks). Not tested with two real devices or with an emulator. |
+| Windows and displays | `image/rootfs/usr/lib/gamer/gamer-screens`, which calls Hyprland's window dispatchers; Punktfunk creates one screen per connected device | `action` with `list_windows` and `place_window`; a pad hotkey; the `gamer-screens` service | The [M4 guest passed 21 checks](arcade-status.md#output-resize-placement-2026-12-20) with two headless screens and two `vkcube` windows. The checks cover placement, disconnect, reconnect and resolution changes, not two physical devices or sound. |
 | Stopping the emulator | Hyprland's `window.close` dispatcher | `stop` | A vkcube exited directly. A game that asked first exited after an explicit shortcut to its new window. |
 | Sound | `wpctl` on the default sink | `apply` with `audio` | The commands work on a sink. Not tested during a stream: the session has no sink until a device connects, and whether Punktfunk's sound follows the sink's volume is unknown. |
 | Audio volume and routing | `wpctl`, PipeWire | Not written | Not tested |
@@ -88,13 +88,12 @@ Arch has a MangoHud package for x86-64, and Arch Linux ARM has none; the AUR has
 
 Gamer does not know which window of an emulator is which, and it has no rule for any emulator. Punktfunk gives every connected device its own screen. `gamer-screens` adds two things on top.
 
-**One best effort, then the user decides.** The `gamer-screens` service listens to Hyprland's events and acts only when a device connects or disconnects, or a window opens:
+**Automatic placement.** The `gamer-screens` service listens for changes to screens and windows in Hyprland:
 
 - A screen with no window gets one spare window from a screen that has several, fullscreen.
 - A window that opens alone on a screen is made fullscreen; `launch` places nothing itself.
 - A window that no screen shows, because its device disconnected, is moved to screen 0. Screen 0 goes back to tiling, so its window and the arriving one are side by side and the user sees both.
-
-After that the service leaves every window where the user puts it, with the mouse, a hotkey or the web app.
+- When a screen changes resolution, a floating window that exactly filled the left or right half keeps that side. The service leaves other sizes and positions alone. For example, if you resize the left window to 500×400, only the right window follows the next resolution change.
 
 **The user places any window on any screen.** `gamer-screens place --window <address|active> --screen <number|next> --layout <fullscreen|left|right>` does it. The web app uses the `action` procedure: `list_windows` returns the screens and windows for a picker, and `place_window` takes the user's choice. A pad hotkey runs the same command through the pad broker, for example `"hotkeys": {"BTN_TL": {"run": ["/usr/lib/gamer/gamer-screens", "place", "--window", "active", "--screen", "next"]}}`.
 
