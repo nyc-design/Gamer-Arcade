@@ -34,17 +34,12 @@ def game_sound():
     return f"{sink.stdout.strip()}.monitor" if sink.returncode == 0 and sink.stdout.strip() else None
 
 
-def save(ring, saved, seconds):
-    """Joins the newest files of the ring into one file in `saved`. Returns it, or None when the ring is empty."""
-    wanted = seconds // SEGMENT_SECONDS + 1  # the newest file is still being written and is short
-    segments = sorted(ring.glob("*.ts"), key=lambda file: file.stat().st_mtime)[-wanted:]
-    if not segments:
-        return None
-    listing = ring / "save.txt"
-    listing.write_text("".join(f"file '{segment}'\n" for segment in segments))
+def save(listing, saved):
+    """Join the completed segments in `listing` into an MP4 in `saved`. Return None if the join fails."""
+    # The open segment can end halfway through an HEVC packet even when ffmpeg accepts the join.
     target = saved / f"replay-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
     partial = saved / ".partial.mp4"
-    joined = subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listing),
+    joined = subprocess.run(["ffmpeg", "-loglevel", "error", "-xerror", "-y", "-f", "concat", "-i", str(listing),
                              "-c", "copy", "-tag:v", "hvc1", str(partial)])
     if joined.returncode != 0 or not partial.exists():
         return None
@@ -62,11 +57,13 @@ def main():
     saved.mkdir(parents=True, exist_ok=True)
     ring.mkdir(parents=True, exist_ok=True)
 
-    save_requested = False
+    listing = ring / "completed.ffconcat"
+    segment_count = (arguments.seconds + SEGMENT_SECONDS - 1) // SEGMENT_SECONDS
+    save_requested = None
 
     def request_save(*_):
         nonlocal save_requested
-        save_requested = True
+        save_requested = time.time_ns()
 
     signal.signal(signal.SIGUSR1, request_save)
     processes = []
@@ -81,21 +78,24 @@ def main():
     while True:
         output = stream_output()
         if output is None:
-            save_requested = False
+            save_requested = None
             time.sleep(1)
             continue
+        listing.unlink(missing_ok=True)
         for old in ring.glob("*.ts"):
             old.unlink()
         sound = game_sound()
+        # Direct MPEG-TS output can stop after two hardware HEVC packets. Matroska carries the packet boundaries to ffmpeg.
         recorder = subprocess.Popen(
             ["wf-recorder", "--output", output, "--framerate", "60", "--codec", "hevc_vaapi",
              "--device", "/dev/dri/renderD128", *([f"--audio={sound}"] if sound else []),
-             "--muxer", "mpegts", "--file", "pipe:1"],
+             "--muxer", "matroska", "--file", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        # Two files more than the time asked for, so the oldest one wanted is never being overwritten.
+        # Leave room for the open segment and two more while a save reads the completed files.
         writer = subprocess.Popen(
             ["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-c", "copy", "-f", "segment",
-             "-segment_time", str(SEGMENT_SECONDS), "-segment_wrap", str(arguments.seconds // SEGMENT_SECONDS + 3),
+             "-segment_time", str(SEGMENT_SECONDS), "-segment_wrap", str(segment_count + 3),
+             "-segment_list", str(listing), "-segment_list_type", "ffconcat", "-segment_list_size", str(segment_count),
              str(ring / "%03d.ts")],
             stdin=recorder.stdout)
         recorder.stdout.close()
@@ -103,14 +103,16 @@ def main():
         checked = time.monotonic()
         while recorder.poll() is None and writer.poll() is None:
             time.sleep(0.2)
-            if save_requested:
-                save_requested = False
-                print(f"saved {save(ring, saved, arguments.seconds)}", flush=True)
+            # Wait for the segment containing the player's request to close, not just the previous one.
+            if save_requested is not None and listing.exists() and listing.stat().st_mtime_ns > save_requested:
+                save_requested = None
+                print(f"saved {save(listing, saved)}", flush=True)
             # wf-recorder does not end by itself when the client disconnects and the output goes.
             if time.monotonic() - checked > 2:
                 checked = time.monotonic()
                 if stream_output() != output:
                     break
+        save_requested = None
         for process in processes:
             process.terminate()
             process.wait()
