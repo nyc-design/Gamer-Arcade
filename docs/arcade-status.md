@@ -19,7 +19,9 @@ The `24e4f33` default-delivery reference had 1,932 timings at 17.28 / 37.36 ms i
 
 The [transfer checks](../hosts/windows/runtime-build/README.md) reconciled all 6,745 and 6,452 captures through hardware acceptance and retirement with zero conversion rejections. Both sessions used Wayland DMA-BUF without a reported CPU path. The two HEVC recordings decoded with 38 and 44 sampled changes. Both sessions reported a median of 14 new pictures per second across reporting intervals. Neither receiver estimate is valid for controller-to-display timing.
 
-The pinned Windows QEMU `2ce303cf` polls the renderer on command processing and a one-millisecond timer while work remains. The test process loaded SDL and desktop OpenGL without a visible EGL module. QEMU does not subscribe to the renderer poll descriptor. The timer interval does not measure the actual delay before the guest receives a completed picture.
+The `bbcf580` trials used Windows QEMU `2ce303cf` without a subscription to the renderer poll descriptor. QEMU polled the renderer while processing commands and on a one-millisecond timer while work remained. The test process loaded SDL and desktop OpenGL without a visible EGL module. The timer interval does not measure the actual delay before the guest receives a completed picture.
+
+At `d066b9b`, the polled Windows renderer can wake QEMU after a Vulkan timeline update, D3D11 conversion or encoder output. The existing fence checks and timer remain active. The [isolated full build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50580393985) passed the Windows wake regression, worker checks, runtime smoke tests and source verification. Publication was disabled. The local ARM64 ThreadSanitizer process stopped at startup with an unexpected memory mapping. The same worker test passed under ThreadSanitizer in CI. The build does not establish a latency improvement. Compare normal delivery with and without `GAMER_DISABLE_GPU_WAKE=1` on the same binaries and guest memory allocation.
 
 ## Windows direct video and encoder latency, 2026-12-19
 
