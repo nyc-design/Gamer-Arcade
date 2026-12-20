@@ -3,9 +3,9 @@ id: TASK-55
 title: 'A17: Apply shaders to the actual OpenGL game texture'
 status: In Progress
 assignee:
-  - '@task-9-dual-screens'
+  - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T10:11:45Z'
+updated_date: '2026-12-20T16:58:19Z'
 labels:
   - session
 dependencies: []
@@ -13,6 +13,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L172
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
   - https://github.com/nyc-design/Gamer-Arcade/pull/90
+  - https://github.com/nyc-design/Gamer-Arcade/pull/92
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -44,6 +45,8 @@ Follow OpenGL picture selection and resize handling through the real texture. Re
 Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
 
 Keep each screen index with its measured region. Skip only regions whose black and white references agree. Keep the last valid measurement if nothing is visible or a visible measurement fails. Exercise both windows, a resize and the combined layout after the change.
+
+December 20 continuation from 292e5ff. Reuse existing shader placement and gameplay evidence by workload. Prioritize shared defects with a reproducible player-visible effect. Reuse PR #92 for the output resize issue. Keep missing fixtures and Windows-only checks separate. Use TASK-30 for matched performance only after correctness and idle authorization. No new streaming or benchmarking without approval.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
