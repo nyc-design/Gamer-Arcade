@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T19:06:41Z'
+updated_date: '2026-12-20T19:19:42Z'
 labels:
   - performance
 dependencies: []
@@ -47,4 +47,6 @@ Imported from c658f10: Open. Windows Dolphin GL recorded 59.74 plain and 56.09 w
 M4, December 20: The Azahar 2127.1 plain OpenGL launch with the limiter and VSync disabled aborted OmacVM before the first timing sample. The host assertion was in IOGPUMetalDeviceShmemPool dealloc during kk_alloc_pool_acquire. No appearance was requested. This is not evidence of a shader slowdown or proof of what triggered the host failure. Preserve the original crash evidence and exclude the launch from the comparison.
 
 December 20, 2026. Partial M4 local comparison only. The guarded normal-speed run used ee90c9c, the g10 image, e292ed3 runtime, and c1f1265 preset files. Azahar 2127.1 restored the same full save in separate profiles. Zink on Venus rendered 1920×1280 at 60 Hz. After warm-up, the guest repeated two left and two right inputs every four seconds. Paired start and end images confirmed movement and return. Each sample used 60 one-second Azahar status readings. With no hook, mean game FPS was 29.92 in each run and mean speed was 99.85, 99.83 and 99.85 percent. Median reported work times were 1.96, 1.87 and 2.02 ms. The disabled OpenGL hook gave 29.92 FPS twice at 99.82 and 99.83 percent, with median work times 2.14 and 2.12 ms. Exclude the third disabled run because the Mac switched to battery. Do not treat rounded capped readings or emulator work time as latency or uncapped headroom. No active preset cost or Vulkan timing was measured. Stop and cancellation, flush, unmount, shutdown and reclamation completed in the normal-speed trial. The earlier crashed guest disk was retained. Mac released. Resume only after a new idle AC confirmation. Finish one disabled OpenGL sample, three active OpenGL samples and all three Vulkan configurations. Address the host abort separately before uncapped scoring. Neither criterion is complete. There are no production changes.
+
+Crash follow-up: The packaged KosmicKrisp library matched the original hash. The pinned liminavm/mesa revision 544c046482 is still the head of limina-kk. Standalone M4 lifetime checks did not reproduce the abort with discarded recordings, completion feedback or concurrent recording and submission. The existing Vulkan two-subpass control forced allocator turnover and checked 4,096 pixels. Submitted, alternating and mostly discarded cases released 94, 94 and 95 allocators respectively with zero pixel mismatches. The failure therefore remains specific to conditions not isolated in the controls. Do not disable reclamation, reset active heaps or claim a fix. Next, check ownership at retirement on the original guest launch with an idle Mac on AC. No new benchmark was started.
 <!-- SECTION:NOTES:END -->
