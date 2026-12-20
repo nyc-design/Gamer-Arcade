@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T19:39:05Z'
+updated_date: '2026-12-20T20:28:37Z'
 labels:
   - release
 dependencies: []
@@ -60,6 +60,8 @@ The user approved implementing guest buffer reuse on December 20. Extend Mesa 00
 Check the Windows Venus control sockets before guest capture delivery. The pinned proxy sends commands and completion requests separately. Disable TCP coalescing on the local pair only. Verify both real Winsock endpoints in the worker test and preserve teardown and all fences. Compare the same guest and untimed renderer path after fresh idle confirmation. Reject the change if matched latency and tail results do not support it.
 
 Use the saved Windows conversion traces to target delays before Media Foundation. Test a single relative GPU scheduling step for the private D3D11 video device only when direct conversion starts. Verify the applied priority, retain existing ordering, and compare the same stream after idle confirmation. Reject if median, p95 or rendering throughput trade off against each other.
+
+Before another performance change, bound conversion completion against the normal renderer check on the Windows counter. Use a temporary opt-in observer in a private build. The observer must never retire work or wait on the streaming thread. Check held pictures separately and count inconclusive stalls. Review the observer logic before implementation and confirm an idle Windows window before testing.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
