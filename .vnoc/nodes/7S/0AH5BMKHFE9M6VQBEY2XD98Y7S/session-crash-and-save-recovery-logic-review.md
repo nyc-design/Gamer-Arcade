@@ -15,7 +15,7 @@ Checks approve the logic, not its implementation.
 - [x] [Unmount][unmount] keeps session data when cleanup cannot be verified. A completed session can release its packages without deleting saves from another session.
 
 [launch]: ../../../../procedures/launch.py#L32
-[stop]: ../../../../procedures/stop.py#L24
+[stop]: ../../../../procedures/stop.py#L27
 [flush]: ../../../../procedures/flush.py#L21
-[confirm]: ../../../../procedures/gamer_lib.py#L108
-[unmount]: ../../../../procedures/unmount.py#L19
+[confirm]: ../../../../procedures/gamer_lib.py#L140
+[unmount]: ../../../../procedures/unmount.py#L21

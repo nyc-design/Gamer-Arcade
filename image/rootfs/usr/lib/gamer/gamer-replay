@@ -87,7 +87,7 @@ def main():
         sound = game_sound()
         # Direct MPEG-TS output can stop after two hardware HEVC packets. Matroska carries the packet boundaries to ffmpeg.
         recorder = subprocess.Popen(
-            ["wf-recorder", "--output", output, "--framerate", "60", "--codec", "hevc_vaapi",
+            ["wf-recorder", "--output", output, "--framerate", "60", "--codec", "hevc_vaapi", "--codec-param", "g=60",
              "--device", "/dev/dri/renderD128", *([f"--audio={sound}"] if sound else []),
              "--muxer", "matroska", "--file", "pipe:1"],
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
