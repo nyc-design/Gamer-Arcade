@@ -1,0 +1,299 @@
+diff --git a/src/gamer_shared_image.h b/src/gamer_shared_image.h
+index 3a201e2..5fc1f05 100644
+--- a/src/gamer_shared_image.h
++++ b/src/gamer_shared_image.h
+@@ -11,6 +11,10 @@ struct gamer_shared_image {
+    uint32_t width, height;
+    bool bgra, released, failed;
+    uint64_t adapter, value, serial;
++   bool timed;
++   LONG imports, attachments, type_requests;
++   uint64_t producer_release;
++   LARGE_INTEGER producer_qpc;
+ };
+
+ extern SRWLOCK gamer_video_lock;
+diff --git a/src/venus/vkr_video_submit.h b/src/venus/vkr_video_submit.h
+index 678a8fa..8f0bcd1 100644
+--- a/src/venus/vkr_video_submit.h
++++ b/src/venus/vkr_video_submit.h
+@@ -106,6 +106,11 @@ done:
+          views[index]->video_last_signal = next[index];
+          images[index]->value = next[index];
+          images[index]->released = transfers->items[index].release;
++         /* Record submission, not GPU completion. A held picture keeps its original release. */
++         if (images[index]->timed && images[index]->released) {
++            images[index]->producer_release = next[index];
++            QueryPerformanceCounter(&images[index]->producer_qpc);
++         }
+       } else {
+          images[index]->failed = true;
+       }
+diff --git a/src/vrend/gamer_shared_image.c.inc b/src/vrend/gamer_shared_image.c.inc
+index db69b96..99e0fe9 100644
+--- a/src/vrend/gamer_shared_image.c.inc
++++ b/src/vrend/gamer_shared_image.c.inc
+@@ -45,6 +45,8 @@ struct gamer_shared_image *gamer_video_create_image(uint32_t width, uint32_t hei
+     image->height = height;
+     image->bgra = bgra;
+     image->serial = InterlockedIncrement64(&video_serial);
++    const char *trace = getenv("GAMER_DIRECT_VIDEO_TRACE");
++    image->timed = trace && !strcmp(trace, "timing");
+     const D3D11_TEXTURE2D_DESC desc = {
+         .Width = width, .Height = height, .MipLevels = 1, .ArraySize = 1,
+         .Format = bgra ? DXGI_FORMAT_B8G8R8A8_UNORM : DXGI_FORMAT_R8G8B8A8_UNORM,
+diff --git a/src/vrend/virgl_video_win32.c b/src/vrend/virgl_video_win32.c
+index ca3eaf4..8a788e6 100644
+--- a/src/vrend/virgl_video_win32.c
++++ b/src/vrend/virgl_video_win32.c
+@@ -4768,7 +4768,8 @@ static int encode_one_frame(struct virgl_video_codec *codec,
+         return -1;
+     if (codec->encode_worker && gamer_encode_wait_capacity(codec) != 0)
+         return -1;
+-    hr = gamer_submit_direct_video(codec, source, &in_sample);
++    uint64_t frame = 0;
++    hr = gamer_submit_direct_video(codec, source, &in_sample, &frame);
+     if (FAILED(hr)) {
+         virgl_error("video: missing or invalid direct encoder input 0x%lx\n", (unsigned long)hr);
+         return -1;
+@@ -4782,7 +4783,7 @@ static int encode_one_frame(struct virgl_video_codec *codec,
+     /* The worker finishes the frame; virgl_video_encode_poll() hands it back. */
+     if (codec->encode_worker)
+         return gamer_encode_queue(codec, in_sample,
+-                                  kf && codec->encoder_frame_count > 0, frame_start);
++                                  kf && codec->encoder_frame_count > 0, frame_start, frame);
+
+     /* Drop any residue from a prior call. */
+     codec->encoder_coded_size = 0;
+diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
+index 44260fa..5b3816d 100644
+--- a/src/vrend/virgl_video_win32_direct.h
++++ b/src/vrend/virgl_video_win32_direct.h
+@@ -48,14 +48,31 @@ struct gamer_tracked_sample {
+ static HRESULT (WINAPI *create_tracked_sample)(gamer_tracked_sample **);
+
+ static void direct_trace(const char *op, uint64_t frame, uint64_t adapter,
+-                         uint64_t source, uint64_t release, uint64_t texture, const char *reason)
++                         struct gamer_shared_image *source, uint64_t release, uint64_t texture, const char *reason)
+ {
+-    if (getenv("GAMER_DIRECT_VIDEO_TRACE"))
+-        virgl_info("direct-video {\"op\":\"%s\",\"frame\":%llu,\"adapter\":%llu,\"source\":%llu,"
+-                   "\"release\":%llu,\"texture\":%llu,\"reason\":\"%s\",\"format\":\"NV12\",\"hardware\":true}\n",
+-                   op, (unsigned long long)frame, (unsigned long long)adapter,
+-                   (unsigned long long)source, (unsigned long long)release,
+-                   (unsigned long long)texture, reason);
++    const char *trace = getenv("GAMER_DIRECT_VIDEO_TRACE");
++    if (!trace)
++        return;
++    char timing[256] = "";
++    if (!strcmp(trace, "timing")) {
++        LARGE_INTEGER now;
++        QueryPerformanceCounter(&now);
++        snprintf(timing, sizeof(timing), ",\"qpc\":%lld", (long long)now.QuadPart);
++        if (source && !strcmp(op, "capture")) {
++            size_t used = strlen(timing);
++            snprintf(timing + used, sizeof(timing) - used,
++                     ",\"producer_qpc\":%lld,\"producer_release\":%llu,\"imports\":%ld,\"attachments\":%ld,\"type_requests\":%ld",
++                     (long long)source->producer_qpc.QuadPart, (unsigned long long)source->producer_release,
++                     InterlockedCompareExchange(&source->imports, 0, 0),
++                     InterlockedCompareExchange(&source->attachments, 0, 0),
++                     InterlockedCompareExchange(&source->type_requests, 0, 0));
++        }
++    }
++    virgl_info("direct-video {\"op\":\"%s\",\"frame\":%llu,\"adapter\":%llu,\"source\":%llu,"
++               "\"release\":%llu,\"texture\":%llu,\"reason\":\"%s\",\"format\":\"NV12\",\"hardware\":true%s}\n",
++               op, (unsigned long long)frame, (unsigned long long)adapter,
++               (unsigned long long)(source ? source->serial : 0), (unsigned long long)release,
++               (unsigned long long)texture, reason, timing);
+ }
+
+ static void gamer_slot_release(struct gamer_video_slot *slot);
+@@ -346,7 +363,7 @@ gamer_convert_direct_video(struct virgl_video_codec *codec, struct virgl_video_b
+     slot->frame = InterlockedIncrement64(&direct_frame);
+     slot->adapter = adapter;
+     uint64_t release = source->value;
+-    direct_trace("capture", slot->frame, adapter, source->serial, release, 0, "");
++    direct_trace("capture", slot->frame, adapter, source, release, 0, "");
+
+     /* Order the GPU read after the producer signal and set progressive input, source crop, destination bounds, matrix and range explicitly. */
+     HRESULT hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
+@@ -372,11 +389,11 @@ gamer_convert_direct_video(struct virgl_video_codec *codec, struct virgl_video_b
+         slot->next_conversion = NULL;
+         *next_conversion = slot;
+         next_conversion = &slot->next_conversion;
+-        direct_trace("convert", slot->frame, adapter, source->serial, release, slot->serial, "");
++        direct_trace("convert", slot->frame, adapter, source, release, slot->serial, "");
+         ReleaseSRWLockExclusive(&conversion_lock);
+     } else {
+         source->failed = true;
+-        direct_trace("drop", slot->frame, adapter, source->serial, release, 0, "conversion failed");
++        direct_trace("drop", slot->frame, adapter, source, release, 0, "conversion failed");
+         InterlockedExchange(&slot->busy, 0);
+     }
+     ReleaseSRWLockExclusive(&gamer_video_lock);
+@@ -388,7 +405,7 @@ gamer_convert_direct_video(struct virgl_video_codec *codec, struct virgl_video_b
+ /* Wrap target's converted texture for submission to codec. The caller owns the returned sample. */
+ static HRESULT
+ gamer_submit_direct_video(struct virgl_video_codec *codec, struct virgl_video_buffer *target,
+-                          IMFSample **out_sample)
++                          IMFSample **out_sample, uint64_t *frame)
+ {
+     struct gamer_video_slot *slot = target->pending;
+     bool owned = false;
+@@ -427,6 +444,8 @@ gamer_submit_direct_video(struct virgl_video_codec *codec, struct virgl_video_bu
+     if (SUCCEEDED(hr)) hr = IMFSample_SetUnknown(sample, &direct_frame_key, (IUnknown *)&ticket->callback);
+     if (SUCCEEDED(hr)) hr = tracked->lpVtbl->SetAllocator(tracked, &ticket->callback, NULL);
+     if (SUCCEEDED(hr)) {
++        /* The tracked sample can release its slot before the encoder returns the coded picture. */
++        *frame = slot->frame;
+         target->pending = NULL;
+         gamer_slot_release(slot);
+         *out_sample = sample;
+diff --git a/src/vrend/virgl_video_win32_gpu_input.h b/src/vrend/virgl_video_win32_gpu_input.h
+index 29e571f..0ab913c 100644
+--- a/src/vrend/virgl_video_win32_gpu_input.h
++++ b/src/vrend/virgl_video_win32_gpu_input.h
+@@ -222,7 +222,9 @@ struct gamer_encode_job {
+     IMFSample *sample;
+     bool force_key_frame;
+     enum gamer_job_state state;
+-    LARGE_INTEGER queued_at;           /* then the time ProcessInput took it */
++    LARGE_INTEGER queued_at;           /* overwritten when the feeder takes the job */
++    uint64_t trace_frame;
++    LARGE_INTEGER encode_start, enqueued, output_event, output_ready;
+     uint8_t *coded;                    /* malloc'd; freed after hand-back */
+     unsigned coded_size;
+ };
+@@ -237,6 +239,7 @@ static struct {
+     unsigned head, count;
+     uint64_t queued_seq, completed_seq;
+     LARGE_INTEGER frequency;
++    bool timed;
+     /* Timing for the log line printed every 300 frames. */
+     unsigned stat_frames, stat_high_water;
+     double stat_main_ms, stat_wait_ms, stat_mft_ms, stat_mft_max_ms;
+@@ -261,6 +264,8 @@ static void gamer_encode_jobs_init(void)
+     InitializeCriticalSection(&g_encode_jobs.lock);
+     InitializeConditionVariable(&g_encode_jobs.changed);
+     QueryPerformanceFrequency(&g_encode_jobs.frequency);
++    const char *trace = getenv("GAMER_DIRECT_VIDEO_TRACE");
++    g_encode_jobs.timed = trace && !strcmp(trace, "timing");
+     g_encode_jobs.initialized = true;
+ }
+
+@@ -327,6 +332,9 @@ static void gamer_worker_output(struct virgl_video_codec *codec)
+ {
+     HRESULT hr;
+
++    LARGE_INTEGER output_event = {0};
++    if (g_encode_jobs.timed)
++        QueryPerformanceCounter(&output_event);
+     codec->encoder_coded_size = 0;
+     hr = gamer_process_one_output(codec);
+     EnterCriticalSection(&g_encode_jobs.lock);
+@@ -337,6 +345,10 @@ static void gamer_worker_output(struct virgl_video_codec *codec)
+     } else if (codec->encoder_coded_size) {
+         struct gamer_encode_job *job = gamer_oldest_job(codec, GAMER_JOB_IN_MFT);
+         if (job) {
++            if (job->trace_frame) {
++                job->output_event = output_event;
++                QueryPerformanceCounter(&job->output_ready);
++            }
+             double mft_ms = gamer_ms_since(job->queued_at);
+             g_encode_jobs.stat_mft_ms += mft_ms;
+             if (mft_ms > g_encode_jobs.stat_mft_max_ms)
+@@ -519,7 +531,7 @@ static int gamer_encode_wait_capacity(struct virgl_video_codec *codec)
+  * 0, or releases it and returns -1. frame_start is when vrend's thread began
+  * this frame, for the timing log. Runs on vrend's thread. */
+ static int gamer_encode_queue(struct virgl_video_codec *codec, IMFSample *sample,
+-                              bool force_key_frame, LARGE_INTEGER frame_start)
++                              bool force_key_frame, LARGE_INTEGER frame_start, uint64_t frame)
+ {
+     struct gamer_encode_job *job;
+
+@@ -537,6 +549,11 @@ static int gamer_encode_queue(struct virgl_video_codec *codec, IMFSample *sample
+     job->force_key_frame = force_key_frame;
+     job->state = GAMER_JOB_QUEUED;
+     QueryPerformanceCounter(&job->queued_at);
++    if (g_encode_jobs.timed) {
++        job->trace_frame = frame;
++        job->encode_start = frame_start;
++        job->enqueued = job->queued_at;
++    }
+     codec->encode_in_flight++;
+     codec->encoder_frame_count++;
+     if (codec->encode_in_flight > g_encode_jobs.stat_high_water)
+@@ -658,6 +675,9 @@ void virgl_video_encode_poll(void (*prepare_output)(void))
+             const void *bufs[1] = { taken.coded };
+             const unsigned sizes[1] = { taken.coded_size };
+             struct virgl_video_dma_buf dmabuf;
++            LARGE_INTEGER polled = {0};
++            if (taken.trace_frame)
++                QueryPerformanceCounter(&polled);
+
+             /* QEMU may have switched GL contexts. Only the feedback callback needs GL, never a pending job. */
+             if (prepare_output) {
+@@ -667,6 +687,18 @@ void virgl_video_encode_poll(void (*prepare_output)(void))
+             memset(&dmabuf, 0, sizeof(dmabuf));
+             g_vid.callbacks->encode_completed(taken.codec, &dmabuf, NULL,
+                     taken.state == GAMER_JOB_DONE ? 1 : 0, bufs, sizes);
++            /* Only the local copy still identifies this job once the queue lock is released. */
++            if (taken.trace_frame && taken.state == GAMER_JOB_DONE) {
++                LARGE_INTEGER feedback;
++                QueryPerformanceCounter(&feedback);
++                virgl_info("direct-video {\"op\":\"timing\",\"frame\":%llu,\"frequency\":%lld,"
++                           "\"encode_start\":%lld,\"enqueued\":%lld,\"dequeued\":%lld,"
++                           "\"output_event\":%lld,\"output_ready\":%lld,\"polled\":%lld,\"feedback\":%lld}\n",
++                           (unsigned long long)taken.trace_frame, (long long)g_encode_jobs.frequency.QuadPart,
++                           (long long)taken.encode_start.QuadPart, (long long)taken.enqueued.QuadPart,
++                           (long long)taken.queued_at.QuadPart, (long long)taken.output_event.QuadPart,
++                           (long long)taken.output_ready.QuadPart, (long long)polled.QuadPart, (long long)feedback.QuadPart);
++            }
+         }
+         free(taken.coded);
+
+diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
+index d20c4cc..7eb609d 100644
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -13550,6 +13550,11 @@ void vrend_renderer_attach_res_ctx(struct vrend_context *ctx,
+       return;
+    }
+
++#ifdef _WIN32
++   struct gamer_shared_image *image = ((struct vrend_resource *)res->pipe_resource)->video_source;
++   if (image && image->timed)
++      InterlockedIncrement(&image->attachments);
++#endif
+    vrend_ctx_resource_insert(ctx->res_hash,
+                              res->res_id,
+                              (struct vrend_resource *)res->pipe_resource);
+@@ -13864,8 +13869,14 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+
+    /* either a bad res_id or the resource is already typed */
+    if (!res) {
+-      if (vrend_renderer_ctx_res_lookup(ctx, res_id))
++      struct vrend_resource *existing = vrend_renderer_ctx_res_lookup(ctx, res_id);
++      if (existing) {
++#ifdef _WIN32
++         if (existing->video_source && existing->video_source->timed)
++            InterlockedIncrement(&existing->video_source->type_requests);
++#endif
+          return 0;
++      }
+
+       vrend_report_context_error(ctx, VIRGL_ERROR_CTX_ILLEGAL_RESOURCE, res_id);
+       return EINVAL;
+@@ -14019,6 +14030,12 @@ vrend_renderer_pipe_resource_set_type(struct vrend_context *ctx,
+          glImportMemoryWin32HandleEXT(mem_object, res->map_size,
+                                       gr->video_source ? GL_HANDLE_TYPE_D3D11_IMAGE_EXT : GL_HANDLE_TYPE_OPAQUE_WIN32_EXT,
+                                       dup_handle);
++         /* The first attachment deferred typing. Later attachments can reuse this GL view. */
++         if (gr->video_source && gr->video_source->timed) {
++            InterlockedIncrement(&gr->video_source->imports);
++            InterlockedIncrement(&gr->video_source->attachments);
++            InterlockedIncrement(&gr->video_source->type_requests);
++         }
+          os_close_fd(fd);
+ #else
+          if (!has_feature(feat_memory_object_fd)) {

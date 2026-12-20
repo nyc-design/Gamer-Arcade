@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import statistics
 import subprocess
 import tempfile
 
@@ -37,6 +38,41 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
             'adapter != source->adapter' not in conversion):
         raise ValueError('Conversion must check the capture adapter against the probed device')
 
+    # The normal lifetime trace must remain readable without opting in to per-frame timing.
+    trace = direct.index('static void direct_trace(')
+    compile_and_run(host, r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+typedef struct { long long QuadPart; } LARGE_INTEGER;
+struct gamer_shared_image {
+    uint64_t serial, producer_release;
+    LARGE_INTEGER producer_qpc;
+    long imports, attachments, type_requests;
+};
+static char message[512];
+static const char *mode;
+#define getenv(name) mode
+#define QueryPerformanceCounter(stamp) ((stamp)->QuadPart = 100)
+#define InterlockedCompareExchange(value, exchange, comparand) (*(value))
+#define virgl_info(...) snprintf(message, sizeof(message), __VA_ARGS__)
+''' + direct[trace:direct.index('\n}', trace) + 2] + r'''
+int main(void) {
+    struct gamer_shared_image source = {11, 7, {90}, 1, 4, 3};
+    direct_trace("capture", 1, 2, &source, 7, 0, "");
+    assert(!message[0]);
+    mode = "1";
+    direct_trace("capture", 1, 2, &source, 7, 0, "");
+    assert(strstr(message, "\"source\":11,") && !strstr(message, "qpc"));
+    mode = "timing";
+    direct_trace("capture", 1, 2, &source, 7, 0, "");
+    assert(strstr(message, "\"qpc\":100,\"producer_qpc\":90,\"producer_release\":7,"
+                           "\"imports\":1,\"attachments\":4,\"type_requests\":3}\n"));
+    direct_trace("source_done", 1, 2, NULL, 0, 5, "");
+    assert(strstr(message, "\"qpc\":100}") && !strstr(message, "imports"));
+}
+''')
     # Polling an unfinished job needs no GL context. Feedback needs one activation per batch, before the first callback.
     encoder = (host / 'vrend/virgl_video_win32_gpu_input.h').read_text()
     queue = encoder[encoder.index('#define GAMER_ENCODE_JOBS'):encoder.index('} g_encode_jobs;') + len('} g_encode_jobs;')]
@@ -48,15 +84,20 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-typedef int CRITICAL_SECTION, CONDITION_VARIABLE, LARGE_INTEGER, IMFSample;
+#include <stdio.h>
+typedef int CRITICAL_SECTION, CONDITION_VARIABLE, IMFSample;
+typedef struct { long long QuadPart; } LARGE_INTEGER;
+static long long counter = 70;
+#define QueryPerformanceCounter(stamp) ((stamp)->QuadPart = ++counter)
 struct virgl_video_codec { int id; } codec;
 struct virgl_video_dma_buf { int unused; };
 #define EnterCriticalSection(lock) assert(++*(lock) == 1)
 #define LeaveCriticalSection(lock) assert(--*(lock) == 0)
 #define WakeAllConditionVariable(condition) ((void)0)
-#define virgl_info(...) ((void)0)
+static char message[512];
+#define virgl_info(...) snprintf(message, sizeof(message), __VA_ARGS__)
 #define virgl_error(...) ((void)0)
-#define gamer_ms_since(start) (start)
+#define gamer_ms_since(start) ((start).QuadPart)
 #define gamer_break_codec_locked(codec) abort()
 ''' + queue + encoder[lookup:encoder.index('\n}', lookup) + 2] + r'''
 static unsigned activations, callbacks;
@@ -78,13 +119,18 @@ static struct { struct callbacks *callbacks; } g_vid = {&hooks};
 int main(void) {
     g_encode_jobs.initialized = true;
     g_encode_jobs.count = 2;
-    *gamer_job_at(0) = (struct gamer_encode_job){.seq=1, .codec=&codec, .state=GAMER_JOB_IN_MFT};
+    g_encode_jobs.frequency.QuadPart = 1000;
+    *gamer_job_at(0) = (struct gamer_encode_job){.seq=1, .codec=&codec, .state=GAMER_JOB_IN_MFT,
+        .trace_frame=48, .encode_start={20}, .enqueued={30}, .queued_at={40}, .output_event={50}, .output_ready={60}};
     *gamer_job_at(1) = (struct gamer_encode_job){.seq=2, .codec=&codec, .state=GAMER_JOB_FAILED};
     virgl_video_encode_poll(prepare);
     assert(!activations && !callbacks && !g_encode_jobs.completed_seq);
     gamer_job_at(0)->state = GAMER_JOB_DONE;
     virgl_video_encode_poll(prepare);
     assert(activations == 1 && callbacks == 2 && g_encode_jobs.completed_seq == 2);
+    assert(!strcmp(message, "direct-video {\"op\":\"timing\",\"frame\":48,\"frequency\":1000,"
+                   "\"encode_start\":20,\"enqueued\":30,\"dequeued\":40,\"output_event\":50,"
+                   "\"output_ready\":60,\"polled\":71,\"feedback\":72}\n"));
     virgl_video_encode_poll(prepare);
     assert(activations == 1 && !g_encode_jobs.count && !g_encode_jobs.lock);
 }
@@ -251,8 +297,10 @@ def compile_and_run(root: Path, program: str) -> None:
 
 
 # IMPLEMENTED: check_frames
-def check_frames(events: Path) -> None:
-    """Check the complete sequence of observed capture and encode operations in events."""
+def check_frames(events: Path, require_timings: bool = False) -> None:
+    """Validate events and reject untimed sessions when require_timings is set."""
+    captures = {}
+    timings = {}
     active = {}
     sources = {}
     outputs = {}
@@ -265,6 +313,12 @@ def check_frames(events: Path) -> None:
             frame = event['frame']
             operation = event['op']
             error = ValueError(f'Invalid {operation} for frame {frame} at line {number}')
+            # Feedback and tracked-sample retirement are independent. Neither can release the other's obligation.
+            if operation == 'timing':
+                if frame in timings or frame not in seen:
+                    raise error
+                timings[frame] = event
+                continue
             # Match the capture allocation, adapter and producer release to the actual video processor input, not just a frame number.
             if operation == 'capture':
                 key = (event['adapter'], event['source'])
@@ -275,6 +329,8 @@ def check_frames(events: Path) -> None:
                 sources[key] = frame
                 releases[key] = event['release']
                 active[frame] = event
+                if 'qpc' in event:
+                    captures[frame] = event | {'capture': event['qpc']}
                 continue
             if frame not in active:
                 raise error
@@ -313,11 +369,77 @@ def check_frames(events: Path) -> None:
                 del active[frame]
             else:
                 raise error
+            if frame in captures:
+                if operation == 'drop':
+                    del captures[frame]
+                else:
+                    captures[frame][operation] = event.get('qpc')
             capture['op'] = operation
 
     # Reject missing or duplicate outcomes, unexplained drops and outstanding references after stream teardown.
     if active or outputs or sources or submitted < 2:
         raise ValueError('Incomplete direct video trace or fewer than two submissions')
+    if require_timings or captures or timings:
+        if len(captures) != submitted:
+            raise ValueError('Missing Windows capture timestamps')
+        report_timings(captures, timings)
+
+
+# IMPLEMENTED: report_timings
+def report_timings(captures: dict, timings: dict) -> None:
+    """Report Windows renderer intervals for accepted captures and their asynchronous job timings."""
+    # Require one completed job per accepted frame, even if the encoder returned its texture before output arrived.
+    if captures.keys() != timings.keys():
+        raise ValueError('Missing or unexpected encoder feedback')
+    frequency = next(iter(timings.values())).get('frequency')
+    if type(frequency) is not int or frequency <= 0:
+        raise ValueError('Invalid performance counter frequency')
+
+    # Check clock frequency, counter ordering and per-source reuse before reporting any intervals.
+    stages = ('producer_qpc', 'capture', 'convert', 'source_done', 'encode_start', 'enqueued', 'dequeued',
+              'output_event', 'output_ready', 'polled', 'feedback')
+    intervals = {pair: [] for pair in zip(stages, stages[1:])}
+    intervals['dequeued', 'accepted'] = []
+    counters = ('imports', 'attachments', 'type_requests')
+    previous = {}
+    changes = dict.fromkeys(counters, 0)
+    for frame, capture in captures.items():
+        job = timings[frame]
+        if type(job.get('frequency')) is not int or job['frequency'] != frequency:
+            raise ValueError(f'Clock changed at frame {frame}')
+        ticks = {name: capture.get(name) for name in (*stages[:4], 'accepted')}
+        ticks.update({name: job.get(name) for name in stages[4:]})
+        if any(type(tick) is not int or tick <= 0 for tick in ticks.values()):
+            raise ValueError(f'Invalid Windows timeline for frame {frame}')
+        key = capture['adapter'], capture['source']
+        producer = capture.get('producer_release')
+        if type(producer) is not int or not 0 < producer <= capture['release']:
+            raise ValueError(f'Invalid producer release for frame {frame}')
+        if key in previous and producer <= previous[key]['release'] and (
+                producer != previous[key]['producer_release'] or ticks['producer_qpc'] != previous[key]['producer_qpc']):
+            raise ValueError(f'Inconsistent held picture for frame {frame}')
+        for (start, end), values in intervals.items():
+            if ticks[end] < ticks[start]:
+                raise ValueError(f'{end} preceded {start} for frame {frame}')
+            # A second read of an old picture has no new producer submission to time.
+            if end != 'capture' or producer == capture['release']:
+                values.append((ticks[end] - ticks[start]) * 1000 / frequency)
+        for name in counters:
+            value = capture.get(name)
+            if type(value) is not int or value < 1 or (key in previous and value < previous[key][name]):
+                raise ValueError(f'Invalid {name} for frame {frame}')
+            if key in previous:
+                changes[name] += value - previous[key][name]
+        previous[key] = capture
+
+    # Report the median and slow tail of each interval without adding percentiles or mixing guest and Windows clocks.
+    print(f'{len(captures)} timed frames on {len(previous)} sources. Counter increases after first use: {changes}')
+    for (start, end), values in intervals.items():
+        if len(values) < 2:
+            print(f'{start} to {end}: fewer than two samples')
+            continue
+        tail = statistics.quantiles(values, n=100, method='inclusive')[94]
+        print(f'{start} to {end} ({len(values)}): median {statistics.median(values):.3f} ms, p95 {tail:.3f} ms')
 
 
 if __name__ == '__main__':
@@ -325,7 +447,10 @@ if __name__ == '__main__':
     parser.add_argument('renderer', type=Path)
     parser.add_argument('mesa', type=Path)
     parser.add_argument('--events', type=Path)
+    parser.add_argument('--timings', action='store_true', help='Require a complete Windows timing trace')
     args = parser.parse_args()
+    if args.timings and not args.events:
+        parser.error('--timings requires --events')
     check_protocol(args.renderer, args.mesa)
     if args.events:
-        check_frames(args.events)
+        check_frames(args.events, args.timings)

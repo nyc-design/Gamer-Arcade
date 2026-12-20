@@ -29,10 +29,21 @@ The user approved the Windows event loop extension on December 20, 2026. These c
 
 The December 20 Windows trial showed that the C runtime rejects a manual-reset event as a file descriptor. The registration step now borrows the native event through `virgl_renderer_get_poll_event` rather than converting the descriptor back into a handle. The renderer still owns the event.
 
+The user approved preparing a Windows frame trace on December 20, 2026. The checks below cover the trace logic, not a latency result.
+
+- [ ] Count shared image imports, attachments and type requests in the [Windows renderer]. Keep the counts with the capture source instead of inferring imports from texture reuse.
+- [ ] Use the Windows performance counter for [producer submissions] and [direct video events]. Save the capture identity before releasing the pending slot and pass the identity to the [encoder job]. Record output collection, polling and feedback independently of texture retirement.
+- [ ] In [check_frames()], keep the lifetime checks and match the [timing report] by frame ID. Require complete, ordered measurements for timed submissions. Do not treat a host observation as a GPU timestamp or subtract guest timestamps from the Windows clock.
+
 The direct path covers the observable operations from capture through encoder submission. The hardware encoder's internal operations are not visible at that boundary. Test readbacks must stay outside the stream.
 
+[Windows renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L259
+[producer submissions]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L20
+[direct video events]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L72
+[encoder job]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L156
+[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L389
 [gamer_direct_video_supported()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L282
-[check_protocol()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L15
+[check_protocol()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L16
 [vlVaRegisterEncodeTargets()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L150
 [vkr_video_import_backing()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L702
 [vkr_video_record_transfer()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L155
@@ -43,7 +54,7 @@ The direct path covers the observable operations from capture through encoder su
 [gamer_submit_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L581
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L367
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
-[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L254
+[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L300
 [polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L95
 [virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L73
 [virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L54

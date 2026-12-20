@@ -37,6 +37,26 @@ the driver. `test-direct-video-traces.py` tests rejected transfers and reuse.
 Remove both patches and the guest command when the pinned stack supports
 shared producer synchronization and direct encoder input without extra copies.
 
+Renderer patch `0026` distinguishes repeated imports from delays returning
+converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
+for one asynchronous stream. Extract the same `direct-video ` lines and run
+`test-direct-video.py RENDERER MESA --events FILE --timings`. The checker
+requires one feedback record per accepted frame, even if the encoder released
+its texture earlier. The counters show how often the renderer attached, typed
+or imported a shared image again after its first observed use. They do not
+measure guest handle lookups. Remove `0026` when the pinned stack can correlate
+producer submissions, resource reuse and encoder feedback by frame itself.
+
+The timestamps use the Windows performance counter. `producer_qpc` marks a
+submitted Vulkan release, not GPU completion. `capture` marks the renderer
+starting conversion, not Punktfunk capture. `source_done` marks the first
+observation of the conversion fence. A held picture has no new producer
+interval. `dequeued` to `accepted` overlaps `dequeued` to `output_event`
+because input and output run on different threads. `polled` to `feedback`
+includes preparing the GL context and writing the coded result. These intervals
+include tracing overhead. Do not add the medians, compare raw ticks with the
+guest clock or report these intervals as capture-to-send latency.
+
 On Windows without threaded fence callbacks, a finished frame can wait for
 QEMU's next timer tick at each stage. Renderer patch `0025` signals a shared
 Windows event after Vulkan timeline updates, D3D11 conversion and encoder

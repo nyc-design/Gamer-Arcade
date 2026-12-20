@@ -267,6 +267,10 @@
       {
         "file": "patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch",
         "sha256": "530e7c9eb04aa96fc7ea54ec2b6cbbd95eb82600780aa4b5722541aff530ab77"
+      },
+      {
+        "file": "patches/virglrenderer/0026-time-direct-video.patch",
+        "sha256": "b322455cf489390c455a9872922fdf412fabecf4f74ce4bd54bd60cd2df2e37d"
       }
     ]
   }
