@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:32Z'
-updated_date: '2026-12-20T06:01:01Z'
+updated_date: '2026-12-20T06:03:50Z'
 labels:
   - storage
 dependencies: []
@@ -29,6 +29,12 @@ A reused active set exceeded the nominal budget. Mutable user data cannot become
 - [ ] #1 Verify the backend budget, oversize-game behavior, changed hashes, eviction and repeat launch without mutable user data in shared cache.
 - [ ] #2 Restore an Azahar save across authorized sessions.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Check the Arcade API budget mapping and guest cache inputs. Enforce the retention budget for immutable packages, protect active packages and keep user data separate. Review the oversized working set policy before implementation. Test cold and warm loads, budget changes, eviction, changed hashes and an authorized Azahar save restore. Distinguish mock from actual backend evidence.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
