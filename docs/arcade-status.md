@@ -4,6 +4,25 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Windows direct video and encoder latency, 2026-12-19
+
+The Windows trials used a private g11 guest with the VA driver from `edc9eda`, the process-scoped Radeon Vulkan driver and the pinned Windows runtime with only the renderer replaced. The loaded modules matched the expected hashes. These are not tests of a published combined image. The Mesa package workflow built `26.3.2-g12-r2b` on both architectures from `edc9eda` without the separate g11 graphics patches.
+
+The same Eden Vulkan workload used one 2400×1504 HEVC stream at 60 Hz and unmodified Punktfunk 0.49.0. The table shows capture to send on the host clock, including startup over 322 seconds. The rightmost column uses seconds 230 through 300 from the first timed picture. Both columns give median / p95 in milliseconds. These are single observations under variable memory pressure, not matched native trials.
+
+| Renderer | Adaptive retrieval | Timed / received | Whole connection | Seconds 230–300 |
+| --- | --- | ---: | ---: | ---: |
+| `debc96a` | On | 7,489 / 7,621 | 41.98 / 89.35 | 81.48 / 99.70 |
+| `debc96a` | Off | 6,646 / 6,703 | 19.91 / 42.37 | 19.42 / 25.42 |
+| `24e4f33` | On | 6,367 / 6,380 | 17.82 / 47.74 | 17.30 / 20.62 |
+| `24e4f33` | Off | 6,327 / 6,336 | 17.11 / 27.55 | 17.27 / 20.95 |
+
+Punktfunk can defer collecting an encoded picture until the next submission. The Windows guest setting in `9368deb` disables that escalation. The live trial set the same variable through a temporary service override and verified the running process. The boot units were tested separately. The Windows renderer now reuses the processor and output view until the source or output size changes. With adaptive retrieval off, median encode time in the final window fell from 14.38 to 12.31 ms. Media Foundation took 7.63 ms on average across complete 300-frame groups.
+
+Both `24e4f33` runs reported a median of 14 new pictures per second and zero repeats per second across reporting intervals. Both decoded HEVC recordings changed in 45 sampled transitions. The [direct video checks](../hosts/windows/runtime-build/README.md) reconciled 6,342 and 6,382 captures with conversion, source release, hardware acceptance and retirement. Neither run reported a conversion rejection or CPU path. These observations do not establish the hardware driver's internal operations, unique gameplay rate or input latency.
+
+The earlier `debc96a` Vulkan cube controls reported 60 new pictures per second with either setting at 60 Hz. At 120 Hz the median fell from 67 to 65 with adaptive retrieval off. Neither setting sustained 120. Do not infer a throughput improvement. The `24e4f33` run with adaptive retrieval off reported 15.13 / 27.46 ms to the same-machine receiver. The median was less than the host time, so the clock correction cannot support that comparison. Client decode and display were not measured.
+
 ## Mac bitrate encoder latency, 2026-12-19
 
 The M4's VideoToolbox session requested real-time pacing even though the guest already paced submissions. An instrumented 2400×1504 HEVC replay measured 14.10 ms median and 18.21 ms p95 from submission to the VideoToolbox callback. The render fence and callback delivery each took less than 0.03 ms at the median. The [bitrate settings](research/patches/omacvm-runtime/README.md#mac-capture-images) reduced submission-to-callback time to 5.01/5.34 ms without low-latency rate control. Neither the image nor Punktfunk changed.
