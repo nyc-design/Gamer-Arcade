@@ -1,17 +1,18 @@
 ---
 id: TASK-29
 title: 'P3: Verify Mac frame transfers and matched delivery'
-status: In Progress
+status: In Review
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-20T05:50:57Z'
+updated_date: '2026-12-20T05:53:42Z'
 labels:
   - performance
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L103
   - https://github.com/nyc-design/Gamer-Arcade/pull/84
+  - https://github.com/nyc-design/Gamer-Arcade/pull/86
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -75,6 +76,8 @@ The previous private controller continued after the readiness wait expired. A se
 December 20, 2026: The user allowed main-display streaming for this idle window only. The stock native-only Punktfunk v0.49.0 host built at 1e6fdab and paired locally with the stock probe. Video was discarded on the native path. Both lanes ran mGBA 0.11-9234 with the same restored save and scripted inputs. At 60 Hz, ScreenCaptureKit fitted a 2400×1504 request to 2314×1504 H.265. The same guest encode size used GPU row repacking before 6,104 direct NV12 submissions. It failed the direct-sampling check. Steady host median/p95 at that size: native 10.876/20.749 ms and guest 9.225/10.352 ms. At 2304×1496 verified on both encoders, the guest sampled directly with 6,133 direct NV12 submissions and zero probe mismatches. The seconds 30–90 host capture-to-send median/p95 was 9.956/19.319 ms natively (3,442 timing reports) and 8.440/9.323 ms on Gamer (3,589 reports). Emulator core rates were 59.85 and 59.80 respectively. All four RGB checkpoints matched for each pair. Both guest applications exited zero and both trial disks were reclaimed by their guards. No host changes were made to Punktfunk. The Mac was released. Both guest runs failed the private 1 ms clock stability bound (2.106 and 2.088 ms). Do not score cross-clock latency. One sample per size, different display scaling, no distinct-receipt count and no matched uncapped or high-refresh samples. R3 remains unverified. The original display permission has ended.
 
 The M4 package at e292ed3 binds the visible width for matching padded BGRA rows. The change touches hosts/macos/build.sh, hosts/macos/patches/virgl-iosurface-sampling.patch and hosts/macos/patches/test-iosurface-sampling.patch. The signed build passed the padded framebuffer test, 16 modifier content checks, both video modes, six ownership checks and 1080p cropping. At 2314×1504 and 60 Hz, the replay sampled directly with no GPU repack or CPU frame copies. All 3,234 NV12 submissions used encoder storage directly. Seven game checkpoints matched exactly after removing 43 pixels on each side of the wider references. Decoded HEVC yielded 96 distinct crops in 250 observations. The loaded binaries matched the package. The application exited zero and cleanup completed. No further benchmarks are planned for this fix. Criterion 2 remains unchecked because the paired runs are not three-sample R3 evidence for TASK-7. The user requested merge and closure. Branch task-29-mac-frame-transfer is pushed at eb14be4 with AGENTS.md, docs/arcade-status.md and the OmacVM patch README updated. Draft PR #85 holds the single PR slot. Awaiting coordination before opening the Mac PR.
+
+The user approved opening and merging PR #86 while the unrelated Windows draft stays open. The user also approved closure without another benchmark.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -125,3 +128,9 @@ Can we use a dedicated, nonpersonal macOS test login for the stock native stream
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #84 reduced Mac encoder delay and enabled direct encoder input. PR #86 removes the additional GPU repack seen with padded capture rows. The M4 package at e292ed3 passed the padded-row regression, video, ownership, crop and modifier checks. The 2314×1504 gameplay replay used direct sampling and 3,234 direct encoder submissions with zero CPU frame copies. All seven checkpoints matched exactly. The user accepted closure based on the functional results. Criterion 2 remains unchecked because the single paired runs do not establish formal R3 throughput. TASK-7 tracks the separate three-sample assessment. The replay does not establish a new latency delta.
+<!-- SECTION:FINAL_SUMMARY:END -->
