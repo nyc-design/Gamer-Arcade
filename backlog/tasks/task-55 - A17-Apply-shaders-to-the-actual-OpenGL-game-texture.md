@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T08:04:07Z'
+updated_date: '2026-12-20T08:32:29Z'
 labels:
   - session
 dependencies: []
@@ -15,6 +15,10 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - opengl-shader/src/lib.rs
+  - shader-common/src/control.rs
+  - docs/opengl-shader.md
 ordinal: 55000
 ---
 
@@ -39,4 +43,6 @@ Follow OpenGL picture selection and resize handling through the real texture. Re
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. The OpenGL hook worked in selected cases.
+
+M4 RGB565 gameplay reproduced an incorrect success on a missing preset and failure on a good replacement. At 46aae50 OpenGL now acknowledges the completed frame. The Linux release build, Clippy and tests passed. Hardware confirmation of the change remains open.
 <!-- SECTION:NOTES:END -->
