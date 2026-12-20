@@ -3,9 +3,9 @@ id: TASK-55
 title: 'A17: Apply shaders to the actual OpenGL game texture'
 status: In Progress
 assignee:
-  - '@task-9-shader-gaps'
+  - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T17:16:18Z'
+updated_date: '2026-12-20T17:22:49Z'
 labels:
   - session
 dependencies: []
