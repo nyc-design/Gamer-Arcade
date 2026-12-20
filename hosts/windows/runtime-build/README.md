@@ -26,7 +26,12 @@ The pinned renderer cannot pass the compositor's capture allocation to the
 video processor. The old encoder copied both GL planes and drew another
 full frame before submission. Those transfers cost players GPU time on every
 frame. `0023` shares the texture and producer fence across Vulkan devices on
-the same adapter. `0024` converts directly into the NV12 texture submitted
+the same adapter. A separate driver call for each wait and signal can delay
+capture while the shared image lock is held. `0023` submits the GPU wait,
+guest work and release signal as ordered entries in one call. The original
+fence covers the whole batch. `test-direct-video.py` checks both Vulkan
+submission APIs, including reuse, large batches and driver failure.
+`0024` converts directly into the NV12 texture submitted
 to the hardware encoder. It rejects missing inputs instead of copying pixels.
 
 Run `test-direct-video.py RENDERER MESA` on the two patched source trees.

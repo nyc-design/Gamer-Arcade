@@ -29,6 +29,128 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
             'ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1)' not in direct or
             'source->value = release + 1;' not in direct):
         raise ValueError('Only producer transitions can change ownership between synchronized reads')
+    # Exercise both Vulkan APIs with the renderer's own submission function and Vulkan types.
+    compile_and_run(host, r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdlib.h>
+#include <string.h>
+#include "venus/venus-protocol/vulkan_core.h"
+struct vn_device_proc_table { PFN_vkQueueSubmit QueueSubmit; PFN_vkQueueSubmit2 QueueSubmit2; };
+struct vkr_device { struct vn_device_proc_table proc_table; };
+struct vkr_queue {
+    struct vkr_device *device;
+    struct { struct { VkQueue queue; } handle; } base;
+    int vk_mutex;
+};
+struct gamer_shared_image { uint64_t serial, value; bool released, failed; };
+struct vkr_image {
+    struct { VkObjectType type; } base;
+    struct gamer_shared_image *video;
+    struct vkr_device *video_device;
+    VkSemaphore video_timeline;
+    uint64_t video_last_signal;
+};
+struct vkr_video_transfer { unsigned id; uint64_t serial; bool release; };
+#define VKR_VIDEO_MAX_IMAGES 32
+struct vkr_video_transfers { struct vkr_video_transfer items[VKR_VIDEO_MAX_IMAGES]; unsigned count; bool overflow; };
+struct vn_command_vkQueueSubmit { unsigned submitCount; const VkSubmitInfo *pSubmits; VkFence fence; };
+struct vn_command_vkQueueSubmit2 { unsigned submitCount; const VkSubmitInfo2 *pSubmits; VkFence fence; };
+static struct vkr_image views_for_test[2];
+static int gamer_video_lock;
+#define vkr_context_get_object(ctx, id) (&views_for_test[id])
+#define vkr_video_merge(dest, source) ((void)0)
+#define vn_replace_vkQueueSubmit_args_handle(args) ((void)0)
+#define vn_replace_vkQueueSubmit2_args_handle(args) ((void)0)
+#define vkr_log(...) ((void)0)
+#define mtx_lock(lock) assert(++*(lock) == 1)
+#define mtx_unlock(lock) assert(--*(lock) == 0)
+#define AcquireSRWLockExclusive mtx_lock
+#define ReleaseSRWLockExclusive mtx_unlock
+''' + submit[submit.index('struct vkr_video_batch {'):] + r'''
+static struct vkr_queue queue;
+static VkSubmitInfo legacy[7];
+static VkSubmitInfo2 modern[7];
+static unsigned calls, waits, guest_count;
+static VkResult result;
+static VkFence original;
+static VKAPI_ATTR VkResult VKAPI_CALL submit_legacy(VkQueue handle, uint32_t count, const VkSubmitInfo *entries, VkFence fence) {
+    assert(queue.vk_mutex && handle == queue.base.handle.queue && fence == original && ++calls == 1);
+    if (!gamer_video_lock) {
+        assert(count == guest_count && entries == legacy);
+        return result;
+    }
+    assert(count == waits + guest_count + 1 && !memcmp(entries + waits, legacy, guest_count * sizeof(*entries)));
+    if (waits) {
+        const VkTimelineSemaphoreSubmitInfo *before = entries->pNext;
+        assert(entries->waitSemaphoreCount == 1 && entries->pWaitSemaphores[0] == views_for_test[1].video_timeline);
+        assert(entries->pWaitDstStageMask[0] == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+        assert(before->waitSemaphoreValueCount == 1 && before->pWaitSemaphoreValues[0] == 4);
+    }
+    const VkSubmitInfo *last = &entries[count - 1];
+    const VkTimelineSemaphoreSubmitInfo *after = last->pNext;
+    assert(last->signalSemaphoreCount == 2 && after->signalSemaphoreValueCount == 2);
+    for (unsigned index = 0; index < 2; index++) {
+        assert(last->pSignalSemaphores[index] == views_for_test[index].video_timeline);
+        assert(after->pSignalSemaphoreValues[index] == views_for_test[index].video->value + 1);
+    }
+    return result;
+}
+static VKAPI_ATTR VkResult VKAPI_CALL submit_modern(VkQueue handle, uint32_t count, const VkSubmitInfo2 *entries, VkFence fence) {
+    assert(queue.vk_mutex && handle == queue.base.handle.queue && fence == original && ++calls == 1);
+    if (!gamer_video_lock) {
+        assert(count == guest_count && entries == modern);
+        return result;
+    }
+    assert(count == waits + guest_count + 1 && !memcmp(entries + waits, modern, guest_count * sizeof(*entries)));
+    if (waits) {
+        const VkSemaphoreSubmitInfo *before = entries->pWaitSemaphoreInfos;
+        assert(entries->waitSemaphoreInfoCount == 1 && before->semaphore == views_for_test[1].video_timeline);
+        assert(before->stageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT && before->value == 4);
+    }
+    const VkSubmitInfo2 *last = &entries[count - 1];
+    assert(last->signalSemaphoreInfoCount == 2);
+    for (unsigned index = 0; index < 2; index++) {
+        const VkSemaphoreSubmitInfo *signal = &last->pSignalSemaphoreInfos[index];
+        assert(signal->semaphore == views_for_test[index].video_timeline);
+        assert(signal->stageMask == VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT);
+        assert(signal->value == views_for_test[index].video->value + 1);
+    }
+    return result;
+}
+int main(void) {
+    static struct vkr_device device = {{submit_legacy, submit_modern}};
+    queue.device = &device;
+    queue.base.handle.queue = (VkQueue)&queue;
+    original = (VkFence)&device;
+    legacy[1].pNext = modern[1].pNext = &queue;
+    for (unsigned api = 0; api < 2; api++) {
+        for (unsigned scenario = 0; scenario < 5; scenario++) {
+            guest_count = scenario == 4 ? 7 : 2;
+            struct vn_command_vkQueueSubmit first = {guest_count, legacy, original};
+            struct vn_command_vkQueueSubmit2 second = {guest_count, modern, original};
+            calls = 0;
+            waits = scenario >= 2;
+            result = scenario == 3 ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+            struct gamer_shared_image images[] = {{.serial=1}, {.serial=2, .value=waits ? 4 : 0}};
+            struct vkr_video_batch batch = {.legacy=api ? NULL : &first, .modern=api ? &second : NULL};
+            for (unsigned index = 0; index < 2; index++) {
+                views_for_test[index] = (struct vkr_image){{VK_OBJECT_TYPE_IMAGE}, &images[index], &device, (VkSemaphore)&images[index]};
+                batch.transfers.items[index] = (struct vkr_video_transfer){index, images[index].serial, true};
+            }
+            batch.transfers.count = scenario ? 2 : 0;
+            assert(vkr_video_submit(&queue, &batch) == result);
+            assert(calls == 1 && !queue.vk_mutex && !gamer_video_lock);
+            for (unsigned index = 0; index < 2; index++) {
+                bool submitted = scenario && result == VK_SUCCESS;
+                assert(images[index].failed == (result != VK_SUCCESS) && images[index].released == submitted);
+                assert(images[index].value == (index && waits ? 4 : 0) + submitted);
+                assert(views_for_test[index].video_last_signal == (submitted ? images[index].value : 0));
+            }
+        }
+    }
+}
+''')
     # Reuse only the adapter verified for this device, and still reject foreign capture images.
     conversion = direct[direct.index('gamer_convert_direct_video('):direct.index('    struct gamer_video_slot *slot = gamer_reserve_slot(')]
     if ('if (ok) direct_adapter = probe->adapter;' not in direct or

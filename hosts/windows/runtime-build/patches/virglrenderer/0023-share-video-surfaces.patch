@@ -508,11 +508,13 @@ index b7c4420..42cecce 100644
     mtx_lock(&queue->vk_mutex);
 diff --git a/src/venus/vkr_video_submit.h b/src/venus/vkr_video_submit.h
 new file mode 100644
-index 0000000..678a8fa
+index 0000000..b034d59
 --- /dev/null
 +++ b/src/venus/vkr_video_submit.h
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,153 @@
 +#pragma once
++#include <stdlib.h>
++#include <string.h>
 +#include "vkr_command_buffer.h"
 +#include "vkr_image.h"
 +#include "gamer_shared_image.h"
@@ -573,6 +575,22 @@ index 0000000..678a8fa
 +      signals[index] = image->video_timeline;
 +   }
 +
++   /* Keep ordinary capture submissions on the stack. Never allocate while holding the shared image lock. */
++   const uint32_t count = batch->legacy ? batch->legacy->submitCount : batch->modern->submitCount;
++   enum { inline_submits = 4 };
++   union {
++      VkSubmitInfo legacy[inline_submits + 2];
++      VkSubmitInfo2 modern[inline_submits + 2];
++   } local;
++   void *storage = NULL;
++   if (transfers->count && count > inline_submits) {
++      if (count > UINT32_MAX - 2)
++         return VK_ERROR_OUT_OF_HOST_MEMORY;
++      storage = calloc(count + 2, batch->legacy ? sizeof(VkSubmitInfo) : sizeof(VkSubmitInfo2));
++      if (!storage)
++         return VK_ERROR_OUT_OF_HOST_MEMORY;
++   }
++
 +   /* Under the queue lock, wait on the GPU for a pending reader before the next write to that same allocation. */
 +   VkResult result = VK_SUCCESS;
 +   mtx_lock(&queue->vk_mutex);
@@ -591,26 +609,42 @@ index 0000000..678a8fa
 +      }
 +      next[index] = image->value + 1;
 +   }
-+   if (wait_count) {
-+      VkTimelineSemaphoreSubmitInfo timeline = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
-+         .waitSemaphoreValueCount = wait_count, .pWaitSemaphoreValues = values};
-+      VkSubmitInfo before = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &timeline,
-+         .waitSemaphoreCount = wait_count, .pWaitSemaphores = waits, .pWaitDstStageMask = stages};
-+      result = vk->QueueSubmit(handle, 1, &before, VK_NULL_HANDLE);
-+   }
 +
 +   /* Signal the shared timeline after the producer releases the image without replacing guest waits, signals or the submission fence. */
-+   if (result == VK_SUCCESS) {
-+      VkFence original = transfers->count ? VK_NULL_HANDLE : fence;
-+      result = batch->legacy ? vk->QueueSubmit(handle, batch->legacy->submitCount, batch->legacy->pSubmits, original)
-+                             : vk->QueueSubmit2(handle, batch->modern->submitCount, batch->modern->pSubmits, original);
-+   }
-+   if (result == VK_SUCCESS && transfers->count) {
-+      VkTimelineSemaphoreSubmitInfo timeline = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
++   const uint32_t first = wait_count ? 1 : 0;
++   const uint32_t last = first + count;
++   if (!transfers->count) {
++      result = batch->legacy ? vk->QueueSubmit(handle, count, batch->legacy->pSubmits, fence)
++                             : vk->QueueSubmit2(handle, count, batch->modern->pSubmits, fence);
++   } else if (batch->legacy) {
++      VkSubmitInfo *entries = storage ? storage : local.legacy;
++      VkTimelineSemaphoreSubmitInfo before = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
++         .waitSemaphoreValueCount = wait_count, .pWaitSemaphoreValues = values};
++      VkTimelineSemaphoreSubmitInfo after = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
 +         .signalSemaphoreValueCount = transfers->count, .pSignalSemaphoreValues = next};
-+      VkSubmitInfo after = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &timeline,
++      if (wait_count)
++         entries[0] = (VkSubmitInfo){.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &before,
++            .waitSemaphoreCount = wait_count, .pWaitSemaphores = waits, .pWaitDstStageMask = stages};
++      memcpy(entries + first, batch->legacy->pSubmits, count * sizeof(*entries));
++      entries[last] = (VkSubmitInfo){.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &after,
 +         .signalSemaphoreCount = transfers->count, .pSignalSemaphores = signals};
-+      result = vk->QueueSubmit(handle, 1, &after, fence);
++      result = vk->QueueSubmit(handle, last + 1, entries, fence);
++   } else {
++      VkSubmitInfo2 *entries = storage ? storage : local.modern;
++      VkSemaphoreSubmitInfo before[VKR_VIDEO_MAX_IMAGES], after[VKR_VIDEO_MAX_IMAGES];
++      for (unsigned index = 0; index < wait_count; index++)
++         before[index] = (VkSemaphoreSubmitInfo){.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
++            .semaphore = waits[index], .value = values[index], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
++      for (unsigned index = 0; index < transfers->count; index++)
++         after[index] = (VkSemaphoreSubmitInfo){.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
++            .semaphore = signals[index], .value = next[index], .stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT};
++      if (wait_count)
++         entries[0] = (VkSubmitInfo2){.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
++            .waitSemaphoreInfoCount = wait_count, .pWaitSemaphoreInfos = before};
++      memcpy(entries + first, batch->modern->pSubmits, count * sizeof(*entries));
++      entries[last] = (VkSubmitInfo2){.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
++         .signalSemaphoreInfoCount = transfers->count, .pSignalSemaphoreInfos = after};
++      result = vk->QueueSubmit2(handle, last + 1, entries, fence);
 +   }
 +
 +done:
@@ -627,6 +661,8 @@ index 0000000..678a8fa
 +   if (transfers->count)
 +      ReleaseSRWLockExclusive(&gamer_video_lock);
 +   mtx_unlock(&queue->vk_mutex);
++   if (storage)
++      free(storage);
 +   return result;
 +}
 diff --git a/src/venus/vkr_win32_video.h b/src/venus/vkr_win32_video.h
