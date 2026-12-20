@@ -1,8 +1,20 @@
-# Arcade evidence log · 2026-12-19
+# Arcade evidence log · 2026-12-20
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Mac capture with padded rows, 2026-12-20
+
+The M4's native Punktfunk 0.49.0 host fitted a 2400×1504 request to 2314×1504. At that encoded size, the guest package at `faefa3d` repacked the input on the GPU even though all 6,104 NV12 submissions went directly to VideoToolbox. At 2304×1496, the same package sampled the input directly. The two runs matched the four native game checkpoints at each size. Guest clock movement exceeded 2 ms in both runs. These single runs do not establish end-to-end latency or native throughput parity.
+
+At 2304×1496 and 60 Hz, the local native stream took 9.956 ms at the median and 19.319 ms at p95 from capture to send. The guest at `faefa3d` took 8.440 ms and 9.323 ms respectively. The guest median was 1.516 ms lower and p95 was 9.996 ms lower over seconds 30–90. These timings predate the padded-row change.
+
+At `e292ed3`, [the Mac overlay](research/patches/omacvm-runtime/README.md#mac-capture-images) binds the visible width instead of including unused texels at the right edge. The M4 package build tested a 61-pixel rectangle backed by 64-texel rows. A framebuffer read verified the last pixel of the first row, the first pixel of the next row and the last pixel of the image. All four Vulkan modifier cases passed with Metal heaps and IOSurfaces in separate processes. All 16 pixel checks matched 3,904 pixels each. The signed package passed the polled and threaded video checks, all six ownership cases and the 1080p crop check.
+
+The `e292ed3` guest replay used a focused 2314×1504 output at 60 Hz with variable refresh disabled. The loaded OmacVM, renderer and KosmicKrisp matched the package. The shader sampled the IOSurface directly without repacking. All 3,234 NV12 submissions used encoder storage directly across five buffers. The renderer reported no CPU copies, failed binds or row conversion failures.
+
+All seven game checkpoints matched pixel for pixel after cropping 43 pixels from each side of the 2400×1504 references. The decoded 2314×1504 HEVC stream contained 96 distinct crops in 250 samples. The application exited zero. The session flushed, unmounted and stopped, and the disk guard reclaimed the trial disk. This replay verified the transfer path, not a latency improvement.
 
 ## Mac bitrate encoder latency, 2026-12-19
 
