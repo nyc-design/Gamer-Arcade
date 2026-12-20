@@ -304,6 +304,7 @@ static void wait_idle(int s)
 }
 
 static atomic_int eventfd_writes, unmapped;
+static HANDLE virgl_renderer_get_poll_event(void) { return NULL; }
 static int write_eventfd(int fd, uint64_t val) { (void)fd; (void)val; atomic_fetch_add(&eventfd_writes, 1); return 0; }
 static void UnmapViewOfFile(void *p) { (void)p; atomic_fetch_add(&unmapped, 1); }
 #define PROT_READ 1

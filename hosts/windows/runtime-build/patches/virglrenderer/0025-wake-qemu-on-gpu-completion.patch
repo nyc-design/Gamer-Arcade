@@ -1,134 +1,119 @@
-diff --git a/src/proxy/proxy_context.c b/src/proxy/proxy_context.c
-index a469fce..8dd9cac 100644
---- a/src/proxy/proxy_context.c
-+++ b/src/proxy/proxy_context.c
-@@ -718,7 +718,12 @@ proxy_context_init(struct proxy_context *ctx, uint32_t ctx_flags)
-       .flags = ctx_flags,
-       .shmem_size = ctx->shmem.size,
-    };
--   const int req_fds[2] = { ctx->shmem.fd, ctx->sync_thread.fence_eventfd };
-+   int req_fds[2] = { ctx->shmem.fd, ctx->sync_thread.fence_eventfd };
-+#ifdef _WIN32
-+   /* The in-process worker signals after publishing the timeline. It does not own the shared event. */
-+   if (req_fds[1] < 0)
-+      req_fds[1] = virgl_win32_completion_fd();
-+#endif
-    const int req_fd_count = req_fds[1] >= 0 ? 2 : 1;
-    if (!proxy_socket_send_request_with_fds(&ctx->socket, &req, sizeof(req), req_fds,
-                                            req_fd_count)) {
-diff --git a/src/virgl_util.h b/src/virgl_util.h
-index a4fb7c7..c43c22c 100644
---- a/src/virgl_util.h
-+++ b/src/virgl_util.h
-@@ -69,6 +69,9 @@ bool has_eventfd(void);
- int create_eventfd(unsigned int initval);
- int write_eventfd(int fd, uint64_t val);
- void flush_eventfd(int fd);
-+#ifdef _WIN32
-+int virgl_win32_completion_fd(void);
-+#endif
- 
- /*
-  * Returns true once WINQ_DIAG=1 (or any non-empty, non-"0" value) has been
-diff --git a/src/virglrenderer.c b/src/virglrenderer.c
-index d2f928e..37a9f0b 100644
---- a/src/virglrenderer.c
-+++ b/src/virglrenderer.c
-@@ -1029,6 +1029,16 @@ void virgl_renderer_reset(void)
-       drm_renderer_reset();
+diff --git a/src/proxy/proxy_server.c b/src/proxy/proxy_server.c
+index 15d9362..f34442f 100644
+--- a/src/proxy/proxy_server.c
++++ b/src/proxy/proxy_server.c
+@@ -359,8 +359,13 @@ server_retire_fence_cb(uint32_t ctx_id, uint32_t ring_idx, uint64_t fence_id)
+    if (w && w->timeline_seqnos && (int)ring_idx < w->timeline_count) {
+       uint32_t seqno = (uint32_t)fence_id;
+       atomic_store(&w->timeline_seqnos[ring_idx], seqno);
+-      if (w->fence_eventfd >= 0)
++      if (w->fence_eventfd >= 0) {
+          write_eventfd(w->fence_eventfd, 1);
++      } else {
++         HANDLE event = virgl_renderer_get_poll_event();
++         if (event)
++            SetEvent(event);
++      }
+    }
+    mtx_unlock(&state->workers_mutex);
  }
+diff --git a/src/virglrenderer.h b/src/virglrenderer.h
+index 0bcafef..37d9a64 100644
+--- a/src/virglrenderer.h
++++ b/src/virglrenderer.h
+@@ -386,6 +386,10 @@ VIRGL_EXPORT void virgl_renderer_cleanup(void *cookie);
+ VIRGL_EXPORT void virgl_renderer_reset(void);
  
+ VIRGL_EXPORT int virgl_renderer_get_poll_fd(void);
 +#ifdef _WIN32
-+/* Only the polled path shares its event. The threaded paths consume their own events. */
-+int virgl_win32_completion_fd(void)
-+{
-+   if (state.flags & (VIRGL_RENDERER_THREAD_SYNC | VIRGL_RENDERER_ASYNC_FENCE_CB))
-+      return -1;
-+   return virgl_renderer_get_poll_fd();
-+}
++/* Borrow the manual-reset event until renderer cleanup. NULL keeps timer polling. */
++VIRGL_EXPORT void *virgl_renderer_get_poll_event(void);
 +#endif
-+
- int virgl_renderer_get_poll_fd(void)
- {
-    TRACE_FUNC();
+ 
+ VIRGL_EXPORT int virgl_renderer_execute(void *execute_args, uint32_t execute_size);
+ 
 diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
-index 3c7cbf6..b9e455e 100644
+index 3c7cbf6..44260fa 100644
 --- a/src/vrend/virgl_video_win32_direct.h
 +++ b/src/vrend/virgl_video_win32_direct.h
-@@ -1,4 +1,5 @@
- #pragma once
-+#include <io.h>
- #include "virgl_direct_video.h"
- struct vrend_context;
- #include "vrend_video.h"
-@@ -358,6 +359,14 @@ gamer_convert_direct_video(struct virgl_video_codec *codec, struct virgl_video_b
+@@ -358,6 +358,10 @@ gamer_convert_direct_video(struct virgl_video_codec *codec, struct virgl_video_b
          /* Only a Vulkan acquire ends the producer's release. A second read of
           * a held frame waits for the previous D3D11 read on the same fence. */
          source->value = release + 1;
 +        /* This wake is advisory. Only gamer_conversion_ready can retire the conversion. */
-+        int fd = virgl_win32_completion_fd();
-+        if (fd >= 0) {
-+            HANDLE event = (HANDLE)_get_osfhandle(fd);
-+            if (event && event != INVALID_HANDLE_VALUE &&
-+                FAILED(ID3D11Fence_SetEventOnCompletion(conversion_fence, slot->frame, event)))
-+                virgl_warn("video: cannot arm conversion event, using timer\n");
-+        }
++        HANDLE event = virgl_renderer_get_poll_event();
++        if (event && FAILED(ID3D11Fence_SetEventOnCompletion(conversion_fence, slot->frame, event)))
++            virgl_warn("video: cannot arm conversion event, using timer\n");
          ID3D11DeviceContext_Flush(g_vid.context);
          conversion_sequence = slot->frame;
          target->pending = slot;
 diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
-index 812eca0..fcf7853 100644
+index 812eca0..d20c4cc 100644
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
-@@ -7567,9 +7567,7 @@ static void video_ring_fences_retire(void) { }
+@@ -388,6 +388,9 @@ struct global_renderer_state {
+ 
+    float tess_factors[6];
+    int eventfd;
++#ifdef _WIN32
++   HANDLE poll_event;
++#endif
+ 
+    uint32_t max_draw_buffers;
+    uint32_t max_texture_buffer_size;
+@@ -7567,11 +7570,22 @@ static void video_ring_fences_retire(void) { }
  static void video_ring_fences_free(UNUSED const struct vrend_context *ctx) { }
  #endif
  
 -/* Gamer: an encoded frame is out of the encoder (any thread). With polled
 - * fences there is no eventfd, and QEMU polls every millisecond while fences
 - * are pending. */
-+/* The encoder worker publishes the result before waking the polling thread. */
++#ifdef _WIN32
++void *virgl_renderer_get_poll_event(void)
++{
++   return vrend_state.poll_event;
++}
++#endif
++
++/* The encoder worker publishes its result before waking QEMU. */
  void vrend_renderer_video_wake(void)
  {
++#ifdef _WIN32
++   if (vrend_state.poll_event) {
++      SetEvent(vrend_state.poll_event);
++      return;
++   }
++#endif
     int fd = vrend_state.eventfd;
-@@ -8105,6 +8103,15 @@ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
+ 
+    if (fd >= 0 && write_eventfd(fd, 1))
+@@ -8105,6 +8119,15 @@ int vrend_renderer_init(const struct vrend_if_cbs *cbs, uint32_t flags)
  
     vrend_state.gbm_layout_feat = vrend_use_gbm_layout_feature(flags);
  
 +#ifdef _WIN32
-+   /* QEMU observes one event for all polled queues. A missing event keeps timer polling. */
++   /* The Windows CRT rejects event handles as files. Keep the native handle for all polled queues. */
 +   if ((flags & VREND_USE_VIDEO) && !(flags & (VREND_USE_THREAD_SYNC | VREND_USE_ASYNC_FENCE_CB)) &&
 +       !getenv("GAMER_DISABLE_GPU_WAKE")) {
-+      vrend_state.eventfd = create_eventfd(0);
-+      if (vrend_state.eventfd < 0)
-+         virgl_warn("video: cannot create completion event, using timer\n");
++      vrend_state.poll_event = CreateEventA(NULL, TRUE, FALSE, NULL);
++      if (!vrend_state.poll_event)
++         virgl_warn("video: cannot create completion event (%lu), using timer\n", GetLastError());
 +   }
 +#endif
     return 0;
  cleanup_and_fail:
     if (flags & VREND_USE_THREAD_SYNC)
-@@ -8120,11 +8127,6 @@ vrend_renderer_fini(void)
- {
-    vrend_state.finishing = true;
- 
--   if (vrend_state.eventfd != -1) {
--      close(vrend_state.eventfd);
--      vrend_state.eventfd = -1;
--   }
--
-    vrend_free_fences();
-    vrend_blitter_fini();
- 
-@@ -8132,6 +8134,12 @@ vrend_renderer_fini(void)
+@@ -8132,6 +8155,13 @@ vrend_renderer_fini(void)
     vrend_video_fini();
  #endif
  
-+   /* The in-process Vulkan workers and the video backend borrow this event. */
-+   if (vrend_state.eventfd != -1) {
-+      close(vrend_state.eventfd);
-+      vrend_state.eventfd = -1;
++#ifdef _WIN32
++   /* The in-process Vulkan and video workers have stopped borrowing the event. */
++   if (vrend_state.poll_event) {
++      CloseHandle(vrend_state.poll_event);
++      vrend_state.poll_event = NULL;
 +   }
-+
++#endif
     vrend_destroy_context(vrend_state.ctx0);
  
     vrend_state.current_ctx = NULL;

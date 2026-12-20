@@ -156,7 +156,7 @@
       },
       {
         "file": "patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch",
-        "sha256": "6b2ede9be7004d0ad101645e1a755e076259eaf396f2c9b387e38207c9f1038b"
+        "sha256": "335a1d1723605286b038ff06283efa89fce5df08b1029bdbd4bee107c698e398"
       }
     ]
   },
@@ -266,7 +266,7 @@
       },
       {
         "file": "patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch",
-        "sha256": "a960829d80ed79a5299801afce174f624b5b4bb9a3b7daf77efc31bc05223a8f"
+        "sha256": "530e7c9eb04aa96fc7ea54ec2b6cbbd95eb82600780aa4b5722541aff530ab77"
       }
     ]
   }

@@ -27,6 +27,8 @@ The user approved the Windows event loop extension on December 20, 2026. These c
 - [x] In [virtio_gpu_virgl_fence_wake()], clear the event before scheduling the normal poll. The existing completion checks still decide which guest fences can retire.
 - [x] In [virtio_gpu_virgl_unwatch_fences()], detach the wait before reset or teardown. The renderer retains ownership until its workers have stopped.
 
+The December 20 Windows trial showed that the C runtime rejects a manual-reset event as a file descriptor. The registration step now borrows the native event through `virgl_renderer_get_poll_event` rather than converting the descriptor back into a handle. The renderer still owns the event.
+
 The direct path covers the observable operations from capture through encoder submission. The hardware encoder's internal operations are not visible at that boundary. Test readbacks must stay outside the stream.
 
 [gamer_direct_video_supported()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L282
@@ -42,7 +44,7 @@ The direct path covers the observable operations from capture through encoder su
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L367
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
 [check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L254
-[polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L99
-[virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L74
-[virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L55
-[virtio_gpu_virgl_unwatch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L101
+[polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L95
+[virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L73
+[virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L54
+[virtio_gpu_virgl_unwatch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L97

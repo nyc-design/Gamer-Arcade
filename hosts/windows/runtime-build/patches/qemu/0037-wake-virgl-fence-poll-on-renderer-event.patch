@@ -31,21 +31,20 @@ index 2b7a41c..79b5cca 100644
      }
  
 diff --git a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
-index 8d75cd1..44db9a3 100644
+index 8d75cd1..03c21a1 100644
 --- a/hw/display/virtio-gpu-virgl.c
 +++ b/hw/display/virtio-gpu-virgl.c
-@@ -14,6 +14,10 @@
+@@ -14,6 +14,9 @@
  #include "qemu/osdep.h"
  #include "qemu/error-report.h"
  #include "qemu/iov.h"
 +#ifdef CONFIG_WIN32
 +#include "qemu/main-loop.h"
-+#include <io.h>
 +#endif
  #include "trace.h"
  #include "hw/virtio/virtio.h"
  #include "hw/virtio/virtio-gpu.h"
-@@ -1393,6 +1397,64 @@ static void virtio_gpu_print_stats(void *opaque)
+@@ -1393,6 +1396,61 @@ static void virtio_gpu_print_stats(void *opaque)
      timer_mod(gl->print_stats, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 1000);
  }
  
@@ -73,23 +72,20 @@ index 8d75cd1..44db9a3 100644
 +/* Subscribe gl to the renderer event unless flags select threaded callbacks. */
 +static void virtio_gpu_virgl_watch_fences(VirtIOGPUGL *gl, uint32_t flags)
 +{
-+    int fd;
 +    HANDLE event;
 +
-+    /* Only borrow the descriptor from the polled renderer. A missing descriptor leaves the timer in charge. */
++    /* Only borrow the native event from the polled renderer. A missing event leaves the timer in charge. */
 +    if (gl->fence_event || (flags & (VIRGL_RENDERER_THREAD_SYNC |
 +                                    VIRGL_RENDERER_ASYNC_FENCE_CB))) {
 +        return;
 +    }
-+    fd = virgl_renderer_get_poll_fd();
-+    if (fd < 0) {
++    event = virgl_renderer_get_poll_event();
++    if (!event) {
 +        return;
 +    }
 +
 +    /* Keep the handle only after registration succeeds so reset never removes another listener. */
-+    event = (HANDLE)_get_osfhandle(fd);
-+    if (!event || event == INVALID_HANDLE_VALUE ||
-+        qemu_add_wait_object(event, virtio_gpu_virgl_fence_wake, gl) != 0) {
++    if (qemu_add_wait_object(event, virtio_gpu_virgl_fence_wake, gl) != 0) {
 +        warn_report("virtio-gpu: cannot watch renderer event, using timer");
 +        return;
 +    }
@@ -110,7 +106,7 @@ index 8d75cd1..44db9a3 100644
  static void virtio_gpu_fence_poll(void *opaque)
  {
      VirtIOGPU *g = opaque;
-@@ -1507,8 +1569,13 @@ static int virtio_gpu_virgl_init(VirtIOGPU *g)
+@@ -1507,8 +1565,13 @@ static int virtio_gpu_virgl_init(VirtIOGPU *g)
          return ret;
      }
  

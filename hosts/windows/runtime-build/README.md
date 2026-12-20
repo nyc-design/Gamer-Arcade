@@ -41,6 +41,9 @@ On Windows without threaded fence callbacks, a finished frame can wait for
 QEMU's next timer tick at each stage. Renderer patch `0025` signals a shared
 Windows event after Vulkan timeline updates, D3D11 conversion and encoder
 output. QEMU patch `0037` uses that event to run the existing poll sooner.
+Keep QEMU and the renderer together because the Windows executable imports
+`virgl_renderer_get_poll_event` from the paired DLL. A Windows event handle
+cannot be passed through `_open_osfhandle` on the tested runtime.
 The event never authorizes frame reuse. The normal fence checks and periodic
 timer remain in place. Set `GAMER_DISABLE_GPU_WAKE=1` before starting QEMU
 for a timer-only comparison with the same binaries. Run `test-gpu-wake.py
