@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T18:07:02Z'
+updated_date: '2026-12-20T18:27:48Z'
 labels:
   - release
 dependencies: []
@@ -22,8 +22,16 @@ documentation:
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
 modified_files:
-  - docs/arcade-status.md
   - AGENTS.md
+  - .gitattributes
+  - docs/arcade-status.md
+  - docs/test-matrix.md
+  - docs/session-tooling.md
+  - shader-common/presets/gamer-scanline.slang
+  - shader-common/presets/gamer-scanline.slangp
+  - testing/matrix/run.py
+  - testing/matrix/test_run.py
+  - testing/opengl-shader/guest-test.sh
 ordinal: 9000
 ---
 
@@ -82,4 +90,6 @@ PR #93 merged at 2625a39 and was verified on origin/main. The approved next case
 December 20 M4 guest-only E10 check. Runner ee90c9c, 21-recovery3, g10 image 57ff2d7, runtime e292ed3, stock Eden 3726c5790d and the verified Vulkan shader from 46aae50 (a4119770403a). This single-screen case did not exercise PR #93. A new profile loaded a verified copy of the station save. The live process mapped Venus and the shader library, not the software Vulkan driver. At 1920×1080, the upper tint covered every pixel in rows 0–539 and stopped at the midpoint. After two movement inputs, 38% of lower-half pixels changed by over 15 mean RGB levels. Scanline, disable and re-enable succeeded. Active and restored row gains correlated 0.9994 and 0.9993 with the preset at 1080 source rows. At 1:1 the preset gives a broad brightness change rather than distinct lines. A larger guest output is needed to check visible bands and borders. No stream, latency or throughput measurement. Normal stop returned running. Cancellation, library unmount, flush, session unmount, shutdown and guarded disk reclamation succeeded. The original save was unchanged.
 
 Correction on December 20: the owner requires visible scanlines regardless of resolution. The 1920×1080 source on a 1920×1080 output failed the visual check. Increasing output resolution is not a remedy. Reuse the existing gradient as a negative control. Judge distinct lines on the game picture at the original resolution, not the preset status or brightness change.
+
+The shared WebDAV preset at c1f1265 (branch head d3b86bc) fixes the native-size gradient. The M4 verified alternating rows in restored Eden Vulkan and source-aligned cycles in both wide and rotated Azahar OpenGL panels. Both APIs rejected a missing preset and accepted the next valid load. The prior runner ee90c9c, original application builds and isolated profiles kept the negative control comparable. Both applications needed cancellation after stop. Both guards reclaimed the disks. All 50 local matrix tests passed. The 21-scanline1 runner pins both new files. This is not a native timing or stream score. Broader workload and TASK-30 gates remain.
 <!-- SECTION:NOTES:END -->
