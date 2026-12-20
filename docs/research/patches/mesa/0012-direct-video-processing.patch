@@ -1,5 +1,5 @@
 diff --git a/src/gallium/drivers/virgl/virgl_encode.c b/src/gallium/drivers/virgl/virgl_encode.c
-index 6521946..8b9f4a8 100644
+index 6521946..054c9f0 100644
 --- a/src/gallium/drivers/virgl/virgl_encode.c
 +++ b/src/gallium/drivers/virgl/virgl_encode.c
 @@ -37,6 +37,8 @@
@@ -11,7 +11,7 @@ index 6521946..8b9f4a8 100644
 
  #define VIRGL_ENCODE_MAX_DWORDS MIN2(VIRGL_MAX_CMDBUF_DWORDS, VIRGL_CMD0_MAX_DWORDS)
 
-@@ -1816,6 +1818,71 @@ void virgl_encode_create_video_buffer(struct virgl_context *ctx,
+@@ -1816,6 +1818,67 @@ void virgl_encode_create_video_buffer(struct virgl_context *ctx,
         virgl_encoder_write_res(ctx, virgl_resource(vbuf->plane_views[i]->texture));
  }
 
@@ -73,10 +73,6 @@ index 6521946..8b9f4a8 100644
 +   }
 +   screen->fence_reference(screen, request->base.out_pipe_fence, completion);
 +   screen->fence_reference(screen, &completion, NULL);
-+
-+   /* Keep the imported buffer attached until this encoder slot is reused. Each picture still needs its own conversion fence. */
-+   struct virgl_winsys *vws = virgl_screen(screen)->vws;
-+   vws->resource_reference(vws, &encoder->direct_sources[encoder->cur_buffer], source->hw_res);
 +   return 0;
 +}
 +
@@ -111,22 +107,10 @@ index 1ddba05..b2a8386 100644
 
  struct virgl_transfer {
 diff --git a/src/gallium/drivers/virgl/virgl_video.c b/src/gallium/drivers/virgl/virgl_video.c
-index ff26901..b07804c 100644
+index ff26901..4c29792 100644
 --- a/src/gallium/drivers/virgl/virgl_video.c
 +++ b/src/gallium/drivers/virgl/virgl_video.c
-@@ -1160,6 +1160,11 @@ static void virgl_video_destroy_codec(struct pipe_video_codec *codec)
-             pipe_resource_reference(&vcdc->bs_buffers[i], NULL);
-         } else {
-             pipe_resource_reference(&vcdc->feed_buffers[i], NULL);
-+            /* Release each retained attachment even if the stream ended before the ring filled. */
-+            if (vcdc->direct_sources[i]) {
-+                struct virgl_winsys *vws = virgl_screen(vctx->base.screen)->vws;
-+                vws->resource_reference(vws, &vcdc->direct_sources[i], NULL);
-+            }
-         }
-         pipe_resource_reference(&vcdc->desc_buffers[i], NULL);
-     }
-@@ -1218,6 +1223,11 @@ virgl_video_create_codec(struct pipe_context *ctx,
+@@ -1218,6 +1218,11 @@ virgl_video_create_codec(struct pipe_context *ctx,
      vcdc->base.flush = virgl_video_flush;
      vcdc->base.get_feedback = virgl_video_get_feedback;
      if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_ENCODE) {
@@ -139,18 +123,10 @@ index ff26901..b07804c 100644
          vcdc->base.destroy_fence = virgl_video_destroy_fence;
      }
 diff --git a/src/gallium/drivers/virgl/virgl_video.h b/src/gallium/drivers/virgl/virgl_video.h
-index 3ebcb04..03ab249 100644
+index 3ebcb04..50b8df4 100644
 --- a/src/gallium/drivers/virgl/virgl_video.h
 +++ b/src/gallium/drivers/virgl/virgl_video.h
-@@ -55,6 +55,7 @@ struct virgl_video_codec {
-     struct pipe_resource *bs_buffers[VIRGL_VIDEO_CODEC_BUF_NUM];
-     struct pipe_resource *desc_buffers[VIRGL_VIDEO_CODEC_BUF_NUM];
-     struct pipe_resource *feed_buffers[VIRGL_VIDEO_CODEC_BUF_NUM];
-+    struct virgl_hw_res *direct_sources[VIRGL_VIDEO_CODEC_BUF_NUM];
- };
-
- struct virgl_video_buffer {
-@@ -80,6 +81,9 @@ virgl_video_buffer(struct pipe_video_buffer *buffer)
+@@ -80,6 +80,9 @@ virgl_video_buffer(struct pipe_video_buffer *buffer)
      return buffer ? vl_video_buffer_get_associated_data(buffer, NULL) : NULL;
  }
 
