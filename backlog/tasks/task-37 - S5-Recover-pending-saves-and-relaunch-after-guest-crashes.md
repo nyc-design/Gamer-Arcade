@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:33Z'
-updated_date: '2026-12-20T06:01:01Z'
+updated_date: '2026-12-20T06:03:49Z'
 labels:
   - storage
 dependencies: []
@@ -29,6 +29,12 @@ An AppImage launcher may exit successfully while the guest journal records a cra
 - [ ] #1 On built images confirm crash reporting, bounded stop, pending-save recovery and clean relaunch.
 - [ ] #2 A launcher returning zero must not hide a crash.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Trace the shared launch, stop, flush and unmount procedures. Reproduce a launcher hiding a child crash and distinguish unrelated crashes and normal stops. Preserve unconfirmed uploads, enforce bounded cleanup and verify recovery and a clean relaunch with a disposable session. Test generated procedures and the built image without touching personal saves.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
