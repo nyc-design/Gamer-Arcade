@@ -36,7 +36,7 @@ check "both windows are open" "len(state['screens'])==1 and len(state['windows']
 
 hyprctl output create headless PF-1 >/dev/null
 sleep 2
-check "a second screen takes one spare window, fullscreen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1] and all(w['fullscreen'] for w in state['windows'] if w['screen']==1)"
+check "a second screen takes one spare window, fullscreen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1] and all(w['fullscreen'] for w in state['windows'] if state['screens'][w['screen']]['output']=='PF-1')"
 
 first=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][0]['window'])")
 geometry() { hyprctl -j clients | python3 -c "import json,sys; w=[w for w in json.load(sys.stdin) if w['address']=='${1:-$first}'][0]; print(w['monitor'], *w['at'], *w['size'])"; }
@@ -70,7 +70,8 @@ if [ "$before" != "$after" ]; then echo "PASS the active window goes to the next
 if $screens place --window 0xdead --screen 0 2>/dev/null; then echo "FAIL an unknown window is refused"; failed=1; else echo "PASS an unknown window is refused"; fi
 if $screens place --window "$first" --screen 7 2>/dev/null; then echo "FAIL an unknown screen is refused"; failed=1; else echo "PASS an unknown screen is refused"; fi
 
-second=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][1]['window'])")
+# Focus changes can reorder the client list. Do not place the first window twice.
+second=$($screens list | python3 -c "import json,sys; print(next(w['window'] for w in json.load(sys.stdin)['windows'] if w['window'] != '$first'))")
 $screens place --window "$first" --screen 0 >/dev/null; $screens place --window "$second" --screen 1 >/dev/null
 hyprctl output remove PF-1 >/dev/null; sleep 2
 check "after a device disconnects, its window is shown beside the other on screen 0" "len(state['screens'])==1 and [w['screen'] for w in state['windows']]==[0,0] and not any(w['fullscreen'] for w in state['windows'])"
@@ -93,8 +94,9 @@ hyprctl output create headless PF-1 >/dev/null; sleep 2
 check "when a device connects again, one window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
 
 # A mode change does not disconnect the output. Do not issue another placement command after it.
+output=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['screens'][1]['output'])")
 mode() {
-    hyprctl repl "hl.monitor{output='PF-1',mode='$1@60',position='auto',scale=1}" >/dev/null
+    hyprctl repl "hl.monitor{output='$output',mode='$1@60',position='auto',scale=1}" >/dev/null
     sleep 1
     actual=$(monitor 1 | awk '{print $4 "x" $5}')
     if [ "$actual" != "$1" ]; then echo "FAIL requested $1, got $actual"; failed=1; fi
