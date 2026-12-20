@@ -5,12 +5,13 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-19T23:34:01Z'
+updated_date: '2026-12-20T00:04:42Z'
 labels:
   - release
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L49
+  - https://github.com/nyc-design/Gamer-Arcade/pull/85
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -71,6 +72,8 @@ The Windows trial with combined g11, isolated edc9eda VA driver and 6e4491b rend
 December 19 Windows functional trial on debc96a with g11 and the edc9eda VA driver: renderer CI 50549303250 passed. All 6,632 direct conversions reached hardware acceptance and retirement with zero conversion rejections. The 322-second probe received 6,630 frames including startup. Capture to receipt was 50.76 ms median and 89.56 ms p95. This unmatched diagnostic is above the user’s 10 ms priority threshold even before display. No input-to-display measurement. The earlier g10 trial reported 39.73 and 88.31 ms. These are not matched benchmarks. The VM stopped and the guard reclaimed its disk. Prioritize latency next, with explicit idle confirmation before benchmarking.
 
 Windows debc96a, g11 with edc9eda VA, idle confirmed. At 2400×1504 HEVC, Eden capture to same-host receipt p50/p95 moved from 43.84/87.85 ms to 17.69/42.60 ms with adaptive retrieval off. Burst was 22.36/38.14. Vulkan control at 60 Hz delivered median 60 new fps on both settings. Default was 22.21/31.21 ms versus 22.81/27.82 ms off. Statistics include startup and exclude input, game rendering, decoding and display. Mesa workflow 50545993615 passed both architectures.
+
+PR 85 is a draft at b5da05f. Renderer 24e4f33 passed build 50554596553 and two 322 s idle Windows 2400×1504 Eden HEVC trials. All 12,724 GPU captures matched conversions, source completions, hardware acceptances and retirements. Both HEVC files decoded with 45 sampled changes. Host p50/p95 was 17.82/47.74 ms on and 17.11/27.55 ms off. Both reported median 14 new fps. With adaptation off, the receiver estimate of 15.13 ms is below host time, so do not use it for acceptance. Input to display remains unmeasured. Boot policy 9368deb passed image tests and unit verification. Trials applied the same value at run time. The g12-r2b CI packages lack the separate g11 graphics series used in the private test. The publication workflow on main would overwrite existing packages. Coordinate integration before merge. Windows is free. Production is unchanged.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
