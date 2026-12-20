@@ -6,6 +6,11 @@ hl.monitor({
     scale    = "auto",
 })
 
+-- A mode change on an existing output sends no monitor event on Hyprland's IPC socket.
+hl.on("monitor.layout_changed", function()
+    hl.dispatch(hl.dsp.event("gamer-resize"))
+end)
+
 -- With OpenGL on Zink the compositor's buffers come from Vulkan, and the host cannot put such a
 -- buffer on the virtual machine's own screen, so every page flip there fails. Nobody looks at
 -- that screen: a device sees the screen Punktfunk adds for it.
