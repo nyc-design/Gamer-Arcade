@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T08:39:21Z'
+updated_date: '2026-12-20T08:52:28Z'
 labels:
   - release
 dependencies: []
@@ -50,4 +50,6 @@ Imported from c658f10: **Open.** Some previews and shader acknowledgements exist
 Reused earlier placement results, including M4 mGBA development build 0.11-9234. A shared preset reply fault appeared on both APIs. Fix 46aae50 passed all 23 Rust tests, formatting, Clippy and both release builds. Mac Development became unavailable during the last baseline case. Verify shutdown and run only changed or missing checks when reconnected.
 
 The Mac connection recovered. The first VM shut down and the disk guard passed. Both arm64 libraries from 46aae50 built in the existing guest builder and matched in the new guest. Vulkan returned failure for a missing preset and success for the restored scanline preset.
+
+Branch task-9-game-shaders is pushed at 7dfda6a. The shared 46aae50 reply fix passed on M4 OpenGL and Vulkan. TASK-23 met both criteria. Both stacked melonDS OpenGL screens regained a native 192-cycle pattern after disabling and restoring at two sizes. The M4 mGBA 0.11-9234 placement evidence is in the December 19 TASK-2 section of docs/arcade-status.md. The three guests shut down and their guards reclaimed the disks. No streams or benchmarks ran. Remaining work includes separate windows, rotation, other workloads, blocked DeSmuME and matched cost. Wait for the user to coordinate the PR slot alongside draft 85.
 <!-- SECTION:NOTES:END -->
