@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:21Z'
-updated_date: '2026-12-20T08:04:08Z'
+updated_date: '2026-12-20T08:32:30Z'
 labels:
   - graphics
 dependencies: []
@@ -40,4 +40,6 @@ Use the same game with both core formats and both presentation APIs. Exercise th
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. RetroArch negotiated XRGB8888 and RGB565. SameBoy acknowledged both presets on both APIs.
+
+Existing M4 guest with signed 21-recovery3 commands exercised both core formats. XRGB8888 Vulkan showed scanline modulation at 144 cycles before and after resizing and none when disabled. RGB565 OpenGL showed the in-game menu. Keep remaining pictures for comparison and verification without repeating accepted cases.
 <!-- SECTION:NOTES:END -->
