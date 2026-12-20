@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T08:32:29Z'
+updated_date: '2026-12-20T08:39:22Z'
 labels:
   - session
 dependencies: []
@@ -46,4 +46,6 @@ Check the visible Vulkan game region through shader changes, not just the contro
 Imported from c658f10: Partial. Vulkan shader acknowledgements exist, not full picture proof.
 
 M4 RGB565 Vulkan reproduced the same incorrect preset replies as OpenGL. The shared fix at 46aae50 passed the Linux release build, Clippy and tests. Hardware confirmation and wider picture coverage remain open.
+
+On M4 with the new arm64 pair, the signed Vulkan change failed for the missing file and the first valid replacement succeeded. The game menu also remained visible under preset changes after a resize.
 <!-- SECTION:NOTES:END -->
