@@ -258,7 +258,7 @@
       },
       {
         "file": "patches/virglrenderer/0023-share-video-surfaces.patch",
-        "sha256": "32a4698ebd9639862a2844ecf6c43cc3851334085318c904de98f11b0c3a5654"
+        "sha256": "fd9cc178f55ae80ee3d0f4164a8bb1ba1483873eb516df84825d11c14ebca76f"
       },
       {
         "file": "patches/virglrenderer/0024-process-direct-video.patch",
