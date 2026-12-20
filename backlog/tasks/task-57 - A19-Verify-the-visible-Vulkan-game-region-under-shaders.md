@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T08:39:22Z'
+updated_date: '2026-12-20T08:52:27Z'
 labels:
   - session
 dependencies: []
@@ -31,7 +31,7 @@ A presentation surface may contain controls or unused borders outside the actual
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Meet R5 on each Vulkan workload and layout.
-- [ ] #2 Confirm the shown region rather than just the presentation surface.
+- [x] #2 Confirm the shown region rather than just the presentation surface.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -48,4 +48,6 @@ Imported from c658f10: Partial. Vulkan shader acknowledgements exist, not full p
 M4 RGB565 Vulkan reproduced the same incorrect preset replies as OpenGL. The shared fix at 46aae50 passed the Linux release build, Clippy and tests. Hardware confirmation and wider picture coverage remain open.
 
 On M4 with the new arm64 pair, the signed Vulkan change failed for the missing file and the first valid replacement succeeded. The game menu also remained visible under preset changes after a resize.
+
+RetroArch Vulkan shaded only x=240–1039, y=0–359 at 1280×720 on both core formats. No border pixels were tinted. With 46aae50 the same region was confirmed on Gambatte after recovering from a failed load. The restored preset produced 144 cycles and the disabled control produced none. This proves the visible region for the tested cases, not all R5 layouts.
 <!-- SECTION:NOTES:END -->
