@@ -1,11 +1,11 @@
 ---
 id: TASK-29
 title: 'P3: Verify Mac frame transfers and matched delivery'
-status: In Review
+status: Done
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-20T05:53:42Z'
+updated_date: '2026-12-20T05:54:04Z'
 labels:
   - performance
 dependencies: []
@@ -78,6 +78,8 @@ December 20, 2026: The user allowed main-display streaming for this idle window 
 The M4 package at e292ed3 binds the visible width for matching padded BGRA rows. The change touches hosts/macos/build.sh, hosts/macos/patches/virgl-iosurface-sampling.patch and hosts/macos/patches/test-iosurface-sampling.patch. The signed build passed the padded framebuffer test, 16 modifier content checks, both video modes, six ownership checks and 1080p cropping. At 2314×1504 and 60 Hz, the replay sampled directly with no GPU repack or CPU frame copies. All 3,234 NV12 submissions used encoder storage directly. Seven game checkpoints matched exactly after removing 43 pixels on each side of the wider references. Decoded HEVC yielded 96 distinct crops in 250 observations. The loaded binaries matched the package. The application exited zero and cleanup completed. No further benchmarks are planned for this fix. Criterion 2 remains unchecked because the paired runs are not three-sample R3 evidence for TASK-7. The user requested merge and closure. Branch task-29-mac-frame-transfer is pushed at eb14be4 with AGENTS.md, docs/arcade-status.md and the OmacVM patch README updated. Draft PR #85 holds the single PR slot. Awaiting coordination before opening the Mac PR.
 
 The user approved opening and merging PR #86 while the unrelated Windows draft stays open. The user also approved closure without another benchmark.
+
+GitHub merged PR #86 as b362f6b on December 20, 2026. Verified that origin/main contains eb14be4 and that hosts/macos matches the tested branch. No GitHub checks were registered for this PR.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
