@@ -1,10 +1,11 @@
 ---
 id: TASK-45
 title: 'A7: Drive live game actions and clean stop through the agent'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:39Z'
-updated_date: '2026-12-19T01:12:40Z'
+updated_date: '2026-12-20T07:20:56Z'
 labels:
   - session
 dependencies: []
