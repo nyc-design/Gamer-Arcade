@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T16:58:19Z'
+updated_date: '2026-12-20T17:02:01Z'
 labels:
   - session
 dependencies: []
@@ -65,4 +65,6 @@ At 8facdf9 the hook keeps the original index when a window shows just one screen
 The resumed M4 trial at 8facdf9 used explicit keys and interactive Pokémon Platinum controls. Both 800×600 pictures showed tint only on rows 111–410 and the 192-cycle peak disappeared and returned in each. A lower-screen click changed both pictures. In one combined window both 757-row pictures retained independent tint and 192-cycle scanlines. Both layouts responded to guide input. The fresh guest journal had no crashes. The original disconnect left a stopped trial disk that failed the guard, so it was preserved. The new guard passed. Other GL workloads and cost are not covered.
 
 PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
+
+After #92 the split-window output follows resolution changes without reissuing placement. The placement regression used vkcube, not another shader trial. Preserve #90 split and combined OpenGL evidence. Reuse the corrected E02, E08, E12 and E19 results and image 19 tint positions. No confirmed new OpenGL regression from those inputs. Windows Cemu had an off-white capture before the later playable build; gameplay alone does not verify shader transitions. The ARM64 Eden OpenGL exception and plain black ARMSX2 are not evidence of a hook defect.
 <!-- SECTION:NOTES:END -->
