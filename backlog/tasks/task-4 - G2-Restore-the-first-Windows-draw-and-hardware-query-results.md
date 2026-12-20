@@ -1,11 +1,11 @@
 ---
 id: TASK-4
 title: 'G2: Restore the first Windows draw and hardware query results'
-status: In Review
+status: Done
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-20T10:18:53Z'
+updated_date: '2026-12-20T10:19:47Z'
 labels:
   - graphics
 dependencies: []
@@ -95,6 +95,8 @@ The amd64 Docker build at 1b09fd1 encountered stale Arch package metadata. A reb
 Windows remained up during the build. The packaged amd64 g11 image at 1b09fd1 passed all 111 provider links and loaded EGL, GLX and Venus as gamer. The first signed check ran before Xwayland and failed EGL even with the verified driver. The guest still showed temporary virgl when the streaming service became active. Fixed at 87ee890 by waiting for the Xwayland socket before loading EGL. There is no draw retry or clear. Added timeout and delayed socket coverage. Signed all 13 scripts. Passed 40 storage and 49 matrix tests, the unchanged 14 image tests and V-NOC. Live 21-draw5 rejected the installed driver specifically for the missing first point or sample. It left no descriptor, QEMU process or snapshot. A separate configured launch on the same guest disk passed and published readiness. Verified a single process-local 25.8.1 implementation and renderer 52fe127, without staging replacement Mesa. Fresh independent point, texel, query and layered controls all passed.
 
 The final Windows image at 1b09fd1 with signed 87ee890 procedures passed the hardware and application checks. Both control streams passed. glxgears reported exit 1 at teardown. The journal had no crash or GPU reset. Six unshaded mGBA guest pictures matched the earlier Windows reference exactly, including movement, menu and return. The save was unchanged. All three 2400x1504 HEVC streams decoded with motion over DMA-BUF and VA-API and used the packaged libraries. No timing score. Flush, unmount and shutdown succeeded. No active trial processes or staged application. The private guard retained two disks totaling 2.72 GiB. The failed boot lacked a package store, and the successful guest added the shared package budget record. The PC is released. See gamer-task4-windows-final-2026-12-20. Pushed 47f47b9 including main 7e468f8 (PR 90), which only changes shader behavior outside these unshaded checks. No changes to TASK-4 inputs. All three criteria verified. Waiting for the user to coordinate the review slot while PR 85 remains open as a draft.
+
+The user authorized PR #91 alongside draft #85 and requested the merge. GitHub merged #91 into main at eab8191 on December 20, 2026. Verified the merge on origin/main and confirmed that the tested task branch tip is included. All three acceptance criteria are met.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
