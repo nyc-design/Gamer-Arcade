@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T16:52:36Z'
+updated_date: '2026-12-20T17:02:06Z'
 labels:
   - release
 dependencies: []
@@ -116,6 +116,8 @@ At b5fe6cf, renderer patch 0026 and the direct video checker correlate Vulkan pr
 The b5fe6cf trace with the original edc9eda VA driver reconciled all 4,691 transfers. Three sources accounted for 4,688 further attachments and type requests each and no repeated GL imports. On 3,215 fresh producer releases the median wait to the renderer was 3.127 ms. The probe exited before the requested sample finished. This is diagnostic evidence only, not a new performance result. QEMU stopped and the disk was retained. The PC is released.
 
 At a1347bd the draft integrates main 292e5ff without publication. The g11 patch set plus 0012 replayed in order with no fuzz on reconstructed Mesa 26.3.2 files. The compiled direct video checks, 15 image tests, V-NOC and Windows CI build and worker passed. A separate compiled regression using the actual Mesa import function and mocked kernel calls returned memory type 2 on first import and 0 on the same live buffer through a second descriptor. This blocks safe attachment reuse. The Logic Review at d020c64 proposes keeping one hardware resource reference per existing encoder slot and restoring the memory type on lookup. The trace does not prove how much latency that will save. The draft remains blocked from release.
+
+Implemented bounded guest attachment reuse in 70551ed and recorded the evidence at 743512c in draft PR 85. Mesa 0012 now preserves the memory type on a handle match and retains a GPU reference per encoder slot only after successful submission. Both original regressions failed before the corresponding changes. The compiled checks passed with and without sanitizers, alongside nine trace tests, 15 image tests, the source lock and V-NOC. The unpublished g12-r2f patch replay matched the edited sources. The next Windows session needs a fresh idle confirmation for the private VA build and tests. Verify attachment and type counts first, then measure capture to send without timing instrumentation. No change to the 15.29 ms median reference.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
