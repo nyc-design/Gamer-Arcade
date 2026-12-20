@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T05:47:54Z'
+updated_date: '2026-12-20T06:46:35Z'
 labels:
   - release
 dependencies: []
@@ -90,6 +90,8 @@ December 20: d066b9b adds Windows renderer 0025 and QEMU 0037, their source lock
 The d066b9b attempted wake trial logged event creation failure in the renderer. Both sessions used the timer. The Windows native event passed set, wait, reset and timeout, but conversion to a C file descriptor failed with errno 9. The guard reclaimed both disks.
 
 Windows d066b9b: timer control 17.40 ms median / 33.82 p95 for host capture to send, seconds 30–90 with system copy activity. All 13,506 frame lifetimes reconciled across two timer sessions. Both recordings had motion. The timer control lost two guest reports. See docs/arcade-status.md. Revision 75f9522 corrects QEMU 0037 and renderer 0025 to use the native event. Full unpublished CI 50586559454 passed including the real Windows event regression, the worker sanitizer and both archives. The new pair requires a fresh hardware comparison with a registration gate. PR 85 remains a draft.
+
+December 20: 75f9522, full runtime CI 50586559454. Matched 2400×1504 HEVC, normal pacing, 5,540,588 kB guest MemTotal and the same restored save. QEMU registered the event in one session and not the timer control. Seconds 30–90 host capture to send measured 15.29 / 32.38 ms median / p95 vs 17.61 / 40.92 ms. System copies overlapped both. Median also fell in the longest shared QEMU-only interval, but p95 rose slightly. No sub-10 ms or end-to-end claim. Verified both loaded binaries, hardware VA driver, Wayland DMA-BUF and decoded motion. All 13,893 transfers reconciled with no conversion rejections. The guard reclaimed both measured disks and retained one failed setup without a package receipt. Host released. Branch 60bb852 reconciles docs/arcade-status.md with main and keeps the Windows inputs identical. PR 85 stays in draft for the existing release gate.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
