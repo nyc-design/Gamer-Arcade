@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T04:54:23Z'
+updated_date: '2026-12-20T05:29:21Z'
 labels:
   - release
 dependencies: []
@@ -44,6 +44,8 @@ For the user’s Windows latency priority, compare the existing adaptive setting
 Keep Media Foundation. Remove redundant GL context activations on completion polls while preserving timer, timeout, feedback, and fence ordering. Reuse validated conversion and adapter state without skipping GPU waits. Test the Windows renderer independently and compare the same Eden capture-to-send window when the PC is confirmed idle.
 
 The user approved the QEMU extension and isolated full runtime build on December 20. Wake the Windows main loop on Vulkan timeline, D3D11 conversion and encoder completion. Preserve the timer, GPU checks, feedback ordering and other platforms. Verify registration failure, race handling, reset and teardown. Test the ordered patches, build a full non-publishing candidate and compare the same RAM, game and delivery settings only when idle confirmation is current.
+
+Keep the approved polled renderer event native throughout. Replace the failed CRT descriptor conversion with a Windows-only polling handle accessor for the pinned pair. Exercise a real Windows event in the build regression, keep threaded operation separate, and confirm registration before the next benchmark.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -84,6 +86,8 @@ Windows capture to send on 24e4f33 with adaptive retrieval off was 17.28 ms medi
 Windows December 20: PR 85 at 2618573 records two bbcf580 live trials. Default delivery was 17.53 ms median and 33.12 ms p95 capture to send over 1,889 timed pictures in seconds 30–90. No clear improvement over 24e4f33. RAM differed across renderers and Windows reported system GPU copy activity in the early windows, so do not use these for performance acceptance. The two bbcf580 trials matched save, guest memory, scoped driver and loaded DLL. Burst reduced pacing but worsened the early p95. Leave it off. All 13,197 transfers reconciled with zero conversion rejections, both streams decoded with motion, and the storage guard reclaimed both trial disks. The desktop is released. Production is unchanged. The next scope decision is whether to extend the Windows build to wake the QEMU main loop on GPU and encoder completion while preserving existing fence checks and the timer fallback.
 
 December 20: d066b9b adds Windows renderer 0025 and QEMU 0037, their source lock, runtime build regression, recipe and Logic Review. The Windows wake fixture, worker and full unpublished build 50580393985 passed. Both archives, executable and renderer hashes were verified in the workspace. Local ARM64 ThreadSanitizer failed to start due to its memory mapping; sanitizer CI passed. Compare with the timer-only control on the same binary and guest RAM after Windows staging and fresh idle confirmation. See docs/arcade-status.md. Production and release assets are unchanged.
+
+The d066b9b attempted wake trial logged event creation failure in the renderer. Both sessions used the timer. The Windows native event passed set, wait, reset and timeout, but conversion to a C file descriptor failed with errno 9. The guard reclaimed both disks.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
