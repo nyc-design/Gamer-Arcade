@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-20T08:03:04Z'
+updated_date: '2026-12-20T08:04:08Z'
 labels:
   - compatibility
 dependencies: []
@@ -29,6 +29,12 @@ The Windows plain session reached a stream but shaded launches exited before a w
 - [ ] #1 Verify the renderer and both DS screens in play.
 - [ ] #2 Require a live window and correct preset transitions, not exit status alone.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Check the ARM fixture and supported renderer before attempting the missing dual-screen transitions. Do not run Windows or substitute unrelated DS results.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
