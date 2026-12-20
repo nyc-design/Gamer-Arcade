@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T06:46:35Z'
+updated_date: '2026-12-20T06:57:24Z'
 labels:
   - release
 dependencies: []
@@ -46,6 +46,8 @@ Keep Media Foundation. Remove redundant GL context activations on completion pol
 The user approved the QEMU extension and isolated full runtime build on December 20. Wake the Windows main loop on Vulkan timeline, D3D11 conversion and encoder completion. Preserve the timer, GPU checks, feedback ordering and other platforms. Verify registration failure, race handling, reset and teardown. Test the ordered patches, build a full non-publishing candidate and compare the same RAM, game and delivery settings only when idle confirmation is current.
 
 Keep the approved polled renderer event native throughout. Replace the failed CRT descriptor conversion with a Windows-only polling handle accessor for the pinned pair. Exercise a real Windows event in the build regression, keep threaded operation separate, and confirm registration before the next benchmark.
+
+Reduce Windows capture submission overhead inside renderer patch 0023. Batch the same ordered GPU wait, guest submissions and release signal under one queue call with the original fence. Preserve both Vulkan APIs, the native completion event and the VA waits. Test submission contents, unrelated work and failure handling before an idle-approved matched trial. No publication.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
