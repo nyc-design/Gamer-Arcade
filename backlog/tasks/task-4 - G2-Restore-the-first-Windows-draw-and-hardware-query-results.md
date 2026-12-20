@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-20T09:35:23Z'
+updated_date: '2026-12-20T09:42:44Z'
 labels:
   - graphics
 dependencies: []
@@ -88,6 +88,8 @@ December 19 checkpoint: Both arm64 and amd64 g11 packages published successfully
 December 19: The provider-enabled M4 image at 8ce97c2 passed with the published arm64 g11 package and 21-draw3. All 112 provider links matched the package. EGL, GLX and Venus loaded as gamer. The guest part of the production point check passed over SSH. Independent hardware controls passed with one white point, 24 unchanged blue neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. Both vkcube and glxgears mapped the expected guest and host libraries and delivered moving 2400x1504 HEVC via DMA-BUF and VA-API without a reported CPU path. No performance claim. The user approved one Docker restart. The memory limit was unchanged and the shared Redis connection recovered. The VM stopped cleanly, the guard reclaimed 1616437248 bytes, and the Mac is released. The evidence update in docs/arcade-status.md is pushed at 20d9c54. Private recovery details are in gamer-task4-g11-mac-final-2026-12-19. The user has not released the Windows PC. The amd64 build, live Windows default rejection, isolated driver admission, graphics and gameplay checks remain before the single PR. The Windows Eden OpenGL requirement is unchanged.
 
 The user released the Windows PC for TASK-4. Integrated main 4949e74 through PR 89 and pushed 1b09fd1. The 21-draw4 procedures combine the Windows checks with the Linux endpoint and 21-recovery3. Preserved the new recovery tests and older trial identities. Passed 39 storage, 49 matrix and 14 image tests, V-NOC and all 13 signed mock scripts. The TASK-6 private image has different video patches and is not the packaged g11 image. PR 85 is still a draft. Keep the single PR slot free for its owner.
+
+The amd64 Docker build at 1b09fd1 encountered stale Arch package metadata. A rebuild of the image and kernel module stages was running when the Windows Development connection disappeared. Check the existing build result before starting anything else. No test VM was launched. The live default and compatibility launcher checks, packaged graphics and gameplay still need verification. Private recovery: gamer-task4-windows-build-resume-2026-12-20.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -126,6 +128,15 @@ created: 2026-12-19T07:39:47Z
 ---
 
 Please let me know when the Windows PC is available for the final TASK-4 checks.
+
+---
+
+author: @task-4-windows-draw
+created: 2026-12-20T09:42:44Z
+
+---
+
+Please re-enable Windows Development for this chat so I can check the running build and finish the hardware tests.
 
 ---
 <!-- COMMENTS:END -->
