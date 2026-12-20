@@ -1,16 +1,17 @@
 ---
 id: TASK-21
 title: 'C7: Keep both DeSmuME screens visible with shaders'
-status: In Progress
-assignee:
-  - '@task-9-game-shaders'
+status: To Do
+assignee: []
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-20T08:15:25Z'
+updated_date: '2026-12-20T16:57:55Z'
 labels:
   - compatibility
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L87
+  - >-
+    https://github.com/nyc-design/Gamer-Arcade/blob/292e5ff/docs/arcade-status.md#L905-L907
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -34,6 +35,8 @@ The Windows plain session reached a stream but shaded launches exited before a w
 
 <!-- SECTION:PLAN:BEGIN -->
 Check the ARM fixture and supported renderer before attempting the missing dual-screen transitions. Do not run Windows or substitute unrelated DS results.
+
+Resume on an authorized x86-64 host with the pinned package, or after a supported ARM64 package is staged. Start from the GTK profile rather than the rejected command-line option. Verify the actual renderer and a live moving scene first. Resolve the early exit before checking both DS pictures with tint, disabled, scanlines and restoration. No Vulkan recipe is validated. Do not substitute melonDS results.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -42,4 +45,6 @@ Check the ARM fixture and supported renderer before attempting the missing dual-
 Imported from c658f10: Open. Windows DeSmuME streamed plain with a GTK profile, but shaded runs exited before a window appeared.
 
 M4 preflight blocked both cases. There is no ARM DeSmuME fixture. The pinned AppImage release publishes x86-64 only, and Vulkan has no validated recipe. Windows is outside this assignment.
+
+Handoff on December 20, 2026. At 3940ea6 the pinned Windows guest DeSmuME package rejected the renderer command-line flag. At a55d6ad the GTK profile with Core3D=2 got a plain stream, not verified gameplay. Both shaded cases exited zero before a window opened, including on a fresh-boot retry. The runner now sets the profile. The M4 has no matching ARM64 fixture. No emulator code was changed. TASK-64 depends on this task.
 <!-- SECTION:NOTES:END -->
