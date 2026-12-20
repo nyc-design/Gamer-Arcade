@@ -44,7 +44,7 @@ def stage_package(package: dict, folder: Path, current: Session) -> None:
         staging.rename(folder)
 
 
-# OUTLINED: cache_packages
+# IMPLEMENTED: cache_packages
 def cache_packages() -> None:
     """Prepare this session's immutable packages without evicting another session's files."""
     # Reject invalid hashes, mutable inputs and unsafe paths before changing the package store.
@@ -69,7 +69,6 @@ def cache_packages() -> None:
         requested = {item["sha256"] for item in wanted}
         protected = own | others | requested
         write_record(store.parent / "package-budget.json", budget)
-        trim_packages(store, budget, protected)
         # Even a cancelled batch can leave completed packages. Unmount must know to release them.
         write_record(current.folder / "packages.json", sorted(own | requested))
 
@@ -90,6 +89,7 @@ def cache_packages() -> None:
                         fail("an active package is incomplete")
                     shutil.rmtree(folder)
                 if not reserved:
+                    trim_packages(store, budget, protected)
                     os.posix_fallocate(reserve.fileno(), 0, SAVE_RESERVE)
                     reserved = True
                 mark("progress", stage="caching", package=Path(package["path"]).name, number=number, of=len(wanted))

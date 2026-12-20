@@ -45,7 +45,7 @@ def write_record(path: Path, value) -> None:
     Path(temporary.name).replace(path)
 
 
-# OUTLINED: trim_packages
+# IMPLEMENTED: trim_packages
 def trim_packages(store: Path, budget: int, protected: set[str]) -> int:
     """Return retained bytes in `store` after applying `budget` in bytes without removing `protected` package hashes."""
     # Measure only package directories. Never follow an alias into the session folders.
@@ -58,10 +58,11 @@ def trim_packages(store: Path, budget: int, protected: set[str]) -> int:
         total += size
         if folder.name not in protected:
             marker = folder / ".complete"
-            inactive.append((marker.stat().st_mtime_ns if marker.exists() else 0, folder, size))
+            # A game larger than the entire budget cannot be retained, even if it was the last file used.
+            inactive.append((size <= budget, marker.stat().st_mtime_ns if marker.exists() else 0, folder, size))
 
     # Remove least recently used inactive packages first. Active packages can exceed the retention limit until unmount.
-    for _, folder, size in sorted(inactive):
+    for _, _, folder, size in sorted(inactive):
         if total <= budget:
             break
         shutil.rmtree(folder)
@@ -69,7 +70,7 @@ def trim_packages(store: Path, budget: int, protected: set[str]) -> int:
     return total
 
 
-# OUTLINED: release_packages
+# IMPLEMENTED: release_packages
 def release_packages(current: Session) -> None:
     """Release only the package references belonging to the stopped session `current`."""
     # Under the same lock as admission, protect every other session before trimming and releasing this session's references.

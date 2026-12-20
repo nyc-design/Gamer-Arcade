@@ -121,6 +121,31 @@ class SessionStorageTests(unittest.TestCase):
         self.assertFalse((self.store / ('1' * 64)).exists())
         self.assertTrue((self.store / ('2' * 64)).exists())
 
+    def test_oversized_rom_does_not_evict_the_emulator_on_release(self):
+        emulator = self.package('/emulators/app')
+        self.invoke('cache', packages=[emulator], store_budget_gb=1)
+        game = self.store / ('9' * 64)
+        game.mkdir()
+        with (game / 'game.rom').open('wb') as file:
+            file.truncate(2 * 2**30)
+        (game / '.complete').touch()
+        self.invoke('cache', packages=[dict(self.package(), sha256=game.name)], store_budget_gb=1)
+        self.invoke('unmount')
+        self.assertFalse(game.exists())
+        self.assertEqual((self.store / emulator['sha256'] / 'app').read_bytes(), self.content)
+
+    def test_cancelled_cache_batch_releases_only_completed_downloads(self):
+        package = self.package()
+        bad = dict(package, sha256='b' * 64)
+        self.invoke('cache', False, packages=[package, bad], store_budget_gb=0)
+        self.assertEqual([p.name for p in self.store.iterdir()], [package['sha256']])
+        self.queue = {'queue': [{'name': 'save', 'id': 42, 'uploading': True}]}
+        self.invoke('unmount', False)
+        self.assertTrue((self.store / package['sha256']).exists())
+        self.queue = {'queue': []}
+        self.invoke('unmount')
+        self.assertEqual(list(self.store.iterdir()), [])
+
     def test_rejects_mutable_inputs_and_invalid_budgets_before_io(self):
         for path in ('/users/save', '/saves/file', '/outputs/captures/file', '/configs/file', '/games/../save', '/games/.complete'):
             self.invoke('cache', False, packages=[self.package(path)])

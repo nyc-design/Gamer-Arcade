@@ -16,4 +16,4 @@ Checks approve the logic, not its implementation.
 
 [cache]: ../../../../procedures/cache.py#L48
 [trim]: ../../../../procedures/package_store.py#L49
-[release]: ../../../../procedures/package_store.py#L73
+[release]: ../../../../procedures/package_store.py#L74

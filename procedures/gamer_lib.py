@@ -104,7 +104,7 @@ def pending_uploads(current: Session, timeout: float = 60) -> list[dict]:
     return queue
 
 
-# OUTLINED: confirm_uploads
+# IMPLEMENTED: confirm_uploads
 def confirm_uploads(current: Session, timeout: float = 10) -> None:
     """Require positive evidence that `current` has no unfinished writes before reporting success."""
     # Check the session's own queue and disk cache. A lost connection or an incomplete reply does not prove that a save reached the server.

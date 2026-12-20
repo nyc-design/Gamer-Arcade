@@ -98,6 +98,59 @@ class LifecycleTests(unittest.TestCase):
                 if extra:
                     socket.return_value.connect.assert_not_called()
 
+    def test_cancel_before_publication_keeps_state_until_boot_can_retry(self):
+        self.descriptor.unlink()
+        pending = self.state / 'sessions' / 'one' / 'cache' / 'pending'
+        pending.parent.mkdir(parents=True)
+        pending.write_bytes(b'unconfirmed save')
+        for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2', 'vm/key', 'vm/key.pub'):
+            (self.state / name).touch()
+        (self.state / 'bin').mkdir()
+        options = self.state / 'boot.json'
+        options.write_text(json.dumps(dict(runtime_dir=str(self.state), image_dir=str(self.state), local_stream_only=True)))
+        self.enterContext(patch.dict(os.environ, GAMER_PARAMETERS=str(options)))
+        self.enterContext(patch('platform.system', return_value='Darwin'))
+        self.enterContext(patch('platform.machine', return_value='arm64'))
+        self.enterContext(patch('shutil.disk_usage')).return_value.free = 12 * 2**30
+        launch = self.enterContext(patch('subprocess.Popen'))
+        launch.return_value.pid = 45673
+        launch.return_value.poll.return_value = None
+        host = self.enterContext(patch('subprocess.run'))
+        facts = [subprocess.CompletedProcess([], 0, str(value)) for value in (16 * 2**30, 8, 60)]
+        host.side_effect = [*facts, InterruptedError()]
+        with self.assertRaises(InterruptedError):
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertFalse(self.descriptor.exists())
+        # The first instance is now gone. Restart from the same state, then retry after publication.
+        host.side_effect = [*facts, subprocess.CompletedProcess([], 0, 'guest-id ssh-ed25519 mock'),
+                            subprocess.CompletedProcess([], 0, 'image'), subprocess.CompletedProcess([], 0, 'guest-id')]
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        published = self.descriptor.read_bytes()
+        with self.assertRaises(SystemExit) as result:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(result.exception.code, 0)
+        self.assertEqual(launch.call_count, 2)
+        self.assertEqual(self.descriptor.read_bytes(), published)
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+        self.assertEqual(pending.read_bytes(), b'unconfirmed save')
+
+    def test_live_or_unreachable_environment_does_not_release_storage(self):
+        descriptor = json.loads(self.descriptor.read_text())
+        self.descriptor.write_text(json.dumps(dict(descriptor, boot_id='published')))
+        active = self.snapshots / 'vl.abc123'
+        active.write_bytes(b'active')
+        with patch('platform.system', return_value='Darwin'), patch('os.kill') as signal, \
+             patch('subprocess.run', return_value=subprocess.CompletedProcess([], 255, '')), \
+             patch('subprocess.Popen') as launch:
+            with self.assertRaises(SystemExit) as result:
+                runpy.run_path(str(SCRIPTS / 'boot.py'))
+            self.assertEqual(result.exception.code, 1)
+            signal.assert_called_once_with(45673, 0)
+            launch.assert_not_called()
+        self.assertTrue(self.descriptor.exists())
+        self.assertEqual(active.read_bytes(), b'active')
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
     def test_cleanup_is_scoped_and_repeatable(self):
         keep = [self.state / 'vl.abc123', self.snapshots / 'notes', self.snapshots / 'vl.abc123.log']
         for path in keep:

@@ -28,7 +28,7 @@ systemd then ends the emulator with the script, because both are in the command'
 
 from gamer_lib import *
 
-# OUTLINED: check_launch_exit
+# IMPLEMENTED: check_launch_exit
 def check_launch_exit(exit_code: int, started: float) -> None:
     """Report a failed game even if its wrapper succeeded. `exit_code` comes from the wrapper and `started` limits the journal search to this launch."""
     # Report a direct crash without depending on the system journal.
