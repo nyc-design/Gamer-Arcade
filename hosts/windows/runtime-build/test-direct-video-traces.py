@@ -68,6 +68,34 @@ class FrameHistory(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(events)
 
+    def test_fence_bounds_and_exclusions(self):
+        events = self.timed_history()
+        events[4].update(producer_qpc=97, producer_release=1, release=2)
+        events[5]['release'] = 2
+        for index, base in [(0, 100), (4, 200)]:
+            for field in ('qpc', 'producer_qpc'):
+                events[index][field] -= 20
+            events[index + 1]['qpc'] -= 20
+            events.append(dict(op='fence_check', frame=events[index]['frame'], submitted=base - 19,
+                               started=base + 1, checked=base + 2, blocking=False))
+        events.extend([dict(op='fence_sample', frame=1, result='complete', incomplete=95, ready=102),
+                       dict(op='fence_sample', frame=2, result='complete', incomplete=0, ready=187)])
+        output = self.verify(events, True).splitlines()
+        self.assertIn("(fresh): {'complete': 1, 'slow': 1, 'fence late': 1}", output[0])
+        self.assertIn("(held): {'complete': 1, 'slow': 1, 'renderer late': 1}", output[1])
+        events[-1]['ready'] = 210
+        events[-4]['blocking'] = True
+        output = self.verify(events)
+        self.assertIn("'blocking': 1", output)
+        self.assertIn("'inconclusive': 1", output)
+        for outcome in ('missed', 'timeout', 'removed', 'cancelled'):
+            events[-1]['result'] = outcome
+            self.assertIn(f"'{outcome}': 1", self.verify(events))
+        self.assertIn("'missing': 1", self.verify(events[:-1]))
+        for event in (events[-1], events[-4], dict(op='fence_sample', frame=99)):
+            with self.assertRaises(ValueError):
+                self.verify(events + [event])
+
     def test_incomplete_or_mixed_clocks(self):
         events = self.timed_history()
         with self.assertRaises(ValueError):
