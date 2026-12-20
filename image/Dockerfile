@@ -137,6 +137,18 @@ COPY --chown=builder opengl-shader /home/builder/opengl-shader
 WORKDIR /home/builder/opengl-shader
 RUN cargo build --release --locked
 
+# Rebuild the same Arch Aquamarine package on both architectures. The headless clock drives
+# every streamed display, including Vulkan clients that wait for each refresh.
+FROM builder AS build-aquamarine
+WORKDIR /home/builder/aquamarine
+COPY --chown=builder docs/research/patches/aquamarine/0001-headless-frame-deadline.patch /home/builder/headless.patch
+RUN curl -fsSL https://gitlab.archlinux.org/archlinux/packaging/packages/aquamarine/-/raw/3a50705e82aea6e50d85a44532bced9f3d75193b/PKGBUILD -o PKGBUILD \
+ && echo '24bb4cac6fcffd074a0882b03fb0ec1da77dfb783c5e5b824aa137713365083c  PKGBUILD' | sha256sum -c - \
+ && sed -i 's/^pkgrel=1$/pkgrel=1.1/' PKGBUILD \
+ && makepkg --syncdeps --noconfirm --nobuild \
+ && patch --fuzz=0 -d src/aquamarine-0.16.0 -p1 < ../headless.patch \
+ && MAKEFLAGS=-j4 makepkg --noextract --clean --noconfirm
+
 # --- Kernel: the virtio-gpu module with Gamer's patches (docs/research/patches/linux) ------------
 # Only this one module is rebuilt, from the source of the kernel release that pacman installed.
 FROM base AS build-virtio-gpu
@@ -169,6 +181,11 @@ RUN pacman -Syu --noconfirm --needed \
       python-evdev grim wf-recorder ffmpeg tailscale zram-generator \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
+
+# Recheck the headless clock fix before replacing a newer distribution package.
+RUN --mount=type=bind,from=build-aquamarine,source=/home/builder/aquamarine,target=/aquamarine \
+    test "$(pacman -Q aquamarine)" = 'aquamarine 0.16.0-1' \
+ && pacman -U --noconfirm /aquamarine/aquamarine-0.16.0-1.1-*.pkg.tar.zst
 
 # Install the VM and native Linux Vulkan drivers from the same patched Mesa build.
 RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \

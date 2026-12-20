@@ -1,0 +1,41 @@
+Keep the headless refresh clock independent of timer delivery latency.
+
+Hyprland can request another frame synchronously from events.frame.emit().
+Restoring lastFrame after that call leaves the next timer based on the late
+wake-up time. Set the deadline first and never touch the output after emit.
+
+--- a/src/backend/Headless.cpp
++++ b/src/backend/Headless.cpp
+@@ -67,7 +67,8 @@
+             frameScheduled = false;
+-            // not sure about removing this since framecb might be called outside of scheduleFrames no?!
+-            lastFrame = std::chrono::steady_clock::now();
++            // Only an idle callback starts a fresh refresh cycle.
++            if (lastFrame == std::chrono::steady_clock::time_point{})
++                lastFrame = std::chrono::steady_clock::now();
+             events.frame.emit();
+         });
+     }
+
+@@ -91,15 +92,18 @@
+     if (std::chrono::steady_clock::now() >= NEXT_FRAME_TIME) {
++        lastFrame = {};
+         backend->backend->addIdleEvent(framecb);
+         return;
+     }
+
+-    backend->addTimer(NEXT_FRAME_TIME, [this, weak = self, NEXT_FRAME_TIME]() {
++    backend->addTimer(NEXT_FRAME_TIME, [this, weak = self, NEXT_FRAME_TIME, FRAME_INTERVAL]() {
+         if (!weak)
+             return;
+
++        // A frame listener can schedule the next timer before this callback returns.
++        // After a missed interval, restart from now rather than emitting catch-up frames.
++        const auto now = std::chrono::steady_clock::now();
++        lastFrame = now - NEXT_FRAME_TIME >= FRAME_INTERVAL ? now : NEXT_FRAME_TIME;
+         if (framecb && *framecb)
+             (*framecb)();
+-
+-        lastFrame = NEXT_FRAME_TIME;
+     });
+ }
