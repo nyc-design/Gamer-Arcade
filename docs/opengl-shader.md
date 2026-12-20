@@ -62,6 +62,8 @@ Details that matter when changing the code:
 
 The library opens `$XDG_RUNTIME_DIR/gamer-shader/opengl-<pid>.sock` at the first swap and answers these requests: `load_presets` with `paths`, `set_param` with `name` and `value`, and `set_enabled` with `enabled`. The `apply` procedure therefore needs no change. Several presets are run one after the other. The answer holds the whole state, and its `status` reads `running <preset>`, `error loading <preset>: <reason>`, or `unsupported OpenGL context: <version>`.
 
+The [control reply](vulkan-shader.md#control-socket) uses the same frame and preset checks as Vulkan. A swap without a current OpenGL context cannot acknowledge a change.
+
 ## What it cannot do
 
 - **A program that does not present with OpenGL is not covered.** melonDS draws its window with Qt's software painter unless `UseGL = true` is set under `[Screen]` in `melonDS.toml`. mGBA falls back to a software display when it cannot create an OpenGL one. The emulator's configuration must select the OpenGL display.

@@ -4,6 +4,12 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-recovery3` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `3404adb`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Live shader changes, 2026-12-20
+
+On the M4, signed `21-recovery3` commands from `ee90c9c` exercised the g10 guest with the `e292ed3` runtime and a guest-only output. A missing preset returned success on both RetroArch OpenGL and Vulkan with the RGB565 core. The renderer then reported an error. Restoring the real scanline preset returned failure even though the next status showed the correct preset running. Both renderers attributed the previous frame's result to the next settings.
+
+At `46aae50`, the control reply uses the version from the completed frame. A new preset list clears the preceding status. An unconfirmed load must not inherit a successful status from another window. Release builds of both libraries, formatting, Clippy and all 23 Rust tests passed in the Linux workspace. The new regression covers a late window result, an unsupported context, a failed load and a successful replacement. These local tests do not establish placement or timing in a hardware guest.
+
 ## Live session actions and restart, 2026-12-20
 
 The M4 ran signed mock commands from `3404adb` on the g10 guest with the `e292ed3` runtime. The `21-recovery3` procedure digest was `a5cb2983e1d5f32365a0b4cee2fac4a722ff5bf4163920307d3885def1f16fa1`. A temporary guest bind supplied the exact recorder from `1425796`. This was not a rebuilt image, a client stream or a latency test.
