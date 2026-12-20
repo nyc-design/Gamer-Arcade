@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T08:03:03Z'
+updated_date: '2026-12-20T08:04:07Z'
 labels:
   - release
 dependencies: []
@@ -30,6 +30,12 @@ A preset acknowledgement does not show which pixels changed. Combine the GL and 
 - [ ] #2 Check motion, borders, scaling, rotation and cost against matched plain and native runs.
 - [ ] #3 See G3, G4, P4, A17 and A19.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Reuse the placement matrix and subsequent guest evidence. Check only missing transitions, layouts and scanline behavior on the shared M4 guest. Keep unmatched performance open for TASK-30.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
