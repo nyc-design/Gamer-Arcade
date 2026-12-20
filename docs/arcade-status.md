@@ -17,6 +17,32 @@ The M4 image at `8ce97c2` used the published arm64 g11 package from `30f6711`. A
 With `21-draw3`, the guest portion of the Windows first-draw check passed over SSH on the M4. Separate processes passed the point, texel, query and layered checks above without staging replacement libraries. `vkcube` and `glxgears` mapped the packaged guest drivers. Both runs used the verified `ebfee51` host libraries. Both produced moving 2400×1504 HEVC over Wayland DMA-BUF with one VA-API open per stream and no reported CPU path. The Mac run did not exercise Windows driver selection or rejection.
 
 
+## Windows first-draw admission, 2026-12-20
+
+The amd64 image at `1b09fd1` used the published g11 packages. All 111 Mesa provider links matched. The `gamer` user loaded EGL, GLX and Venus. At first, the check started while the guest still reported temporary virgl. Punktfunk was active but Xwayland had no socket. EGL failed even with the verified driver. `87ee890` (`21-draw5`) waits for the socket before loading EGL and attempts the draw only once.
+
+On the 5800H, the signed boot procedure rejected the installed Vulkan implementation for a failed point or sample count. The VM powered off without publishing a descriptor or leaving a snapshot. A new launch with the separately configured manifest loaded only the verified AMD 25.8.1 Vulkan library and renderer `52fe127`. The 5,120 MiB guest reported `first_draw_verified`. Separate processes passed the original no-clear point, all 24 untouched neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. No guest libraries were replaced.
+
+`vkcube`, `glxgears` and mGBA `d1ffd5840` mapped the packaged drivers. Each presented moving 2400×1504 HEVC over Wayland DMA-BUF with one additional VA-API open and no reported CPU path. QEMU used the video engine. Both control rows passed. At teardown `glxgears` returned 1. The guest journal showed no crash or GPU reset. mGBA restored the [Windows save](#mgba-gameplay-on-windows-2026-12-19). Continue, gameplay, movement, return, the menu and dismissal matched all six unshaded reference pictures exactly. Decoded frames distinguished Continue, gameplay and movement. The interactive row remains unscored. These checks did not exercise the separate PR 90 shader change or establish Eden compatibility.
+
+## Dual-screen shader layouts, 2026-12-20
+
+The M4 used the [same guest, runtime and signed procedures](#live-shader-changes-2026-12-20) and verified the two PR 89 libraries before launching games. These checks used only the guest output. They do not measure stream latency or establish native performance.
+
+**Azahar 2127.1 (TASK-9, TASK-55 and TASK-57).** On both OpenGL and Vulkan, a fresh profile restored Pokémon X from a copy of the full save tree. Directional input changed the town scene while the other screen remained visible. At 1920×1280 the game screens were 751 and 500 rows high. Each showed a 240-cycle scanline pattern. With the layout turned on a 1280×1920 output, the panels showed 400 and 320 cycles. On both APIs, the peaks disappeared when disabled and returned after restoration. Tint covered the upper half of each displayed panel, not the upper half of the whole window. Side borders stayed black.
+
+The OpenGL status bar showed zero frames per second in several black captures during a load, including with the preset off. Only later captures with the field visible counted as gameplay. Some Vulkan gameplay captures reported 95–97% speed. Neither observation isolates shader cost.
+
+**Separate OpenGL windows (TASK-55).** With `256x192` as the source resolution, melonDS 1.1 showed each screen in a separate 1024×960 window on the same guest output. The original hook rejected both presets because each window showed just one region of the shared texture. At `8facdf9`, the hook [keeps the visible screen's index](opengl-shader.md#two-screens-in-one-texture). The guest verified the replacement arm64 library against SHA-256 `61e6aa971b3beaf65519da259af71e437936946738da57ea60bc75c9a7567668` before launch.
+
+Both windows accepted tint and scanline changes. On the animated title screen, each 1024×768 picture showed 192 cycles, zero when disabled and 192 after restoring the preset. The default test profile had no keyboard bindings.
+
+A fresh guest used the same verified library with explicit keys. Input advanced the opening dialogue in Pokémon Platinum. Reducing the output from 2048×960 to 1600×800 left both windows at 1024×960, clipping the pictures. Reapplying the existing left and right placements resized each window to 800×800. This was not automatic reflow.
+
+Each resized picture occupied rows 111–710. Tint covered rows 111–410 in each window and left the outer borders unchanged. Both pictures showed 192 cycles, lost that peak when disabled and regained it on restoration. Advancing the controls guide changed only the first picture. A click on the second screen's No button changed both pictures.
+
+**Combined window regression.** In a single 1600×1536 window with the changed hook, both 757-row pictures showed tint on their first 379 rows. The 192-cycle peak disappeared and returned independently on both pictures. Advancing the guide changed only the first picture. The guest journal reported no application crashes during this session. These results cover the interactive introduction, not overworld movement or play on two client devices.
+
 ## Live shader changes, 2026-12-20
 
 On the M4, signed `21-recovery3` commands from `ee90c9c` exercised the g10 guest with the `e292ed3` runtime and a guest-only output. A missing preset returned success on both RetroArch OpenGL and Vulkan with the RGB565 core. The renderer then reported an error. Restoring the real scanline preset returned failure even though the next status showed the correct preset running. Both renderers attributed the previous frame's result to the next settings.

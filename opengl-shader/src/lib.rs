@@ -415,6 +415,8 @@ const MAXIMUM_SOURCES: usize = 4;
 /// Where and how the program shows one screen of a game picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Shown {
+    /// Separate windows can show different screens of the same texture. Keep each preset's history with its screen.
+    screen: usize,
     placement: Placement,
     /// The texels of the picture that the program shows. An emulator may show a part of a larger texture
     /// (DuckStation shows a part of the console's video memory).
@@ -486,6 +488,15 @@ struct Probe {
 }
 
 impl Probe {
+    /// Returns the original indices of screens this window can see. `pixels` reads the black target followed by white, grey and pattern targets for each of `count` screens.
+    fn visible_screens<'a>(
+        count: usize,
+        pixels: impl Fn(usize) -> &'a [u8] + 'a,
+    ) -> impl Iterator<Item = usize> + 'a {
+        // If changing just one screen from black to white changes no pixels, this window omits it.
+        (0..count).filter(move |screen| count == 1 || pixels(0) != pixels(1 + 3 * screen))
+    }
+
     /// The frames to wait before the next measurement: few while the layout is new, more once it holds.
     fn interval(&self) -> u64 {
         match self.unchanged {
@@ -524,6 +535,22 @@ struct Screen {
     chains: Vec<FilterChain>,
     /// `textures[0]` is the presets' input; `textures[n]` is preset n's output.
     textures: Vec<glow::Texture>,
+}
+
+#[test]
+fn separate_windows_keep_the_original_screen_indices() {
+    let black = &[0, 0, 0, 255][..];
+    let white = &[255, 255, 255, 255][..];
+    for (first, second, expected) in [
+        (white, white, vec![0, 1]),
+        (white, black, vec![0]),
+        (black, white, vec![1]),
+        (black, black, vec![]),
+    ] {
+        let targets = [black, first, black, black, second, black, black];
+        let visible = Probe::visible_screens(2, |index| targets[index]);
+        assert_eq!(visible.collect::<Vec<_>>(), expected);
+    }
 }
 
 /// What the hook keeps for one game picture.
@@ -1071,10 +1098,9 @@ impl Renderer {
         }
         let mut substituted = Vec::new();
         for picture in &pictures {
-            let (_, areas) = screen_areas(picture.size, self.native_size);
             // Until the first probe has been read, nothing is known about where the picture is shown.
             let placements = match self.sources.get(&picture.name) {
-                Some(source) if source.placements.len() == areas.len() => source.placements.clone(),
+                Some(source) if !source.placements.is_empty() => source.placements.clone(),
                 _ => continue,
             };
             let shape = picture.record.shape;
@@ -1399,7 +1425,8 @@ impl Renderer {
                     && mapped.len() == 1 + 3 * probe.areas.len()
                 {
                     let pixels = |index: usize| std::slice::from_raw_parts(mapped[index], length);
-                    for (screen, &area) in probe.areas.iter().enumerate() {
+                    for screen in Probe::visible_screens(probe.areas.len(), pixels) {
+                        let area = probe.areas[screen];
                         let reading = Reading {
                             pattern: pixels(3 + 3 * screen),
                             references: Some(References {
@@ -1410,6 +1437,7 @@ impl Renderer {
                         };
                         match measure(&reading, window.0 as usize, window.1 as usize, true) {
                             Ok(measured) => placements.push(Shown {
+                                screen,
                                 placement: measured.placement,
                                 region: part_of(area, measured.part),
                                 channels: measured.channels,
@@ -1440,8 +1468,8 @@ impl Renderer {
                         );
                     }
                 }
-                // A measurement that did not find every screen leaves the last good one in place.
-                if failure.is_none() {
+                // A failed visible measurement or a window showing no screens leaves the last good result in place.
+                if failure.is_none() && !placements.is_empty() {
                     probe.unchanged = match placements == source.placements {
                         true => probe.unchanged + 1,
                         false => 0,
@@ -1569,6 +1597,7 @@ impl Renderer {
         let areas = screen_areas(size, self.native_size).1;
         let placements: Vec<Shown> = match areas.as_slice() {
             [_] => vec![Shown {
+                screen: 0,
                 placement: Placement {
                     size: destination,
                     turn,
@@ -1578,9 +1607,11 @@ impl Renderer {
             }],
             areas => areas
                 .iter()
-                .map(|area| {
+                .enumerate()
+                .map(|(screen, area)| {
                     let shown = area.scaled(size, destination);
                     Shown {
+                        screen,
                         placement: Placement {
                             size: (shown.width, shown.height),
                             turn,
@@ -1646,8 +1677,8 @@ impl Renderer {
             }
         };
         let (reduction, areas) = screen_areas(size, self.native_size);
-        if placements.len() != areas.len() {
-            return Err("the picture's screens are not all placed".to_string());
+        if placements.is_empty() || placements.iter().any(|shown| shown.screen >= areas.len()) {
+            return Err("the picture has no valid screen placement".to_string());
         }
 
         let settings = self.settings.clone();
@@ -1781,7 +1812,8 @@ impl Renderer {
             .unwrap_or(size);
         if source.made_for.0 != size || source.made_for.1 != placements {
             source.free_textures(&gl);
-            for (screen, shown) in source.screens.iter_mut().zip(placements) {
+            for shown in placements {
+                let screen = &mut source.screens[shown.screen];
                 screen
                     .textures
                     .push(new_texture(&gl, input_size(shown), Shape::Flat)?);
@@ -1809,7 +1841,8 @@ impl Renderer {
             return Err("the picture has no texture".to_string());
         };
         let embedded = self.embedded;
-        for (screen, shown) in source.screens.iter_mut().zip(placements) {
+        for shown in placements {
+            let screen = &mut source.screens[shown.screen];
             let count = screen.chains.len();
             let (region, turn) = (shown.region, shown.placement.turn);
             // librashader takes row 0 of a texture as the top of the picture. So the shown part of each screen is

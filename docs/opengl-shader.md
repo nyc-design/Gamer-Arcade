@@ -48,6 +48,8 @@ A copy with `glBlitFramebuffer` states its own rectangle and direction, so it is
 - A picture that is a whole multiple of that size was drawn enlarged by the emulator (melonDS's OpenGL renderer at 3 times gives 768x576 for each screen). It is reduced to the native size before the presets run.
 - A picture that holds two screens above each other or side by side, with a gap of less than half a screen, is split (`screen_areas`). melonDS keeps both DS screens in one 256x386 texture. Each screen gets its own copy of the presets and its own measurement, and the results are put back together in the picture's arrangement.
 
+A window may show only one screen from a shared texture. The hook compares the existing black and white measurements for each screen. If changing that screen from black to white changes no pixels, the hook skips that screen in this window. The visible screen keeps its original index, so the second screen still uses its own preset history. If no screen is visible or a visible measurement fails, the last good placement stays in effect.
+
 An emulator that keeps each screen in its own texture needs none of this; each texture is a game picture of its own (at most four at a time).
 
 Details that matter when changing the code:
@@ -76,7 +78,7 @@ The [control reply](vulkan-shader.md#control-socket) uses the same frame and pre
 
 ## Tests
 
-`cargo test --release` in `opengl-shader/` checks how a picture is split into screens and how a measurement is read.
+`cargo test --release` in `opengl-shader/` checks which screen indices survive when a window shows one, both or neither screen. Run the same command in `shader-common/` for the split and measurement tests.
 
 `testing/opengl-shader/guest-test.sh` runs one emulator in the guest without the hook and with it, sends each request to the socket, and takes a screenshot of each state. It does not judge the pictures. `testing/opengl-shader/top-half.slangp` tints the top half of its input and exists to show which rectangle a preset was given and which way up.
 
@@ -90,4 +92,4 @@ Tested on 2026-12-15 in the Mac guest (6 CPUs, library built in the guest from c
 | melonDS 1.1 AppImage, `UseGL = true`, software renderer, `GAMER_SHADER_SOURCE_RES=256x192` | One 256x386 picture split into two screens, each shown 370x278 with its top row first | The tint covers the top half of the top screen and the top half of the bottom screen. The scanline preset changes the rows, but in this window each DS line is only 1.45 pixels high (278 / 192), so the scanlines cannot be told apart and show as a pattern that repeats every 3.2 pixels. A window at least twice as high is needed to judge them. |
 | The same with melonDS's OpenGL renderer at 3 times | One 768x1158 picture, split and reduced to 256x192 for each screen | The same pictures as with the software renderer. |
 
-Not tested: frame rate and stream latency with the presets on, the library as built by `image/Dockerfile` (the tests of 2026-12-16 put a library built in the dev container into a running guest), a window that changes size during play, and any other DS layout than the default.
+The [December 20 guest checks](arcade-status.md#dual-screen-shader-layouts-2026-12-20) cover live resizing and separate DS windows. They used a temporarily mounted library, not a newly built image. Matched frame rate and stream latency with presets remain unverified.
