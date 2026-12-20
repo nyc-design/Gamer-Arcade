@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-20T09:42:44Z'
+updated_date: '2026-12-20T10:10:36Z'
 labels:
   - graphics
 dependencies: []
@@ -90,6 +90,8 @@ December 19: The provider-enabled M4 image at 8ce97c2 passed with the published 
 The user released the Windows PC for TASK-4. Integrated main 4949e74 through PR 89 and pushed 1b09fd1. The 21-draw4 procedures combine the Windows checks with the Linux endpoint and 21-recovery3. Preserved the new recovery tests and older trial identities. Passed 39 storage, 49 matrix and 14 image tests, V-NOC and all 13 signed mock scripts. The TASK-6 private image has different video patches and is not the packaged g11 image. PR 85 is still a draft. Keep the single PR slot free for its owner.
 
 The amd64 Docker build at 1b09fd1 encountered stale Arch package metadata. A rebuild of the image and kernel module stages was running when the Windows Development connection disappeared. Check the existing build result before starting anything else. No test VM was launched. The live default and compatibility launcher checks, packaged graphics and gameplay still need verification. Private recovery: gamer-task4-windows-build-resume-2026-12-20.
+
+Windows remained up during the build. The packaged amd64 g11 image at 1b09fd1 passed all 111 provider links and loaded EGL, GLX and Venus as gamer. The first signed check ran before Xwayland and failed EGL even with the verified driver. The guest still showed temporary virgl when the streaming service became active. Fixed at 87ee890 by waiting for the Xwayland socket before loading EGL. There is no draw retry or clear. Added timeout and delayed socket coverage. Signed all 13 scripts. Passed 40 storage and 49 matrix tests, the unchanged 14 image tests and V-NOC. Live 21-draw5 rejected the installed driver specifically for the missing first point or sample. It left no descriptor, QEMU process or snapshot. A separate configured launch on the same guest disk passed and published readiness. Verified a single process-local 25.8.1 implementation and renderer 52fe127, without staging replacement Mesa. Fresh independent point, texel, query and layered controls all passed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
