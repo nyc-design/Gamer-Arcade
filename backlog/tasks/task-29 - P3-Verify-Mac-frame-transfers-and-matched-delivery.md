@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-20T04:49:44Z'
+updated_date: '2026-12-20T04:54:20Z'
 labels:
   - performance
 dependencies: []
@@ -39,6 +39,8 @@ A CPU-visible heap may be used for upload. Separate copy evidence from timing on
 The user authorized a focused M4 latency fix. Split the existing probe timings, isolate the slow encode stage, change only the responsible shared path, and verify idle gameplay with the packaged renderer. Do not change Punktfunk or introduce a different benchmark transport.
 
 For criterion 2, correct the private clock readiness check so a timeout cannot start a scored run. Reject unstable measurements and nonzero game exits using the retained examples. Verify supported native capture options without personal desktop capture, a different streaming transport or Punktfunk changes. Do not start a new benchmark without fresh idle confirmation.
+
+The user has explicitly authorized main-display streaming during this idle window. Use an isolated test profile, a fullscreen game and the stock 0.49.0 native host and probe on the Mac. Keep media local and discard the video. Confirm hardware encode and mode before comparing timings. Stop and release the Mac after the session.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
