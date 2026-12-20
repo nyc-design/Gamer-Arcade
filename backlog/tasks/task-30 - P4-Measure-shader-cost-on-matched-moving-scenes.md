@@ -1,15 +1,17 @@
 ---
 id: TASK-30
 title: 'P4: Measure shader cost on matched moving scenes'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-19T01:12:28Z'
+updated_date: '2026-12-20T18:32:04Z'
 labels:
   - performance
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L104
+  - https://github.com/nyc-design/Gamer-Arcade/pull/94
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -28,6 +30,12 @@ Unmatched Windows Dolphin measurements cannot establish the cost of a preset on 
 - [ ] #1 Compare identical moving scenes with shaders off, disabled and active.
 - [ ] #2 Report per-configuration spread and confirm matched throughput and responsiveness for both APIs.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Reuse the verified preset and a repeatable moving scene in the M4 guest. Verify actual API, input sequence, picture, and timing source before scoring. Compare no hook, disabled and enabled with hardware rendering. Report individual results and spread. Separate throughput from responsiveness and native parity. No display stream, Windows or cloud.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
