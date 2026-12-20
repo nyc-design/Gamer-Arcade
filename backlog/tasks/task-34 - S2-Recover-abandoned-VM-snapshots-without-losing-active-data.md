@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-20T06:01:02Z'
+updated_date: '2026-12-20T06:03:50Z'
 labels:
   - storage
 dependencies: []
@@ -29,6 +29,12 @@ Interrupted boots can leave large snapshots. Only the identity and pending-write
 - [ ] #1 Cancel before and after environment publication, reboot and reclaim only abandoned snapshots.
 - [ ] #2 Never unlink an active disk.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Check cancellation around environment publication and protection of active or uncertain state. The current named scratch file cleanup is exclusive to Windows. Restrict this block to shared session safety and portable checks. Do not change platform-specific virtualization or claim Windows snapshot verification without a separate authorized host run.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
