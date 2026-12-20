@@ -25,6 +25,14 @@ On the 5800H, the signed boot procedure rejected the installed Vulkan implementa
 
 `vkcube`, `glxgears` and mGBA `d1ffd5840` mapped the packaged drivers. Each presented moving 2400×1504 HEVC over Wayland DMA-BUF with one additional VA-API open and no reported CPU path. QEMU used the video engine. Both control rows passed. At teardown `glxgears` returned 1. The guest journal showed no crash or GPU reset. mGBA restored the [Windows save](#mgba-gameplay-on-windows-2026-12-19). Continue, gameplay, movement, return, the menu and dismissal matched all six unshaded reference pictures exactly. Decoded frames distinguished Continue, gameplay and movement. The interactive row remains unscored. These checks did not exercise the separate PR 90 shader change or establish Eden compatibility.
 
+## Output resize placement, 2026-12-20
+
+On the M4 guest, `testing/screens/run.sh` at `a498b81` passed 16 checks and failed all five checks that required a half-screen window to follow a resolution change. The windows kept their original 1024×960 rectangles when the output shrank from 2048×960 to 1600×800, leaving part of the right window off screen.
+
+With `gamer-screens` and the reloaded Hyprland configuration from `07f0836`, all 21 checks passed. Both windows followed their halves at 1600×800 and 1920×1080 without another placement command. At 1600×900 the left window kept its custom 500×400 size and the right window filled its half.
+
+The test used two headless outputs and two Wayland `vkcube` windows in an existing guest, not a rebuilt image. For TASK-54, the owner accepted the shared guest placement checks without a separate two-device trial. These checks did not verify physical client reconnects or sound during gameplay.
+
 ## Dual-screen shader layouts, 2026-12-20
 
 The M4 used the [same guest, runtime and signed procedures](#live-shader-changes-2026-12-20) and verified the two PR 89 libraries before launching games. These checks used only the guest output. They do not measure stream latency or establish native performance.

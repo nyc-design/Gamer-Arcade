@@ -36,19 +36,22 @@ check "both windows are open" "len(state['screens'])==1 and len(state['windows']
 
 hyprctl output create headless PF-1 >/dev/null
 sleep 2
-check "a second screen takes one spare window, fullscreen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1] and all(w['fullscreen'] for w in state['windows'] if w['screen']==1)"
+check "a second screen takes one spare window, fullscreen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1] and all(w['fullscreen'] for w in state['windows'] if state['screens'][w['screen']]['output']=='PF-1')"
 
 first=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][0]['window'])")
-geometry() { hyprctl -j clients | python3 -c "import json,sys; w=[w for w in json.load(sys.stdin) if w['address']=='$first'][0]; print(w['monitor'], *w['at'], *w['size'])"; }
+geometry() { hyprctl -j clients | python3 -c "import json,sys; w=[w for w in json.load(sys.stdin) if w['address']=='${1:-$first}'][0]; print(w['monitor'], *w['at'], *w['size'])"; }
 monitor() { hyprctl -j monitors | python3 -c "import json,sys; m=sorted([m for m in json.load(sys.stdin) if m['name'].startswith('PF-')], key=lambda m: m['id'])[$1]; print(m['id'], m['x'], m['y'], round(m['width']/m['scale']), round(m['height']/m['scale']))"; }
 expect() { # expect <description> <screen number> <layout>
     $screens place --window "$first" --screen "$2" --layout "$3" >/dev/null; sleep 1
-    set -- "$1" "$3" $(monitor "$2") $(geometry)
+    check_geometry "$1" "$2" "$3" "$first"
+}
+check_geometry() {
+    set -- "$1" "$3" $(monitor "$2") $(geometry "$4")
     # $3..$7 are the screen's id, x, y, width, height; $8..${12} the window's monitor, x, y, width, height.
     case $2 in
         fullscreen) want="$3 $4 $5 $6 $7" ;;
         left) want="$3 $4 $5 $(($6 / 2)) $7" ;;
-        right) want="$3 $(($4 + $6 / 2)) $5 $(($6 / 2)) $7" ;;
+        right) want="$3 $(($4 + $6 / 2)) $5 $(($6 - $6 / 2)) $7" ;;
     esac
     if [ "$want" = "$8 $9 ${10} ${11} ${12}" ]; then echo "PASS $1"; else echo "FAIL $1: wanted $want, got $8 $9 ${10} ${11} ${12}"; failed=1; fi
 }
@@ -67,7 +70,8 @@ if [ "$before" != "$after" ]; then echo "PASS the active window goes to the next
 if $screens place --window 0xdead --screen 0 2>/dev/null; then echo "FAIL an unknown window is refused"; failed=1; else echo "PASS an unknown window is refused"; fi
 if $screens place --window "$first" --screen 7 2>/dev/null; then echo "FAIL an unknown screen is refused"; failed=1; else echo "PASS an unknown screen is refused"; fi
 
-second=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['windows'][1]['window'])")
+# Focus changes can reorder the client list. Do not place the first window twice.
+second=$($screens list | python3 -c "import json,sys; print(next(w['window'] for w in json.load(sys.stdin)['windows'] if w['window'] != '$first'))")
 $screens place --window "$first" --screen 0 >/dev/null; $screens place --window "$second" --screen 1 >/dev/null
 hyprctl output remove PF-1 >/dev/null; sleep 2
 check "after a device disconnects, its window is shown beside the other on screen 0" "len(state['screens'])==1 and [w['screen'] for w in state['windows']]==[0,0] and not any(w['fullscreen'] for w in state['windows'])"
@@ -88,6 +92,32 @@ else
 fi
 hyprctl output create headless PF-1 >/dev/null; sleep 2
 check "when a device connects again, one window goes to its screen" "len(state['screens'])==2 and sorted(w['screen'] for w in state['windows'])==[0,1]"
+
+# A mode change does not disconnect the output. Do not issue another placement command after it.
+output=$($screens list | python3 -c "import json,sys; print(json.load(sys.stdin)['screens'][1]['output'])")
+mode() {
+    hyprctl repl "hl.monitor{output='$output',mode='$1@60',position='auto',scale=1}" >/dev/null
+    sleep 1
+    actual=$(monitor 1 | awk '{print $4 "x" $5}')
+    if [ "$actual" != "$1" ]; then echo "FAIL requested $1, got $actual"; failed=1; fi
+}
+mode 2048x960
+$screens place --window "$first" --screen 1 --layout left >/dev/null
+$screens place --window "$second" --screen 1 --layout right >/dev/null
+sleep 1
+for size in 1600x800 1920x1080; do
+    mode "$size"
+    check_geometry "left half follows $size" 1 left "$first"
+    check_geometry "right half follows $size" 1 right "$second"
+done
+hyprctl repl "return hl.dispatch(hl.dsp.window.resize({x=500,y=400,window='address:$first'}))" >/dev/null
+sleep 1
+mode 1600x900
+case $(geometry "$first") in
+    *' 500 400') echo 'PASS a custom window size survives the output resize' ;;
+    *) echo 'FAIL the custom window size changed'; failed=1 ;;
+esac
+check_geometry "the other half still follows the output" 1 right "$second"
 
 pkill vkcube; kill $watcher
 echo "watch log:"; cat /tmp/gamer-screens-watch.log
