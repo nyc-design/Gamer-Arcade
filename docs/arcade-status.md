@@ -2,7 +2,28 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-recovery3` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `3404adb`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-draw5` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## First draw and layered rendering, 2026-12-19
+
+TASK-4 tested guest `57ff2d7` with the [Layer patch](research/patches/mesa/0011-zink-fragment-layer.patch) from `950d515` (SHA-256 prefix `5f84ebff`). On the Ryzen 5800H the installed Windows Vulkan implementation lost the first point even without a query. The isolated AMD 25.8.1 implementation passed with the same system driver. The DLL version and reported Vulkan version were identical across passing and failing implementations. Selecting only a manifest loaded two AMD drivers. Disabling the switchable graphics layer in the isolated process left one verified driver and renderer `52fe127`. With that driver, stock g10 passed the point but read red twice from the layered test.
+
+With the Layer correction, the M4 (`ebfee51`) and Windows guest each rendered one white center pixel and preserved all 24 blue neighbours without a warm-up. Separate processes passed texel views, 15/16/17/31/32/33/513/1 samples and red then green. Both hosts presented moving Vulkan and OpenGL over 2400×1504 HEVC with direct DMA-BUF and VA-API. No CPU path was reported. These checks do not measure throughput.
+
+On the M4, runner `2263524` and mGBA `d1ffd5840` restored a save, accepted movement and menu input, and wrote a new 131,088-byte save. A fresh guest loaded only that save. All seven captures matched the [reference](#mgba-gameplay-on-the-m4-2026-12-19) pixel for pixel. Movement, the menu and the shader were reversible. Both streams decoded with motion and both sessions exited cleanly. The [matching Windows gameplay test](#mgba-gameplay-on-windows-2026-12-19) used the same candidate. These were staged libraries, not the packaged g11 image or the production launcher.
+
+The M4 image at `8ce97c2` used the published arm64 g11 package from `30f6711`. All 112 provider links resolved to the packaged files. The `gamer` user loaded EGL, GLX and Venus through the provider. The library hashes matched the earlier disk at `55d5d79`.
+
+With `21-draw3`, the guest portion of the Windows first-draw check passed over SSH on the M4. Separate processes passed the point, texel, query and layered checks above without staging replacement libraries. `vkcube` and `glxgears` mapped the packaged guest drivers. Both runs used the verified `ebfee51` host libraries. Both produced moving 2400×1504 HEVC over Wayland DMA-BUF with one VA-API open per stream and no reported CPU path. The Mac run did not exercise Windows driver selection or rejection.
+
+
+## Windows first-draw admission, 2026-12-20
+
+The amd64 image at `1b09fd1` used the published g11 packages. All 111 Mesa provider links matched. The `gamer` user loaded EGL, GLX and Venus. At first, the check started while the guest still reported temporary virgl. Punktfunk was active but Xwayland had no socket. EGL failed even with the verified driver. `87ee890` (`21-draw5`) waits for the socket before loading EGL and attempts the draw only once.
+
+On the 5800H, the signed boot procedure rejected the installed Vulkan implementation for a failed point or sample count. The VM powered off without publishing a descriptor or leaving a snapshot. A new launch with the separately configured manifest loaded only the verified AMD 25.8.1 Vulkan library and renderer `52fe127`. The 5,120 MiB guest reported `first_draw_verified`. Separate processes passed the original no-clear point, all 24 untouched neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. No guest libraries were replaced.
+
+`vkcube`, `glxgears` and mGBA `d1ffd5840` mapped the packaged drivers. Each presented moving 2400×1504 HEVC over Wayland DMA-BUF with one additional VA-API open and no reported CPU path. QEMU used the video engine. Both control rows passed. At teardown `glxgears` returned 1. The guest journal showed no crash or GPU reset. mGBA restored the [Windows save](#mgba-gameplay-on-windows-2026-12-19). Continue, gameplay, movement, return, the menu and dismissal matched all six unshaded reference pictures exactly. Decoded frames distinguished Continue, gameplay and movement. The interactive row remains unscored. These checks did not exercise the separate PR 90 shader change or establish Eden compatibility.
 
 ## Dual-screen shader layouts, 2026-12-20
 
@@ -137,7 +158,7 @@ This verifies the test workload, not an agent launch, gamepad, remote network or
 
 ## Shared Mesa selection on Windows, 2026-12-19
 
-TASK-26 tested `5bc51b1` with `21-mesa1` (procedure digest `4276520d9f0a32bfcf628ac443728489333e2164bd33006b645871ebcd58c956`). The [provider from PR 50](#shared-mesa-provider-2026-12-17) and `launch.py` match `57ff2d7`. The test reused that g10 image on the Ryzen 5800H desktop. It verified all 111 provider links against the two guest packages. The image definition on this branch still selects g9. This test did not rebuild the image or change a release.
+TASK-26 tested `5bc51b1` with `21-mesa1` (procedure digest `4276520d9f0a32bfcf628ac443728489333e2164bd33006b645871ebcd58c956`). The [provider from PR 50](#shared-mesa-provider-2026-12-17) and `launch.py` match `57ff2d7`. The test reused that g10 image on the Ryzen 5800H desktop. It verified all 111 provider links against the two guest packages. The image definition at `5bc51b1` still selected g9. This test did not rebuild the image or change a release.
 
 Each disposable guest used 5,120 MiB. QEMU loaded renderer `52fe127` and only the process-local AMD 25.8.1 Vulkan driver. The point, query, texel and layer checks passed with TASK-4’s `5f84ebf` candidate. The trial mounted that Gallium file over the matching guest library inside the temporary VM. Venus already matched. Neither bundled application received a test driver path. The generated launch procedure selected the image provider.
 

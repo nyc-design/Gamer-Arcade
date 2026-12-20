@@ -11,7 +11,9 @@ Use the [shared board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/b
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
-The runner labels the shared session procedures `21-recovery3`. Replay `21-recovery2` at `bae2b78`, `21-recovery1` at `fdc0cfa`, `21-endpoint2` at `b362f6b`, `21-endpoint1` at `f586d78` or `21-mesa1` at `5383de1`. The image and runtime still come from `testing/21-storage2.json`. The launcher leaves older images without a provider unchanged. To replay `21-loopback1`, `21-storage3` or `21-storage2`, use separate worktrees at `e80cfa3`, `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
+The `21-draw5` procedures combine `21-recovery3` with the Windows hardware first-draw check. The probe waits for Xwayland before loading EGL because the streaming service can start before the compositor. The image and runtime still come from `testing/21-storage2.json`. The launcher leaves older images without a provider unchanged. The Windows check requires hardware Zink over Venus.
+
+Replay `21-draw4` at `1b09fd1`, `21-draw3` at `8ce97c2`, `21-draw2` at `55d5d79` or `21-draw1` at `fa8de71`. Replay `21-recovery3` at `4949e74`, `21-recovery2` at `bae2b78`, `21-recovery1` at `fdc0cfa`, `21-endpoint2` at `b362f6b`, `21-endpoint1` at `f586d78` or `21-mesa1` at `5383de1`. To replay `21-loopback1`, `21-storage3` or `21-storage2`, use separate worktrees at `e80cfa3`, `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
 
 ## Reuse verification
 
@@ -43,7 +45,7 @@ Preserve `.trial/`, retained disks, source archives and rollback assets includin
 
 ### Shared graphics controls
 
-For G2, run `python3 -B testing/image/query_results.py` in a fresh process with no warm-up clear. Run `python3 -B testing/image/texel_views.py` separately. Both print the renderer. For B3, compile `cc -std=c11 -Wall -Wextra -Werror testing/image/vulkan_pixels.c -ldl -o vulkan-pixels` in a temporary build directory using the source's absolute path, then run the executable with the target loader and one selected device. The Vulkan test clears and reads back an image. It does not test the lost OpenGL draw.
+For G2, run `python3 -B testing/image/query_results.py` in a fresh process with no warm-up clear. Run `python3 -B testing/image/texel_views.py` and `python3 -B testing/image/spirv_layer.py` separately. Each prints the renderer. The Layer check needs `glslangValidator` and `spirv-val` on the test path and must read red then green. For B3, compile `cc -std=c11 -Wall -Wextra -Werror testing/image/vulkan_pixels.c -ldl -o vulkan-pixels` in a temporary build directory using the source's absolute path, then run the executable with the target loader and one selected device. The Vulkan test clears and reads back an image. It does not test the lost OpenGL draw.
 
 Use `--device` on the Python probes only in an isolated environment with one EGL device. A software renderer can verify the control but never satisfies hardware acceptance. Reuse matching results in [the log](arcade-status.md#shared-graphics-controls-2026-12-18).
 
