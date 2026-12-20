@@ -48,6 +48,8 @@ A copy with `glBlitFramebuffer` states its own rectangle and direction, so it is
 - A picture that is a whole multiple of that size was drawn enlarged by the emulator (melonDS's OpenGL renderer at 3 times gives 768x576 for each screen). It is reduced to the native size before the presets run.
 - A picture that holds two screens above each other or side by side, with a gap of less than half a screen, is split (`screen_areas`). melonDS keeps both DS screens in one 256x386 texture. Each screen gets its own copy of the presets and its own measurement, and the results are put back together in the picture's arrangement.
 
+A window may show only one screen from a shared texture. The hook compares the existing black and white measurements for each screen. If changing that screen from black to white changes no pixels, the hook skips that screen in this window. The visible screen keeps its original index, so the second screen still uses its own preset history. If no screen is visible or a visible measurement fails, the last good placement stays in effect.
+
 An emulator that keeps each screen in its own texture needs none of this; each texture is a game picture of its own (at most four at a time).
 
 Details that matter when changing the code:
@@ -76,7 +78,7 @@ The [control reply](vulkan-shader.md#control-socket) uses the same frame and pre
 
 ## Tests
 
-`cargo test --release` in `opengl-shader/` checks how a picture is split into screens and how a measurement is read.
+`cargo test --release` in `opengl-shader/` checks which screen indices survive when a window shows one, both or neither screen. Run the same command in `shader-common/` for the split and measurement tests.
 
 `testing/opengl-shader/guest-test.sh` runs one emulator in the guest without the hook and with it, sends each request to the socket, and takes a screenshot of each state. It does not judge the pictures. `testing/opengl-shader/top-half.slangp` tints the top half of its input and exists to show which rectangle a preset was given and which way up.
 

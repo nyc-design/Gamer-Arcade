@@ -4,6 +4,18 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-recovery3` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `3404adb`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Dual-screen shader layouts, 2026-12-20
+
+The M4 used the [same guest, runtime and signed procedures](#live-shader-changes-2026-12-20) and verified the two PR 89 libraries before launching games. These checks used only the guest output. They do not measure stream latency or establish native performance.
+
+**Azahar 2127.1 (TASK-9, TASK-55 and TASK-57).** On both OpenGL and Vulkan, a fresh profile restored Pokémon X from a copy of the full save tree. Directional input changed the town scene while the other screen remained visible. At 1920×1280 the game screens were 751 and 500 rows high. Each showed a 240-cycle scanline pattern. With the layout turned on a 1280×1920 output, the panels showed 400 and 320 cycles. On both APIs, the peaks disappeared when disabled and returned after restoration. Tint covered the upper half of each displayed panel, not the upper half of the whole window. Side borders stayed black.
+
+The OpenGL status bar showed zero frames per second in several black captures during a load, including with the preset off. Only later captures with the field visible counted as gameplay. Some Vulkan gameplay captures reported 95–97% speed. Neither observation isolates shader cost.
+
+**Separate OpenGL windows (TASK-55).** With `256x192` as the source resolution, melonDS 1.1 showed each screen in a separate 1024×960 window on the same guest output. The original hook rejected both presets because each window showed just one region of the shared texture. At `8facdf9`, the hook [keeps the visible screen's index](opengl-shader.md#two-screens-in-one-texture). The guest verified the replacement arm64 library against SHA-256 `61e6aa971b3beaf65519da259af71e437936946738da57ea60bc75c9a7567668` before launch.
+
+Both windows accepted tint and scanline changes. On the animated title screen, each 1024×768 picture showed 192 cycles, zero when disabled and 192 after restoring the preset. The default test profile had no keyboard bindings. Title animation alone does not establish interactive gameplay.
+
 ## Live shader changes, 2026-12-20
 
 On the M4, signed `21-recovery3` commands from `ee90c9c` exercised the g10 guest with the `e292ed3` runtime and a guest-only output. A missing preset returned success on both RetroArch OpenGL and Vulkan with the RGB565 core. The renderer then reported an error. Restoring the real scanline preset returned failure even though the next status showed the correct preset running. Both renderers attributed the previous frame's result to the next settings.
