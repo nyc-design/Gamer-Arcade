@@ -3,9 +3,9 @@ id: TASK-30
 title: 'P4: Measure shader cost on matched moving scenes'
 status: In Progress
 assignee:
-  - '@task-30-shader-cost'
+  - '@task-30-vulkan-pacing'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T21:02:06Z'
+updated_date: '2026-12-20T21:04:51Z'
 labels:
   - performance
 dependencies: []
@@ -60,6 +60,8 @@ December 20, 2026. Pushed task-30-shader-cost at da666f2. The macOS build script
 PR #95 merged and verified on origin/main at 1dd084d. The crash fix and capped comparison are merged. Keep criterion 2 open for equivalent responsiveness. The 100% game speed limit is not a test of 2–3× headroom. Two preliminary unshaded uncapped OpenGL moving samples averaged about 95 FPS before the sequence diverged. No comparable uncapped Vulkan score exists. No new benchmark is authorized.
 
 December 20 follow-up requested by the user: fix the Vulkan slowdown, not just shader overhead. The earlier wide-layout M4 guest captures with the pre-PR #95 runtime already show 95% at 28 FPS during movement and 97% at 29 FPS without the effect. They are historical observations, not matched benchmarks. The earlier sub-10 ms mGBA result covered capture to send only, not input to display. Do not claim either full-speed Vulkan or end-to-end latency parity.
+
+The user authorized targeted guest tests on the idle M4. Continue the throughput follow-up from 1dd084d on task-30-vulkan-pacing. Do not stream the display.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
