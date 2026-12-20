@@ -5,13 +5,14 @@ status: In Progress
 assignee:
   - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T10:07:33Z'
+updated_date: '2026-12-20T10:11:45Z'
 labels:
   - release
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L52
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
+  - https://github.com/nyc-design/Gamer-Arcade/pull/90
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -59,4 +60,6 @@ Branch task-9-game-shaders is pushed at 7dfda6a. The shared 46aae50 reply fix pa
 On branch task-9-dual-screens, 93d851b records restored Azahar gameplay on both APIs and both orientations. No changed Vulkan code was needed. The separate-window OpenGL failure is fixed in 8facdf9 and verified on two title pictures at once, not yet with controlled play. Check the Mac guard before resuming. Remaining checks are the separate-window resize, mapped inputs, and the changed hook with both screens together. No display stream or matched cost test ran.
 
 The Mac is released. Branch task-9-dual-screens at 3cc151b records the interactive split-window and combined-window checks and Azahar results. The output resize exposed a separate placement issue. Reducing output size left both floating windows at their original dimensions until the existing left and right actions were reapplied. Shader placement then matched both resized game regions. No performance claims. Coordinate the PR slot with the user while draft 85 is open.
+
+PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
 <!-- SECTION:NOTES:END -->
