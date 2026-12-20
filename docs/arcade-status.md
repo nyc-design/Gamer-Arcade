@@ -92,6 +92,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows guest capture buffer reuse, 2026-12-20
+
+At `70551ed`, [Mesa 0012](research/patches/mesa/0012-direct-video-processing.patch) retains the imported hardware buffer in the current encoder slot only after the conversion submission returns a fence. The guest still validates each new descriptor and waits for each conversion. Replacing a slot or destroying the codec releases the reference. The change does not cache picture contents or use a descriptor number as the buffer identity.
+
+A compiled test of Mesa 26.3.2 with mocked kernel calls imported one buffer through two descriptors. Before the correction, the second lookup left the memory type at zero instead of returning 2. Both lookups now return 2 with one resource query. Without slot retention the separate lifetime regression failed on the first submission. The [direct video checks](../hosts/windows/runtime-build/test-direct-video.py) now pass with and without address and undefined behavior sanitizers. They cover recycled descriptors, invalid planes and offsets, failed flushes, ring wrap and teardown. Nine trace tests and 15 image tests passed. The patch applied without fuzz to the reconstructed g11 sources and matched the edited files byte for byte.
+
+The `26.3.2-g12-r2f` recipe is unpublished. The tests do not establish a latency improvement. Verify fewer attachments and type requests on Windows, then compare capture to send without the timing trace against the [native event result](#windows-native-completion-event-2026-12-20). Keep the same guest memory, scoped driver, save and pacing. Require a complete sample and check the slowest frames as well as the median.
+
 ## Windows per-frame timing preparation, 2026-12-20
 
 At `b5fe6cf`, the [optional renderer trace](../hosts/windows/runtime-build/README.md) uses one Windows counter from Vulkan producer submission through the return of coded feedback. It counts repeated GL imports separately from renderer attachments and type requests. A second read of a held picture does not count as a new producer submission. The trace does not measure the guest's entire capture-to-send path or GPU execution time.
