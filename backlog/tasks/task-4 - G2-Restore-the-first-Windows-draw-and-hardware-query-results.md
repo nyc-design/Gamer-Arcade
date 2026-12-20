@@ -1,16 +1,17 @@
 ---
 id: TASK-4
 title: 'G2: Restore the first Windows draw and hardware query results'
-status: In Progress
+status: In Review
 assignee:
   - '@task-4-windows-draw'
 created_date: '2026-12-19T01:12:06Z'
-updated_date: '2026-12-20T10:16:24Z'
+updated_date: '2026-12-20T10:18:53Z'
 labels:
   - graphics
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L89
+  - https://github.com/nyc-design/Gamer-Arcade/pull/91
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -153,3 +154,9 @@ May I open the TASK-4 review PR while PR 85 is still a draft?
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #91 delivers shared g11 Zink fixes and a Windows first-draw check that waits for Xwayland. The failing default driver was rejected. The verified, explicitly configured implementation worked for QEMU alone. The M4 and Windows hardware checks passed without a warm-up clear, including all query counts, reuse, texel views, layered pixels and moving hardware video. Windows mGBA matched all six unshaded reference views. All 103 local tests and 13 mock signatures passed. The tests do not establish throughput or Eden OpenGL compatibility.
+<!-- SECTION:FINAL_SUMMARY:END -->
