@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T18:24:23Z'
+updated_date: '2026-12-20T18:33:02Z'
 labels:
   - release
 dependencies: []
@@ -122,6 +122,8 @@ At a1347bd the draft integrates main 292e5ff without publication. The g11 patch 
 Implemented bounded guest attachment reuse in 70551ed and recorded the evidence at 743512c in draft PR 85. Mesa 0012 now preserves the memory type on a handle match and retains a GPU reference per encoder slot only after successful submission. Both original regressions failed before the corresponding changes. The compiled checks passed with and without sanitizers, alongside nine trace tests, 15 image tests, the source lock and V-NOC. The unpublished g12-r2f patch replay matched the edited sources. The next Windows session needs a fresh idle confirmation for the private VA build and tests. Verify attachment and type counts first, then measure capture to send without timing instrumentation. No change to the 15.29 ms median reference.
 
 Windows private VA trials on December 20 verified the 70551ed build. Repeated attachments and type requests each fell from 4,688 to 58. The separate comparison with the 75f9522 runtime measured 15.57 ms median and 33.39 ms p95 from host capture to send in seconds 30–90. The control was faster, including in the 43 shared QEMU-only seconds. Only 2,328 of 6,503 pictures matched timing records and none matched in seconds 230–300. Do not compare the incomplete whole run. All 6,524 diagnostic and 6,508 performance transfers reconciled with moving hardware HEVC and no CPU path reported. Both trial disks passed the guard. The PC is released. Ask before any further benchmark. Commit dfcfbf2 removes slot retention from Mesa 0012 and its test but keeps the independently tested live-handle correction. The Dockerfile pins unpublished g12-r2g. The Mesa README, Logic Review, AGENTS.md and docs/arcade-status.md record the decision. The direct video checks with and without sanitizers, nine trace tests, 15 image tests, source lock and V-NOC passed. Draft PR 85 stays blocked on publication. The next latency target is capture to submit, with reliable timing coverage and the same Media Foundation and synchronization requirements. Controller to display is unmeasured.
+
+Commit de0a6b7 in draft PR 85 sets TCP_NODELAY only on the local Windows Venus control pair. The renderer sends commands and their fence requests separately before the guest can pass a picture to the encoder. The pinned proxy and alpha7 still use the same socket code. Renderer patch 0027, the source lock, test-venus-worker-destroy.py, the runtime README and AGENTS.md changed. The socket test rejected the old setting in a Linux compatibility check. Windows CI 50663161503 verified both real socket options, transfers and teardown. Worker ThreadSanitizer passed in CI after the local ARM64 runtime stopped at startup. The lock, completion wake, queue fence, direct video and V-NOC checks passed. The renderer source comparison against b5fe6cf changed only proxy_socket.c. The verified artifact changed only the renderer DLL. No Windows PC access, performance result or publication. After fresh idle confirmation compare b5fe6cf and de0a6b7 without timing instrumentation on the same event runtime, original VA guest, save, memory and pacing. Check timing coverage, GPU activity, both latency percentiles, frame lifetimes and motion. Keep the Mesa publication gate.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
