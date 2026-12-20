@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T18:07:03Z'
+updated_date: '2026-12-20T18:27:48Z'
 labels:
   - session
 dependencies: []
@@ -23,6 +23,9 @@ modified_files:
   - docs/opengl-shader.md
   - docs/arcade-status.md
   - AGENTS.md
+  - shader-common/presets/gamer-scanline.slang
+  - shader-common/presets/gamer-scanline.slangp
+  - testing/opengl-shader/guest-test.sh
 ordinal: 55000
 ---
 
@@ -71,4 +74,6 @@ PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain 
 After #92 the split-window output follows resolution changes without reissuing placement. The placement regression used vkcube, not another shader trial. Preserve #90 split and combined OpenGL evidence. Reuse the corrected E02, E08, E12 and E19 results and image 19 tint positions. No confirmed new OpenGL regression from those inputs. Windows Cemu had an off-white capture before the later playable build; gameplay alone does not verify shader transitions. The ARM64 Eden OpenGL exception and plain black ARMSX2 are not evidence of a hook defect.
 
 Rechecked the retained 21-storage2 guest captures rather than running games. E01, E04, E13, E15, E17 and E18 OpenGL each showed an upper-half tint band. E18 ares dropped from 121 of 160 tint candidates on row 49 to 9 on row 50 of the 160×100 sample. Red pixels below that are not a continuous tint band. Do not treat one frame or a preset reply as a live transition or cost result.
+
+With the shared c1f1265 preset, M4 Azahar OpenGL retained 240 cycles on both panels during movement and 400/320 cycles after rotation. The peaks disappeared when disabled and returned on restore. The rotated side borders stayed black. Reuse these tests alongside TASK-9. No timing run.
 <!-- SECTION:NOTES:END -->
