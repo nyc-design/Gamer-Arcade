@@ -31,7 +31,7 @@ On the M4 guest, `testing/screens/run.sh` at `a498b81` passed 16 checks and fail
 
 With `gamer-screens` and the reloaded Hyprland configuration from `07f0836`, all 21 checks passed. Both windows followed their halves at 1600×800 and 1920×1080 without another placement command. At 1600×900 the left window kept its custom 500×400 size and the right window filled its half.
 
-The test used two headless outputs and two Wayland `vkcube` windows in an existing guest, not a rebuilt image. TASK-54 still needs a multi-window game on two physical devices, including launch before connection, disconnect, reconnect, sound and a clean stop.
+The test used two headless outputs and two Wayland `vkcube` windows in an existing guest, not a rebuilt image. For TASK-54, the owner accepted the shared guest placement checks without a separate two-device trial. These checks did not verify physical client reconnects or sound during gameplay.
 
 ## Dual-screen shader layouts, 2026-12-20
 
