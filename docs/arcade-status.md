@@ -16,6 +16,12 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows guest capture without a sampler, 2026-12-20
+
+At `e284085`, guest Mesa takes the RGB resource directly from each imported DMA-BUF. The direct video command needs the resource handle but does not sample the texture. The regression failed on `edc9eda` because the old code requested a GL sampler. The replayed patch matched the edited source and passed the regression with and without address and undefined behavior sanitizers. The test checks all 13 command words, rejects missing or staged input and verifies that a failed flush preserves the previous fence.
+
+The [Windows build and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50599225792) passed without publication. Windows Docker Desktop rebuilt the VA driver on the same private g11 base. The new library loaded as `gamer`. The Vulkan and Gallium libraries matched the previous guest by SHA-256. The comparison requires the [native event runtime](#windows-native-completion-event-2026-12-20) at `75f9522` with the same save, RAM and stream settings. The build alone establishes no latency improvement. The separate `g12-r2c` recipe remains unpublished.
+
 ## Windows capture submission batching, 2026-12-20
 
 The Windows renderer at `3c8eb1d` sends the optional GPU wait, guest work and release signal in one Vulkan call instead of two or three. The guest still waits for the producer and conversion fences. The new regression failed on `75f9522` and passed on the candidate for both Vulkan submission APIs. It checked first use, reuse, unrelated submissions, a large batch and device loss. The direct video tests also passed with address and undefined behavior sanitizers. The completion event regression, six trace cases and lock check passed.
