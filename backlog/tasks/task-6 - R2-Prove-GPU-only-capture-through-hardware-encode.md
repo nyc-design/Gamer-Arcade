@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T19:21:41Z'
+updated_date: '2026-12-20T19:39:05Z'
 labels:
   - release
 dependencies: []
@@ -130,6 +130,8 @@ Commit de0a6b7 in draft PR 85 sets TCP_NODELAY only on the local Windows Venus c
 December 20: aeca32d in draft PR 85 removes Windows Venus socket patch 0027 and the corresponding lock, test, README and AGENTS changes. The paired b5fe6cf and de0a6b7 renderer runs measured Windows host capture to send at 15.28 / 33.63 ms median / p95 versus 15.25 / 37.30 ms in seconds 30–90. The early QEMU-only subset favored the candidate, but its p95 also increased across all 263 shared QEMU-only seconds with timing coverage. See docs/arcade-status.md for sampling and GPU contention. Both verified loaded graphics modules, event registration, normal pacing, matching save, DMA-BUF and moving hardware HEVC. All 6,311 and 6,522 transfers reconciled. The guard reclaimed both trial disks. The PC is released. The 63-patch lock and V-NOC passed. Only the status entry differs from dfcfbf2, whose build and worker checks passed. Keep the publication gate. Target capture-to-submit queueing and conversion waits around Media Foundation next. Under 10 ms and single-clock controller-to-display evidence remain open.
 
 At e97fdcc the Windows renderer requests GPU priority +1 on the video device after its first conversion if the device was at zero. The new 0027 patch is independent of the removed socket change. Existing traces show long delays from conversion submission to observed completion on slow pictures, not proof of scheduler contention. See docs/arcade-status.md and hosts/windows/runtime-build README, lock and test-direct-video.py. Compiled regression, sanitizers, nine trace cases, wake, lock and V-NOC passed. Windows CI 50668629508 built and checked the renderer, publication skipped. Verified artifact digests, only the direct video header and DLL changed against b5fe6cf outside recipe and metadata. Await idle confirmation for a new Windows run. Verify GPU priority readback, loaded DLL, rendering rate, transfers and capture-to-send median and p95 against the existing control. Keep the publication gate.
+
+December 20: 2198133 in draft PR 85 removes the e97fdcc scheduling patch, test and recipe changes. The live D3D11 video device reported priority +1. Host capture to send in seconds 30–90 measured 16.16 ms median / 37.88 ms p95 against 15.28 / 33.63 ms for the retained control. The 43 shared timed QEMU-only seconds also showed worse p95. The recorded motion differed, so the late interval cannot establish a game speed gain. All 6,563 transfers reconciled. The guest reported DMA-BUF and no CPU path. The guard reclaimed the disk, the private services stopped and Windows is released. See docs/arcade-status.md. The 63-patch lock and V-NOC passed. No publication or merge. Keep TASK-6 open. Separate GPU completion from the time QEMU observes it before making another scheduling change.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
