@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T09:21:58Z'
+updated_date: '2026-12-20T09:39:56Z'
 labels:
   - session
 dependencies: []
@@ -18,8 +18,9 @@ documentation:
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
 modified_files:
   - opengl-shader/src/lib.rs
-  - shader-common/src/control.rs
   - docs/opengl-shader.md
+  - docs/arcade-status.md
+  - AGENTS.md
 ordinal: 55000
 ---
 
@@ -54,4 +55,6 @@ M4 RGB565 gameplay reproduced an incorrect success on a missing preset and failu
 The arm64 library from 46aae50 rejected a missing preset on SameBoy and accepted the immediate replacement. In melonDS, both stacked screens showed a 192-cycle pattern at two output sizes. The pattern disappeared on both screens when disabled. See 7dfda6a for the M4 controls. Other layouts, workloads and matched cost remain open.
 
 Two separate OpenGL windows showed live game output but both preset changes failed on 4949e74. The hook rejected the placement because each window showed only one region of a shared texture.
+
+At 8facdf9 the hook keeps the original index when a window shows just one screen of a shared texture. Linux release formatting, Clippy, the added four-case regression and the locked build passed. The M4 guest verified the changed library. Two independent windows at 1024×960 each responded to preset switches. Both showed 192 cycles when active, zero with the shader disabled and 192 again after restoration. These were animated title pictures, not controlled gameplay. The stock profile had no keys. The Mac tool became unavailable before resize and input verification. Azahar on the PR 89 library also showed 240 cycles on both unequal panels and 400/320 after rotation during restored play. Several captures during OpenGL loading showed zero FPS before the field appeared. No timing acceptance.
 <!-- SECTION:NOTES:END -->
