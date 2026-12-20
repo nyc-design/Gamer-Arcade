@@ -3,9 +3,9 @@ id: TASK-9
 title: 'R5: Verify shader placement and cost across game screens'
 status: In Progress
 assignee:
-  - '@task-9-game-shaders'
+  - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T08:55:14Z'
+updated_date: '2026-12-20T08:58:23Z'
 labels:
   - release
 dependencies: []
@@ -41,6 +41,8 @@ A preset acknowledgement does not show which pixels changed. Combine the GL and 
 Reuse the placement matrix and subsequent guest evidence. Check only missing transitions, layouts and scanline behavior on the shared M4 guest. Keep unmatched performance open for TASK-30.
 
 Correct a shared live-control failure reproduced on OpenGL and Vulkan. A missing preset returned success and the next valid one returned failure. Pair replies with the settings used for that frame.
+
+Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
