@@ -29,6 +29,66 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
             'ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1)' not in direct or
             'source->value = release + 1;' not in direct):
         raise ValueError('Only producer transitions can change ownership between synchronized reads')
+    # Reuse only the adapter verified for this device, and still reject foreign capture images.
+    conversion = direct[direct.index('gamer_convert_direct_video('):direct.index('    struct gamer_video_slot *slot = gamer_reserve_slot(')]
+    if ('if (ok) direct_adapter = probe->adapter;' not in direct or
+            'direct_adapter = 0;' not in direct or 'gamer_video_adapter(' in conversion or
+            'const uint64_t adapter = direct_adapter;' not in conversion or
+            'adapter != source->adapter' not in conversion):
+        raise ValueError('Conversion must check the capture adapter against the probed device')
+
+    # Polling an unfinished job needs no GL context. Feedback needs one activation per batch, before the first callback.
+    encoder = (host / 'vrend/virgl_video_win32_gpu_input.h').read_text()
+    queue = encoder[encoder.index('#define GAMER_ENCODE_JOBS'):encoder.index('} g_encode_jobs;') + len('} g_encode_jobs;')]
+    lookup = encoder.index('static struct gamer_encode_job *gamer_job_at(')
+    poll = encoder.index('void virgl_video_encode_poll(')
+    compile_and_run(host, r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+typedef int CRITICAL_SECTION, CONDITION_VARIABLE, LARGE_INTEGER, IMFSample;
+struct virgl_video_codec { int id; } codec;
+struct virgl_video_dma_buf { int unused; };
+#define EnterCriticalSection(lock) assert(++*(lock) == 1)
+#define LeaveCriticalSection(lock) assert(--*(lock) == 0)
+#define WakeAllConditionVariable(condition) ((void)0)
+#define virgl_info(...) ((void)0)
+#define virgl_error(...) ((void)0)
+#define gamer_ms_since(start) (start)
+#define gamer_break_codec_locked(codec) abort()
+''' + queue + encoder[lookup:encoder.index('\n}', lookup) + 2] + r'''
+static unsigned activations, callbacks;
+static void prepare(void) {
+    assert(!g_encode_jobs.lock);
+    activations++;
+}
+static void complete(struct virgl_video_codec *owner, struct virgl_video_dma_buf *buffer,
+                     void *unused, unsigned count, const void **data, const unsigned *sizes) {
+    assert(!g_encode_jobs.lock && owner == &codec && activations == 1);
+    assert(g_encode_jobs.completed_seq == callbacks);
+    assert(count == (callbacks == 0 ? 1 : 0));
+    callbacks++;
+}
+struct callbacks { void (*encode_completed)(struct virgl_video_codec *, struct virgl_video_dma_buf *,
+                                            void *, unsigned, const void **, const unsigned *); } hooks = {complete};
+static struct { struct callbacks *callbacks; } g_vid = {&hooks};
+''' + encoder[poll:encoder.index('\n}', poll) + 2] + r'''
+int main(void) {
+    g_encode_jobs.initialized = true;
+    g_encode_jobs.count = 2;
+    *gamer_job_at(0) = (struct gamer_encode_job){.seq=1, .codec=&codec, .state=GAMER_JOB_IN_MFT};
+    *gamer_job_at(1) = (struct gamer_encode_job){.seq=2, .codec=&codec, .state=GAMER_JOB_FAILED};
+    virgl_video_encode_poll(prepare);
+    assert(!activations && !callbacks && !g_encode_jobs.completed_seq);
+    gamer_job_at(0)->state = GAMER_JOB_DONE;
+    virgl_video_encode_poll(prepare);
+    assert(activations == 1 && callbacks == 2 && g_encode_jobs.completed_seq == 2);
+    virgl_video_encode_poll(prepare);
+    assert(activations == 1 && !g_encode_jobs.count && !g_encode_jobs.lock);
+}
+''')
     # A slot can keep its processor across frames, but each frame must bind its own capture texture.
     setup = direct[direct.index('    HRESULT hr = S_OK;', direct.index('static HRESULT gamer_blt(')):
                    direct.index('    ID3D11VideoProcessor *processor = slot->processor;')]

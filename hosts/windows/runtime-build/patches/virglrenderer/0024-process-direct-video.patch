@@ -1,7 +1,20 @@
 diff --git a/src/vrend/virgl_video.h b/src/vrend/virgl_video.h
-index c1a2dcf..4336472 100644
+index c1a2dcf..cd2b70e 100644
 --- a/src/vrend/virgl_video.h
 +++ b/src/vrend/virgl_video.h
+@@ -135,9 +135,9 @@ struct virgl_video_callbacks {
+  * frame; a fence made after it must not signal before
+  * virgl_video_encode_done() returns true for that number.
+  * virgl_video_encode_poll() runs on vrend's thread and gives finished frames
+- * back through encode_completed, oldest first. */
+-void virgl_video_encode_poll(void);
+-bool virgl_video_encode_busy(void);
++ * back through encode_completed, oldest first. prepare_output makes the GL
++ * context current once, before handing back the first result of this poll. */
++void virgl_video_encode_poll(void (*prepare_output)(void));
+ uint64_t virgl_video_encode_seq(void);
+ bool virgl_video_encode_done(uint64_t seq);
+ bool virgl_video_encode_wait(uint64_t seq, uint32_t timeout_ms);
 @@ -195,18 +195,13 @@ int virgl_video_buffer_cpu_writeback(struct virgl_video_buffer *buf,
                                       const void *nv12_data,
                                       uint32_t nv12_size);
@@ -176,10 +189,10 @@ index de52c16..ca3eaf4 100644
  /*
 diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
 new file mode 100644
-index 0000000..3de92c2
+index 0000000..3c7cbf6
 --- /dev/null
 +++ b/src/vrend/virgl_video_win32_direct.h
-@@ -0,0 +1,455 @@
+@@ -0,0 +1,459 @@
 +#pragma once
 +#include "virgl_direct_video.h"
 +struct vrend_context;
@@ -208,6 +221,7 @@ index 0000000..3de92c2
 +
 +static LONG64 direct_frame;
 +static bool direct_enabled;
++static uint64_t direct_adapter;
 +static ID3D11Fence *conversion_fence;
 +static ID3D11DeviceContext4 *direct_context;
 +static UINT64 conversion_sequence;
@@ -246,6 +260,7 @@ index 0000000..3de92c2
 +static void gamer_direct_close(void)
 +{
 +    direct_enabled = false;
++    direct_adapter = 0;
 +    AcquireSRWLockExclusive(&conversion_lock);
 +    while (first_conversion) {
 +        struct gamer_video_slot *slot = first_conversion;
@@ -292,6 +307,8 @@ index 0000000..3de92c2
 +        (input & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT) && (output & D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT);
 +    if (caps) ID3D11VideoProcessorEnumerator_Release(caps);
 +    if (modern) ID3D11Device5_Release(modern);
++    /* The capture probe used this device. Its adapter cannot change during the device lifetime. */
++    if (ok) direct_adapter = probe->adapter;
 +    gamer_image_release(probe);
 +
 +    /* Report the missing requirement and withhold Windows encode support if any required operation is unavailable. */
@@ -502,10 +519,10 @@ index 0000000..3de92c2
 +                                   struct gamer_shared_image *source, const struct gamer_video_request *request)
 +{
 +    /* Validate the decoded command length and version, context ownership, resource identity, dimensions, rectangles and color settings before accepting a frame. */
-+    uint64_t adapter;
++    const uint64_t adapter = direct_adapter;
 +    if (!direct_enabled || !codec || !codec->encoder_mft || !source || !target || target->pending ||
 +        target->interlaced || target->format != PIPE_FORMAT_NV12 ||
-+        !gamer_video_adapter(&adapter) || adapter != source->adapter ||
++        adapter != source->adapter ||
 +        !virgl_direct_video_valid(request, source->width, source->height, target->width, target->height) ||
 +        request->width > codec->encoder_width || request->height > codec->encoder_height)
 +        return E_INVALIDARG;
@@ -636,7 +653,7 @@ index 0000000..3de92c2
 +    return hr;
 +}
 diff --git a/src/vrend/virgl_video_win32_gpu_input.h b/src/vrend/virgl_video_win32_gpu_input.h
-index 99d3066..33f3a10 100644
+index 99d3066..29e571f 100644
 --- a/src/vrend/virgl_video_win32_gpu_input.h
 +++ b/src/vrend/virgl_video_win32_gpu_input.h
 @@ -1,20 +1,4 @@
@@ -1033,7 +1050,53 @@ index 99d3066..33f3a10 100644
          IMFSample_Release(sample);
 
          EnterCriticalSection(&g_encode_jobs.lock);
-@@ -1122,7 +766,15 @@ static HRESULT gamer_encoder_prepare(struct virgl_video_codec *codec)
+@@ -935,18 +579,6 @@ static void gamer_encode_stop(struct virgl_video_codec *codec)
+     LeaveCriticalSection(&g_encode_jobs.lock);
+ }
+
+-bool virgl_video_encode_busy(void)
+-{
+-    bool busy;
+-
+-    if (!g_encode_jobs.initialized)
+-        return false;
+-    EnterCriticalSection(&g_encode_jobs.lock);
+-    busy = g_encode_jobs.count != 0;
+-    LeaveCriticalSection(&g_encode_jobs.lock);
+-    return busy;
+-}
+-
+ uint64_t virgl_video_encode_seq(void)
+ {
+     uint64_t seq;
+@@ -993,11 +625,11 @@ bool virgl_video_encode_wait(uint64_t seq, uint32_t timeout_ms)
+     return done;
+ }
+
+-/* Hands finished jobs back in submission order (vrend's thread, context 0
+- * current). A failed job gets encode_completed with no coded data, so vrend
++/* Hands finished jobs back in submission order on vrend's thread.
++ * A failed job gets encode_completed with no coded data, so vrend
+  * writes a failure into its feedback. A job not back after
+  * GAMER_ENCODE_STUCK_MS breaks its encoder, so fences never wait forever. */
+-void virgl_video_encode_poll(void)
++void virgl_video_encode_poll(void (*prepare_output)(void))
+ {
+     if (!g_encode_jobs.initialized)
+         return;
+@@ -1027,6 +659,11 @@ void virgl_video_encode_poll(void)
+             const unsigned sizes[1] = { taken.coded_size };
+             struct virgl_video_dma_buf dmabuf;
+
++            /* QEMU may have switched GL contexts. Only the feedback callback needs GL, never a pending job. */
++            if (prepare_output) {
++                prepare_output();
++                prepare_output = NULL;
++            }
+             memset(&dmabuf, 0, sizeof(dmabuf));
+             g_vid.callbacks->encode_completed(taken.codec, &dmabuf, NULL,
+                     taken.state == GAMER_JOB_DONE ? 1 : 0, bufs, sizes);
+@@ -1122,7 +759,15 @@ static HRESULT gamer_encoder_prepare(struct virgl_video_codec *codec)
  /* Releases what gamer_encoder_prepare() and the GPU input created. */
  static void gamer_encoder_release(struct virgl_video_codec *codec)
  {
@@ -1080,7 +1143,7 @@ index de60bba..5fc1749 100644
 
  static void dump_command_stream_to_file(const void *buffer, size_t size)
 diff --git a/src/vrend/vrend_renderer.c b/src/vrend/vrend_renderer.c
-index 6570cc3..e63829f 100644
+index 6570cc3..812eca0 100644
 --- a/src/vrend/vrend_renderer.c
 +++ b/src/vrend/vrend_renderer.c
 @@ -116,6 +116,7 @@ struct vrend_fence {
@@ -1137,8 +1200,18 @@ index 6570cc3..e63829f 100644
     if (ctx != vrend_state.ctx0) {
        /* A fence on the context's own ring: the guest's encode. It needs no GL
         * sync object, because it waits for the encoder and not for rendering. */
+@@ -11865,6 +11880,9 @@ void vrend_renderer_check_fences(void)
+       }
+       mtx_unlock(&vrend_state.fence_mutex);
+    } else {
++      /* A pending video ring fence can keep QEMU polling without any GL fences. */
++      if (list_is_empty(&vrend_state.fence_list))
++         return;
+       vrend_renderer_force_ctx_0();
+
+       list_for_each_entry_safe(struct vrend_fence, fence, &vrend_state.fence_list, fences) {
 diff --git a/src/vrend/vrend_video.c b/src/vrend/vrend_video.c
-index b18fbf7..84a3b70 100644
+index b18fbf7..1933e1e 100644
 --- a/src/vrend/vrend_video.c
 +++ b/src/vrend/vrend_video.c
 @@ -578,56 +578,17 @@ static void vrend_video_decode_completed(
@@ -1210,7 +1283,20 @@ index b18fbf7..84a3b70 100644
      .encode_completed           = vrend_video_encode_completed,
  #if VREND_VIDEO_ASYNC_ENCODE
      .encode_wake                = vrend_renderer_video_wake,
-@@ -1205,6 +1168,30 @@ err:
+@@ -713,11 +676,7 @@ static struct virgl_video_callbacks video_callbacks = {
+  * hold the guest's fences behind them and move them on. */
+ void vrend_video_poll(void)
+ {
+-    if (!virgl_video_encode_busy())
+-        return;
+-    /* QEMU's own GL work may have changed the current context. */
+-    vrend_renderer_force_ctx_0();
+-    virgl_video_encode_poll();
++    virgl_video_encode_poll(vrend_renderer_force_ctx_0);
+ }
+
+ uint64_t vrend_video_encode_seq(void)
+@@ -1205,6 +1164,30 @@ err:
      return err;
  }
 
