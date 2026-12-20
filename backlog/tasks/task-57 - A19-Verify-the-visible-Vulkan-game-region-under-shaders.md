@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T17:16:18Z'
+updated_date: '2026-12-20T17:22:04Z'
 labels:
   - session
 dependencies: []
@@ -14,6 +14,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
   - https://github.com/nyc-design/Gamer-Arcade/pull/90
   - https://github.com/nyc-design/Gamer-Arcade/pull/92
+  - https://github.com/nyc-design/Gamer-Arcade/pull/93
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -68,4 +69,6 @@ M4 4949e74 Azahar Vulkan restored the complete save and responded to movement. I
 PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
 
 TASK-57 at 558dcd5 on task-9-shader-gaps (documentation head 7da96af): a hidden first screen in a packed texture kept the second screen at 256×192 instead of its shown 800×600. The regression failed before the scheduling change. The layer now advances independent of measurement success. All nine release tests, format, release Clippy and build passed in the Linux workspace. This is a tracker regression, not a hardware result. Azahar uses separate Vulkan pictures; melonDS uses OpenGL. Retained 21-storage2 tint captures showed upper-half bands on E04, E11, E13, E15 and E17 Vulkan. Do not repeat these tint checks. Remaining work includes actual gameplay transitions, the distinct Windows DuckStation case and matched cost.
+
+PR #93 merged at 2625a39 and was verified on origin/main. The approved next case is a guest-only Eden Vulkan shader transition on the M4, separate from TASK-67 on Windows. The pinned package and presets passed runner ee90c9c preflight and the original M4 save matched. The host failed both memory checks before launch. No guest, display stream or benchmark ran. Resume only after idle confirmation and normal memory pressure.
 <!-- SECTION:NOTES:END -->
