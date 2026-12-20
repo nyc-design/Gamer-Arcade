@@ -4,6 +4,12 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Windows capture submission batching, 2026-12-20
+
+The Windows renderer at `3c8eb1d` sends the optional GPU wait, guest work and release signal in one Vulkan call instead of two or three. The guest still waits for the producer and conversion fences. The new regression failed on `75f9522` and passed on the candidate for both Vulkan submission APIs. It checked first use, reuse, unrelated submissions, a large batch and device loss. The direct video tests also passed with address and undefined behavior sanitizers. The completion event regression, six trace cases and lock check passed.
+
+The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50594257205) and worker checks passed without publication. Both archives matched their checksums. The submission header matched the local test input. Only `libvirglrenderer-1.dll` changed among the four runtime files in the renderer archive. Compare that DLL with the [native event trial](#windows-native-completion-event-2026-12-20) using the same `75f9522` QEMU, guest, RAM and restored game. No measured gain is attributed to batching yet.
+
 ## Windows native completion event, 2026-12-20
 
 With the Windows event registered, `75f9522` measured **15.29 ms median and 32.38 ms p95 from host capture to send** in seconds 30–90. The timer-only median was 2.32 ms higher on the same binaries. The event reduced the observed median but did not reach the 10 ms goal. Both runs sampled Windows system copies twice during this interval. These are diagnostics, not performance acceptance or controller-to-display measurements.
