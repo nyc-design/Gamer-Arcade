@@ -10,11 +10,11 @@ Punktfunk gives every connected device its own screen, a headless output whose n
       Puts one window on one screen. "active" is the window that has the keyboard, and "next" is
       the screen after the one the window is on, so a pad hotkey can run this command.
   gamer-screens watch
-      Runs as a service and acts only when a device connects or disconnects, or a window opens.
+      Runs as a service when a device connects, disconnects or resizes, or a window opens.
       A screen with no window gets one spare window from a screen that has several. A window
       that opens alone on a screen is made fullscreen. A window that no screen shows, because
-      its device disconnected, is put on screen 0 beside what is there. After that it leaves
-      every window where the user puts it. It knows nothing about any emulator.
+      its device disconnected, is put on screen 0 beside what is there. Half-screen windows
+      keep their side on resize. Custom positions are left alone.
 """
 
 import argparse
@@ -84,6 +84,15 @@ def state() -> dict:
     }
 
 
+def half_geometry(screen: dict, layout: str) -> tuple[int, int, int, int]:
+    """Returns the logical x, y, width and height of the left or right `layout` on `screen`."""
+    width, height = round(screen["width"] / screen["scale"]), round(screen["height"] / screen["scale"])
+    half = width // 2
+    if layout == "right":
+        return screen["x"] + half, screen["y"], width - half, height
+    return screen["x"], screen["y"], half, height
+
+
 def place(window: dict, screen: dict, layout: str) -> None:
     """Puts `window` on `screen`. `layout` is "fullscreen", "left" or "right"; the last two fill that half."""
     target = f"window='address:{window['address']}'"
@@ -94,14 +103,13 @@ def place(window: dict, screen: dict, layout: str) -> None:
         dispatch(f"window.fullscreen({{mode='fullscreen', action='set', {target}}})")
         return
     # A half is a floating window of an exact size, so it does not depend on what else is tiled there.
-    width, height = round(screen["width"] / screen["scale"]), round(screen["height"] / screen["scale"])
-    half = width // 2
+    left, top, width, height = half_geometry(screen, layout)
     dispatch(f"window.fullscreen({{mode='fullscreen', action='unset', {target}}})")
     # The float dispatcher toggled a window that was already floating in a test, so it is called only when needed.
     if not window["floating"]:
         dispatch(f"window.float({{action='set', {target}}})")
-    dispatch(f"window.resize({{x={half}, y={height}, {target}}})")
-    dispatch(f"window.move({{x={screen['x'] + (half if layout == 'right' else 0)}, y={screen['y']}, {target}}})")
+    dispatch(f"window.resize({{x={width}, y={height}, {target}}})")
+    dispatch(f"window.move({{x={left}, y={top}, {target}}})")
 
 
 def place_command(arguments: argparse.Namespace) -> None:
@@ -175,27 +183,53 @@ def fill_empty_screens(preferred_address: str | None) -> None:
                 dispatch(f"window.float({{action='unset', window='address:{window['address']}'}})")
 
 
+def resize_halves(previous: list[dict], current: list[dict]) -> None:
+    """Fits exact half-screen windows from `previous` to the same outputs in `current`."""
+    # Output IDs can be reused. A new output or workspace must not inherit another device's layout.
+    old_screens = {(screen["id"], screen["name"], screen["activeWorkspace"]["id"]): screen for screen in previous}
+    for screen in current:
+        workspace = screen["activeWorkspace"]["id"]
+        old = old_screens.get((screen["id"], screen["name"], workspace))
+        if old is None:
+            continue
+        changed = {half_geometry(old, side): side for side in ("left", "right")
+                   if half_geometry(old, side) != half_geometry(screen, side)}
+        if not changed:
+            continue
+        # A player can move or resize either window manually. Only follow a half that still fits exactly.
+        for window in windows():
+            if window["workspace"]["id"] != workspace or not window["floating"] or window.get("fullscreen"):
+                continue
+            side = changed.get((*window["at"], *window["size"]))
+            if side:
+                place(window, screen, side)
+
+
 def watch() -> None:
     while True:
         folder = compositor_folder()
         events = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         try:
             events.connect(str(folder / ".socket2.sock"))
-        except (OSError, TypeError):
+            previous = screens()
+        except (OSError, TypeError, RuntimeError, ValueError):
             events.close()
             time.sleep(2)
             continue
         print(f"watching {folder.name}", flush=True)
         for line in events.makefile(encoding="utf-8", errors="replace"):
             name, _, data = line.rstrip("\n").partition(">>")
-            if name not in ("monitoraddedv2", "monitorremovedv2", "openwindow"):
-                continue
-            # The compositor announces a screen or window slightly before `hyprctl` lists it.
-            time.sleep(0.3)
             try:
-                fill_empty_screens("0x" + data.split(",")[0] if name == "openwindow" else None)
+                if name == "custom" and data == "gamer-resize":
+                    current = screens()
+                    resize_halves(previous, current)
+                    previous = current
+                elif name in ("monitoraddedv2", "monitorremovedv2", "openwindow"):
+                    # The compositor announces a screen or window slightly before `hyprctl` lists it.
+                    time.sleep(0.3)
+                    fill_empty_screens("0x" + data.split(",")[0] if name == "openwindow" else None)
             except (RuntimeError, ValueError, KeyError) as error:
-                print(f"could not fill the empty screens: {error}", flush=True)
+                print(f"could not update window placement: {error}", flush=True)
         events.close()
         time.sleep(2)
 

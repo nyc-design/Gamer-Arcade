@@ -1,5 +1,6 @@
 """Exercise the generated host procedures without touching a running arcade."""
 
+import base64
 import io
 import json
 import os
@@ -9,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SCRIPTS = REPOSITORY / 'procedures/dist'
@@ -97,6 +98,167 @@ class LifecycleTests(unittest.TestCase):
                               launch.call_args.args[0])
                 if extra:
                     socket.return_value.connect.assert_not_called()
+
+    def windows_boot(self, draw, modules=''):
+        """Prepare a simulated Windows launch with draw as the guest response and modules as QEMU's loaded driver paths."""
+        self.descriptor.unlink()
+        for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2', 'vm/key', 'vm/key.pub'):
+            (self.state / name).touch()
+        (self.state / 'bin').mkdir()
+        options = self.state / 'boot.json'
+        options.write_text(json.dumps(dict(runtime_dir=str(self.state), image_dir=str(self.state),
+                                           show_window=True, local_stream_only=True)))
+        self.enterContext(patch.dict(os.environ, GAMER_PARAMETERS=str(options)))
+        os.environ.pop('GAMER_WINDOWS_VULKAN_MANIFEST', None)
+        self.enterContext(patch.dict(sys.modules, msvcrt=Mock()))
+        self.enterContext(patch('platform.system', return_value='Windows'))
+        self.enterContext(patch('shutil.disk_usage')).return_value.free = 12 * 2**30
+        self.launch = self.enterContext(patch('subprocess.Popen'))
+        self.launch.return_value.poll.return_value = None
+        self.launch.return_value.pid = 42
+        facts = dict(hypervisor=True, session=1, commit=8192, available=8192, page_file_automatic=False,
+                     total=16384, cores=8)
+        self.commands = self.enterContext(patch('subprocess.run'))
+        responses = [subprocess.CompletedProcess([], 0, text, '') for text in
+                     (json.dumps(facts), 'boot-id ssh-ed25519 key', 'image-version')]
+        self.commands.side_effect = [*responses, draw, subprocess.CompletedProcess([], 0, modules, ''),
+                                     subprocess.CompletedProcess([], 0, '', '')]
+        # The real procedure releases the lock on process exit. Here the process continues into other tests.
+        original_open = Path.open
+
+        def open_file(path, *args, **kwargs):
+            handle = original_open(path, *args, **kwargs)
+            if path.name == 'boot.lock':
+                self.addCleanup(handle.close)
+            return handle
+
+        self.enterContext(patch.object(Path, 'open', open_file))
+
+    def test_windows_uses_default_driver_and_checks_draw_before_ready(self):
+        self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        for name in ('VK_DRIVER_FILES', 'DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1'):
+            self.assertEqual(self.launch.call_args.kwargs['env'].get(name), os.environ.get(name))
+        self.assertTrue(json.loads(self.descriptor.read_text())['first_draw_verified'])
+        self.assertIn('systemd-run --user', self.commands.call_args.args[0][-1])
+        self.assertIn('StrictHostKeyChecking=yes', self.commands.call_args.args[0])
+        self.assertEqual(self.commands.call_count, 4)
+
+    def test_windows_legacy_vm_requires_shutdown_without_killing_it(self):
+        self.windows_boot(None)
+        self.write_descriptor()
+        current = self.descriptor.read_bytes()
+        identity = json.loads(current)['boot_id']
+        self.commands.side_effect = [subprocess.CompletedProcess([], 0, identity, '')]
+        with self.assertRaises(SystemExit) as failure:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(failure.exception.code, 1)
+        self.assertEqual(self.descriptor.read_bytes(), current)
+        self.launch.assert_not_called()
+        self.commands.assert_called_once()
+
+    def test_failed_windows_draw_stops_only_the_new_vm(self):
+        self.windows_boot(subprocess.CompletedProcess([], 1, '', 'First point or sample count failed'))
+        with self.assertRaises(SystemExit) as failure:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(failure.exception.code, 1)
+        self.assertIn('GAMER_WINDOWS_VULKAN_MANIFEST', sys.stdout.getvalue())
+        self.assertEqual(self.commands.call_args.args[0][-1], 'sudo -n systemctl poweroff')
+        self.launch.return_value.wait.assert_called_once_with(timeout=30)
+        self.launch.return_value.kill.assert_not_called()
+        self.assertFalse(self.descriptor.exists())
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    def test_windows_draw_timeout_cannot_publish_a_descriptor(self):
+        self.windows_boot(subprocess.TimeoutExpired('ssh', 30))
+        with self.assertRaises(SystemExit):
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertFalse(self.descriptor.exists())
+        self.launch.return_value.wait.assert_called_once()
+
+    def test_unverified_override_cannot_launch_qemu(self):
+        self.windows_boot(None)
+        manifest = self.state / 'amd-vulkan64.json'
+        manifest.write_text('{}')
+        os.environ['GAMER_WINDOWS_VULKAN_MANIFEST'] = str(manifest)
+        with self.assertRaises(SystemExit):
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertIn('does not match the verified package', sys.stdout.getvalue())
+        self.launch.assert_not_called()
+
+    def test_override_is_child_only(self):
+        self.check_override(duplicate=False)
+
+    def test_duplicate_driver_is_rejected(self):
+        self.check_override(duplicate=True)
+
+    def check_override(self, duplicate):
+        driver = self.state / 'amdvlk64.dll'
+        manifest = self.state / 'amd-vulkan64.json'
+        modules = str(driver) + ('\nother/amdvlk64.dll\n' if duplicate else '\n')
+        self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''), modules)
+        driver.touch()
+        manifest.touch()
+        os.environ['GAMER_WINDOWS_VULKAN_MANIFEST'] = str(manifest)
+        original = dict(os.environ)
+        with patch('hashlib.file_digest') as digest:
+            digest.return_value.hexdigest.side_effect = [
+                '696c0f0d6437bb45bc757ad17e0a64fef184b942f228e4d3dd5f8e3312c04f84',
+                'bcc242dae8ccc0f0f05dbae57058b2d2a2b887d82cbc8c5ae81ccf068b8e41c1',
+            ]
+            if duplicate:
+                with self.assertRaises(SystemExit):
+                    runpy.run_path(str(SCRIPTS / 'boot.py'))
+                self.assertIn('exactly the verified Vulkan driver', sys.stdout.getvalue())
+            else:
+                runpy.run_path(str(SCRIPTS / 'boot.py'))
+        child = self.launch.call_args.kwargs['env']
+        self.assertEqual(child['VK_DRIVER_FILES'], str(manifest))
+        self.assertEqual(child['DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1'], '1')
+        self.assertEqual(dict(os.environ), original)
+        self.assertEqual(self.descriptor.exists(), not duplicate)
+
+    def test_missing_xwayland_stops_before_loading_egl(self):
+        self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        script = base64.b64decode(self.commands.call_args.args[0][-1].split()[1])
+        with patch.object(Path, 'glob', return_value=[]), patch('time.monotonic', side_effect=[0, 20]), \
+                patch('ctypes.CDLL') as load, self.assertRaisesRegex(SystemExit, 'Xwayland'):
+            exec(script, {})
+        load.assert_not_called()
+
+    def test_first_draw_checks_every_pixel_and_sample_without_a_clear(self):
+        self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        script = base64.b64decode(self.commands.call_args.args[0][-1].split()[1])
+        egl, gl = Mock(), Mock()
+        egl.eglGetDisplay.return_value = egl.eglCreateContext.return_value = egl.eglCreatePbufferSurface.return_value = 1
+        egl.eglChooseConfig.side_effect = lambda *args: setattr(args[-1]._obj, 'value', 1) or True
+        gl.glCheckFramebufferStatus.return_value = 0x8CD5
+        gl.glGetError.return_value = 0
+        blue = bytes([0, 0, 255, 255])
+        expected = blue * 12 + bytes([255] * 4) + blue * 12
+        for samples, pixels, renderer, passes in [(1, expected, b'zink Venus', True), (0, expected, b'zink Venus', False),
+                (1, blue * 25, b'zink Venus', False), (1, bytes(4) + expected[4:], b'zink Venus', False),
+                (1, expected, b'zink Venus llvmpipe', False), (1, expected, b'virgl', False)]:
+            with self.subTest(samples=samples, renderer=renderer), patch('ctypes.CDLL', side_effect=[egl, gl]), \
+                    patch('os.getuid', return_value=1000, create=True), patch.dict(os.environ, clear=True), \
+                    patch.object(Path, 'glob', side_effect=lambda pattern: [Path('X0')] if pattern.startswith('X') else []), \
+                    patch.object(Path, 'is_socket', side_effect=[False, True]), patch('time.sleep') as sleep:
+                gl.glBegin.reset_mock()
+                gl.glGetString.return_value = renderer
+                gl.glGetQueryObjectuiv.side_effect = lambda *args: setattr(args[-1]._obj, 'value', samples)
+                gl.glReadPixels.side_effect = lambda *args: args[-1].__setitem__(slice(None), pixels)
+                if passes:
+                    exec(script, {})
+                else:
+                    with self.assertRaises(SystemExit):
+                        exec(script, {})
+                sleep.assert_called_once_with(0.25)
+                self.assertEqual(os.environ['DISPLAY'], ':0')
+                self.assertEqual(gl.glBegin.call_count, int(renderer == b'zink Venus'))
+        gl.glClear.assert_not_called()
+        gl.glBlitFramebuffer.assert_not_called()
 
     def test_cancel_before_publication_keeps_state_until_boot_can_retry(self):
         self.descriptor.unlink()
@@ -223,7 +385,7 @@ class LifecycleTests(unittest.TestCase):
             self.assertFalse(self.descriptor.exists())
 
     def write_descriptor(self):
-        self.descriptor.write_text(json.dumps(dict(transport='ssh', pid=45673, user='gamer', host='localhost', port=2022, identity_file='test')))
+        self.descriptor.write_text(json.dumps(dict(transport='ssh', pid=45673, boot_id='boot-id', user='gamer', host='localhost', port=2022, identity_file='test')))
 
 
 if __name__ == '__main__':

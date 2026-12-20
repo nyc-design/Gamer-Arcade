@@ -1,0 +1,25 @@
+Zink: declare Layer for fragment shaders that read the layer system value
+
+The SPIR-V frontend maps fragment Layer to SYSTEM_VALUE_LAYER_ID rather
+than VARYING_SLOT_LAYER. Both produce a BuiltIn Layer decoration. Use the
+same device-dependent capability selection for both representations.
+Mark the integer fragment input Flat like ViewIndex. Without Flat, Vulkan
+rejects the module under VUID-StandaloneSpirv-Flat-04744.
+
+--- a/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
++++ b/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
+@@ -2777,6 +2777,7 @@ create_builtin_var(struct ntv_context *ctx, SpvId var_type,
+    if (ctx->stage == MESA_SHADER_FRAGMENT) {
+       switch (builtin) {
++      case SpvBuiltInLayer:
+       case SpvBuiltInSampleId:
+       case SpvBuiltInSubgroupLocalInvocationId:
+       case SpvBuiltInViewIndex:
+          spirv_builder_emit_decoration(&ctx->builder, var, SpvDecorationFlat);
+@@ -5133,4 +5134,5 @@ nir_to_spirv(struct nir_shader *s, const struct ntv_info *sinfo)
+-      if (s->info.inputs_read & VARYING_BIT_LAYER)
++      if ((s->info.inputs_read & VARYING_BIT_LAYER) ||
++          BITSET_TEST(s->info.system_values_read, SYSTEM_VALUE_LAYER_ID))
+          emit_shader_layer_cap(&ctx.builder, sinfo);
+       if (s->info.inputs_read & VARYING_BIT_PRIMITIVE_ID)
+          spirv_builder_emit_cap(&ctx.builder, SpvCapabilityGeometry);

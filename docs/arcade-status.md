@@ -2,7 +2,83 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-recovery2` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-draw5` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## First draw and layered rendering, 2026-12-19
+
+TASK-4 tested guest `57ff2d7` with the [Layer patch](research/patches/mesa/0011-zink-fragment-layer.patch) from `950d515` (SHA-256 prefix `5f84ebff`). On the Ryzen 5800H the installed Windows Vulkan implementation lost the first point even without a query. The isolated AMD 25.8.1 implementation passed with the same system driver. The DLL version and reported Vulkan version were identical across passing and failing implementations. Selecting only a manifest loaded two AMD drivers. Disabling the switchable graphics layer in the isolated process left one verified driver and renderer `52fe127`. With that driver, stock g10 passed the point but read red twice from the layered test.
+
+With the Layer correction, the M4 (`ebfee51`) and Windows guest each rendered one white center pixel and preserved all 24 blue neighbours without a warm-up. Separate processes passed texel views, 15/16/17/31/32/33/513/1 samples and red then green. Both hosts presented moving Vulkan and OpenGL over 2400×1504 HEVC with direct DMA-BUF and VA-API. No CPU path was reported. These checks do not measure throughput.
+
+On the M4, runner `2263524` and mGBA `d1ffd5840` restored a save, accepted movement and menu input, and wrote a new 131,088-byte save. A fresh guest loaded only that save. All seven captures matched the [reference](#mgba-gameplay-on-the-m4-2026-12-19) pixel for pixel. Movement, the menu and the shader were reversible. Both streams decoded with motion and both sessions exited cleanly. The [matching Windows gameplay test](#mgba-gameplay-on-windows-2026-12-19) used the same candidate. These were staged libraries, not the packaged g11 image or the production launcher.
+
+The M4 image at `8ce97c2` used the published arm64 g11 package from `30f6711`. All 112 provider links resolved to the packaged files. The `gamer` user loaded EGL, GLX and Venus through the provider. The library hashes matched the earlier disk at `55d5d79`.
+
+With `21-draw3`, the guest portion of the Windows first-draw check passed over SSH on the M4. Separate processes passed the point, texel, query and layered checks above without staging replacement libraries. `vkcube` and `glxgears` mapped the packaged guest drivers. Both runs used the verified `ebfee51` host libraries. Both produced moving 2400×1504 HEVC over Wayland DMA-BUF with one VA-API open per stream and no reported CPU path. The Mac run did not exercise Windows driver selection or rejection.
+
+
+## Windows first-draw admission, 2026-12-20
+
+The amd64 image at `1b09fd1` used the published g11 packages. All 111 Mesa provider links matched. The `gamer` user loaded EGL, GLX and Venus. At first, the check started while the guest still reported temporary virgl. Punktfunk was active but Xwayland had no socket. EGL failed even with the verified driver. `87ee890` (`21-draw5`) waits for the socket before loading EGL and attempts the draw only once.
+
+On the 5800H, the signed boot procedure rejected the installed Vulkan implementation for a failed point or sample count. The VM powered off without publishing a descriptor or leaving a snapshot. A new launch with the separately configured manifest loaded only the verified AMD 25.8.1 Vulkan library and renderer `52fe127`. The 5,120 MiB guest reported `first_draw_verified`. Separate processes passed the original no-clear point, all 24 untouched neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. No guest libraries were replaced.
+
+`vkcube`, `glxgears` and mGBA `d1ffd5840` mapped the packaged drivers. Each presented moving 2400×1504 HEVC over Wayland DMA-BUF with one additional VA-API open and no reported CPU path. QEMU used the video engine. Both control rows passed. At teardown `glxgears` returned 1. The guest journal showed no crash or GPU reset. mGBA restored the [Windows save](#mgba-gameplay-on-windows-2026-12-19). Continue, gameplay, movement, return, the menu and dismissal matched all six unshaded reference pictures exactly. Decoded frames distinguished Continue, gameplay and movement. The interactive row remains unscored. These checks did not exercise the separate PR 90 shader change or establish Eden compatibility.
+
+## Output resize placement, 2026-12-20
+
+On the M4 guest, `testing/screens/run.sh` at `a498b81` passed 16 checks and failed all five checks that required a half-screen window to follow a resolution change. The windows kept their original 1024×960 rectangles when the output shrank from 2048×960 to 1600×800, leaving part of the right window off screen.
+
+With `gamer-screens` and the reloaded Hyprland configuration from `07f0836`, all 21 checks passed. Both windows followed their halves at 1600×800 and 1920×1080 without another placement command. At 1600×900 the left window kept its custom 500×400 size and the right window filled its half.
+
+The test used two headless outputs and two Wayland `vkcube` windows in an existing guest, not a rebuilt image. For TASK-54, the owner accepted the shared guest placement checks without a separate two-device trial. These checks did not verify physical client reconnects or sound during gameplay.
+
+## Dual-screen shader layouts, 2026-12-20
+
+The M4 used the [same guest, runtime and signed procedures](#live-shader-changes-2026-12-20) and verified the two PR 89 libraries before launching games. These checks used only the guest output. They do not measure stream latency or establish native performance.
+
+**Azahar 2127.1 (TASK-9, TASK-55 and TASK-57).** On both OpenGL and Vulkan, a fresh profile restored Pokémon X from a copy of the full save tree. Directional input changed the town scene while the other screen remained visible. At 1920×1280 the game screens were 751 and 500 rows high. Each showed a 240-cycle scanline pattern. With the layout turned on a 1280×1920 output, the panels showed 400 and 320 cycles. On both APIs, the peaks disappeared when disabled and returned after restoration. Tint covered the upper half of each displayed panel, not the upper half of the whole window. Side borders stayed black.
+
+The OpenGL status bar showed zero frames per second in several black captures during a load, including with the preset off. Only later captures with the field visible counted as gameplay. Some Vulkan gameplay captures reported 95–97% speed. Neither observation isolates shader cost.
+
+**Separate OpenGL windows (TASK-55).** With `256x192` as the source resolution, melonDS 1.1 showed each screen in a separate 1024×960 window on the same guest output. The original hook rejected both presets because each window showed just one region of the shared texture. At `8facdf9`, the hook [keeps the visible screen's index](opengl-shader.md#two-screens-in-one-texture). The guest verified the replacement arm64 library against SHA-256 `61e6aa971b3beaf65519da259af71e437936946738da57ea60bc75c9a7567668` before launch.
+
+Both windows accepted tint and scanline changes. On the animated title screen, each 1024×768 picture showed 192 cycles, zero when disabled and 192 after restoring the preset. The default test profile had no keyboard bindings.
+
+A fresh guest used the same verified library with explicit keys. Input advanced the opening dialogue in Pokémon Platinum. Reducing the output from 2048×960 to 1600×800 left both windows at 1024×960, clipping the pictures. Reapplying the existing left and right placements resized each window to 800×800. This was not automatic reflow.
+
+Each resized picture occupied rows 111–710. Tint covered rows 111–410 in each window and left the outer borders unchanged. Both pictures showed 192 cycles, lost that peak when disabled and regained it on restoration. Advancing the controls guide changed only the first picture. A click on the second screen's No button changed both pictures.
+
+**Combined window regression.** In a single 1600×1536 window with the changed hook, both 757-row pictures showed tint on their first 379 rows. The 192-cycle peak disappeared and returned independently on both pictures. Advancing the guide changed only the first picture. The guest journal reported no application crashes during this session. These results cover the interactive introduction, not overworld movement or play on two client devices.
+
+## Live shader changes, 2026-12-20
+
+On the M4, signed `21-recovery3` commands from `ee90c9c` exercised the g10 guest with the `e292ed3` runtime and a guest-only output. A missing preset returned success on both RetroArch OpenGL and Vulkan with the RGB565 core. The renderer then reported an error. Restoring the real scanline preset returned failure even though the next status showed the correct preset running. Both renderers attributed the previous frame's result to the next settings.
+
+At `46aae50`, the control reply uses the version from the completed frame. A new preset list clears the preceding status. An unconfirmed load must not inherit a successful status from another window. Release builds of both libraries, formatting, Clippy and all 23 Rust tests passed in the Linux workspace. The new regression covers a late window result, an unsupported context, a failed load and a successful replacement.
+
+**RetroArch (TASK-23).** The original libraries ran Pokémon Blue with Gambatte (RGB565) and SameBoy (XRGB8888) on both OpenGL and Vulkan. The shader control identified the presentation API separately from the core format. Input changed 2,254 to 4,459 pixels across the four cases. After resizing to 1280×720, the 160×144 game occupied 800×720 pixels. All four captures showed tint at x=240–1039 and y=0–359, with no tinted pixels outside that rectangle. The scanlines repeated every five output rows. The 144-cycle component disappeared when disabled and returned after restoring the preset.
+
+**Live replacement (TASK-55 and TASK-57).** A fresh M4 guest verified and temporarily mounted both arm64 libraries from `46aae50`. Gambatte on Vulkan reported a load error for the missing preset. SameBoy on OpenGL reported a draw error because no preset was loaded. Both commands failed as expected, and the first valid replacement succeeded on each API. Input changed 4,459 pixels in each case. Both captures retained the exact 288,000-pixel tint region after resizing. The 144-cycle component fell to zero when disabled and returned on both APIs.
+
+| Library | SHA-256 of the tested arm64 file |
+| --- | --- |
+| OpenGL | `daa8ecce9abe3512a16e0b3027853db3e519522a5111b885820f2d213507eefb` |
+| Vulkan | `a4119770403a72a92b5852a6157d43d17b8c28838e08d9243978ba924f87d45a` |
+
+**Two screens (TASK-9).** The same OpenGL build ran melonDS with the matrix hardware recipe and `256x192` per screen. The [earlier small window](opengl-shader.md#two-screens-in-one-texture) could not resolve individual scanlines. At 1600×1536 and 1536×1200, the two stacked screens each occupied 757 and 589 rows respectively below a 22-row menu. Each screen showed tint in its own upper half. The side borders stayed black. Both screens had a distinct 192-cycle peak in row brightness before disabling and after restoring scanlines. With the preset off, the peak disappeared on both screens at both sizes.
+
+These checks used guest captures, not a published image, a client stream or a timing comparison. They do not cover separate DS windows, DeSmuME or every rotated layout. The [M4 mGBA development build](#mgba-gameplay-on-the-m4-2026-12-19) already had separate placement evidence.
+
+## Live session actions and restart, 2026-12-20
+
+The M4 ran signed mock commands from `3404adb` on the g10 guest with the `e292ed3` runtime. The `21-recovery3` procedure digest was `a5cb2983e1d5f32365a0b4cee2fac4a722ff5bf4163920307d3885def1f16fa1`. A temporary guest bind supplied the exact recorder from `1425796`. This was not a rebuilt image, a client stream or a latency test.
+
+**TASK-45.** During Pokémon X on Vulkan, the broker changed the virtual pad's south button to east for both press and release. The running shader reported the top-half preset and then confirmed it was disabled. Screenshots reached WebDAV. On two stops, the procedure reported a new game window. After checking the quit question, the test sent the player's answer to that address through `shortcut`. The game exited with code zero both times without cancellation, including once with the default 20-second deadline.
+
+The original recorder produced two frames despite a successful upload. The direct MPEG-TS muxer rejected a hardware HEVC packet. A Matroska pipe restored continuous recording, but including an open segment broke hardware decode at the last frame. With only completed segments and a requested keyframe interval of 60 frames, two uploaded 1600×1000 HEVC clips with AAC decoded through the end on VideoToolbox. Their video durations were 7.97 and 9.93 seconds for an eight-second request. Segment boundaries are approximate. Saving waits for the current segment to close.
+
+**TASK-44.** The agent refused an expired action. Two concurrent mounts wrote different bytes to the same relative name on independent mock servers. One mount flushed while the other was offline. After reconnection the other upload succeeded, and a fresh guest read the correct bytes. The second session could not capture or remap the active desktop. These checks cover separate storage and refusal of conflicting controls, not simultaneous multi-VM gameplay. After a clean unmount, the VM shut down with a signed test command still running. The replacement boot had a different identity and the agent reported the old command as `lost` with no exit code.
 
 ## Shared session recovery and package retention, 2026-12-20
 
@@ -22,7 +98,13 @@ At `b5fe6cf`, the [optional renderer trace](../hosts/windows/runtime-build/READM
 
 The [Windows renderer and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50609011826) passed without publication. The archive checksums and all seven patched source files matched the local replay. Compiled tests covered the ordinary and timed trace output and the poll callback. The direct video checks passed with and without sanitizers. Nine trace tests, the completion event regression and the source lock passed. The timing checker rejected an untimed fixture when timing was required.
 
-No hardware measurement used this build. Compare a private copy of the `75f9522` runtime with the new DLL and the retained `edc9eda` guest only after the PC is available. The [native event result](#windows-native-completion-event-2026-12-20) remains the reference. A timed trace is for locating waits, not for performance acceptance.
+**The [native event result](#windows-native-completion-event-2026-12-20) remains the reference.** The Windows probe exited before the requested sample finished, despite returning zero. The run was invalid for performance comparison. The recording showed seven changes in 64 samples. The disk remained after shutdown.
+
+The private `75f9522` runtime loaded the `b5fe6cf` renderer with the same scoped Vulkan driver, `edc9eda` VA driver, save, guest RAM and 2400×1504 HEVC settings. One completion event registered without fallback. Wayland DMA-BUF reported no CPU path. All 4,691 transfers reconciled without conversion rejections. The three sources had no further GL imports after first use, but the renderer counted 4,688 more attachments and 4,688 more type requests.
+
+For 3,215 new producer releases, the median from Vulkan submission to the renderer's conversion request was 3.127 ms. That interval includes guest work and scheduling. The trace does not isolate the cost of reattachment. The median from the conversion request to encode start was 2.190 ms, including the surface wait. A further 1,476 pictures reused an earlier release and were excluded from both figures.
+
+Across all transfers, the median from encoder dequeue to the output notification was 7.464 ms. Once the output was ready, the renderer polled it after a median of 0.027 ms. Polling more often would not address the larger waits before encoding. Preserve both the conversion fence and coded buffer wait.
 
 ## Windows guest capture without a sampler, 2026-12-20
 
@@ -181,7 +263,7 @@ This verifies the test workload, not an agent launch, gamepad, remote network or
 
 ## Shared Mesa selection on Windows, 2026-12-19
 
-TASK-26 tested `5bc51b1` with `21-mesa1` (procedure digest `4276520d9f0a32bfcf628ac443728489333e2164bd33006b645871ebcd58c956`). The [provider from PR 50](#shared-mesa-provider-2026-12-17) and `launch.py` match `57ff2d7`. The test reused that g10 image on the Ryzen 5800H desktop. It verified all 111 provider links against the two guest packages. The image definition on this branch still selects g9. This test did not rebuild the image or change a release.
+TASK-26 tested `5bc51b1` with `21-mesa1` (procedure digest `4276520d9f0a32bfcf628ac443728489333e2164bd33006b645871ebcd58c956`). The [provider from PR 50](#shared-mesa-provider-2026-12-17) and `launch.py` match `57ff2d7`. The test reused that g10 image on the Ryzen 5800H desktop. It verified all 111 provider links against the two guest packages. The image definition at `5bc51b1` still selected g9. This test did not rebuild the image or change a release.
 
 Each disposable guest used 5,120 MiB. QEMU loaded renderer `52fe127` and only the process-local AMD 25.8.1 Vulkan driver. The point, query, texel and layer checks passed with TASK-4’s `5f84ebf` candidate. The trial mounted that Gallium file over the matching guest library inside the temporary VM. Venus already matched. Neither bundled application received a test driver path. The generated launch procedure selected the image provider.
 

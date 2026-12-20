@@ -87,6 +87,35 @@ def session() -> Session:
     )
 
 
+# IMPLEMENTED: desktop_session
+def desktop_session() -> Session:
+    """Return the session that can use the guest's single desktop for this boot."""
+    import atexit
+    import fcntl
+
+    current = session()
+    # Serialize desktop claims across sessions. The compositor, shader sockets and pad broker belong to the whole guest.
+    sessions = current.folder.parent
+    directory = os.open(sessions, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        # Keep the claim until clean unmount, but never let a previous boot's recovery files reserve the new desktop.
+        marker = "desktop-" + Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        if any(folder != current.folder and (folder / marker).exists() for folder in sessions.iterdir()):
+            fail("another session owns this desktop; use a separate environment")
+
+        # Hold a shared lock while a desktop command runs so unmount cannot release the desktop during play.
+        lock = os.open(current.folder, os.O_DIRECTORY | os.O_NOFOLLOW)
+        atexit.register(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        (current.folder / marker).touch()
+    except OSError:
+        fail("the session desktop is not available")
+    finally:
+        os.close(directory)
+    return current
+
+
 def rclone_rc(current: Session, command: str, *, timeout: float = 60, **arguments) -> dict:
     """Calls rclone's remote-control command `command` (such as "vfs/stats") of the session's rclone and returns its answer."""
     result = run("rclone", "rc", "--unix-socket", current.rclone_socket, command, "--json", json.dumps(arguments), timeout=timeout)
@@ -99,7 +128,10 @@ def rclone_rc(current: Session, command: str, *, timeout: float = 60, **argument
 def pending_uploads(current: Session, timeout: float = 60) -> list[dict]:
     """Returns the files that the session's rclone still has to upload, each with its "name" and whether it is "uploading"."""
     queue = rclone_rc(current, "vfs/queue", timeout=timeout).get("queue")
-    if not isinstance(queue, list) or not all(isinstance(item, dict) and {"name", "id", "uploading"} <= item.keys() for item in queue):
+    if not isinstance(queue, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("name"), str) and type(item.get("id")) is int
+        and isinstance(item.get("uploading"), bool) for item in queue
+    ):
         raise ValueError("could not verify the pending upload queue")
     return queue
 
@@ -182,7 +214,12 @@ def shader_request(control_socket: Path, **request) -> dict:
         connection.connect(str(control_socket))
         connection.sendall((json.dumps(request) + "\n").encode())
         answer = connection.makefile().readline()
-    return json.loads(answer or "{}")
+    state = json.loads(answer or "{}")
+    if request.get("cmd") in ("load_presets", "set_param", "set_enabled") and (
+        not isinstance(state, dict) or state.get("ok") is not True or state.get("applied") is not True
+    ):
+        raise ValueError("the shader did not confirm the change")
+    return state
 
 
 def hyprland(lua: str, timeout: float | None = None) -> str:

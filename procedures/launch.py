@@ -60,7 +60,7 @@ def check_launch_exit(exit_code: int, started: float) -> None:
         fail("could not verify the game exit in the journal", exit_code=exit_code)
 
 
-values, current = parameters(), session()
+values, current = parameters(), desktop_session()
 
 # The preloaded library that draws the appearance in an emulator that presents with OpenGL (opengl-shader/).
 OPENGL_SHADER_HOOK = "/usr/lib/gamer/libgamer_opengl_shader.so"

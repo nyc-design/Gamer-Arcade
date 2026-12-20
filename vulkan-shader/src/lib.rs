@@ -1721,10 +1721,10 @@ unsafe extern "system" fn queue_present(
     let device = device_of(queue);
     {
         // Take over what the control socket asked for, and report what the last frame did.
-        let (settings, version) = control::current_settings();
         let mut state = device.state();
         state.queue = queue;
-        state.settings = settings;
+        let version = state.settings.version;
+        state.settings = control::current_settings();
         let status = state.status.take();
         if let (true, Some(status)) = (state.debug, &status) {
             eprintln!("gamer-vulkan-shader: {status}");

@@ -318,9 +318,10 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(len(cases), 8)
         self.assertEqual(len({case['pair_id'] for case in cases}), 8)
         first = cases[0]
-        self.assertTrue(first['pair_id'].startswith('21-recovery2-'))
-        frozen = first['pair_id'].replace('21-recovery2-', '21-recovery1-')
-        self.assertEqual(list(run.select_cases('fast', run.FAST, {(frozen, 1)})), cases)
+        self.assertTrue(first['pair_id'].startswith('21-draw5-'))
+        for previous in ('21-draw4-', '21-draw3-', '21-recovery3-', '21-recovery2-'):
+            frozen = first['pair_id'].replace('21-draw5-', previous)
+            self.assertEqual(list(run.select_cases('fast', run.FAST, {(frozen, 1)})), cases)
         self.assertEqual(list(run.select_cases('fast', run.FAST, {(first['pair_id'], 1)})), cases[1:])
         self.assertEqual({case['requested_api'] for case in cases if case['fixture_id'] == 'eden'}, {'vulkan'})
 
