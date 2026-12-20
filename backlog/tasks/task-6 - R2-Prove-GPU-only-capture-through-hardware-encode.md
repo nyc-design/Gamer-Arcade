@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T06:57:24Z'
+updated_date: '2026-12-20T07:07:37Z'
 labels:
   - release
 dependencies: []
@@ -94,6 +94,8 @@ The d066b9b attempted wake trial logged event creation failure in the renderer. 
 Windows d066b9b: timer control 17.40 ms median / 33.82 p95 for host capture to send, seconds 30–90 with system copy activity. All 13,506 frame lifetimes reconciled across two timer sessions. Both recordings had motion. The timer control lost two guest reports. See docs/arcade-status.md. Revision 75f9522 corrects QEMU 0037 and renderer 0025 to use the native event. Full unpublished CI 50586559454 passed including the real Windows event regression, the worker sanitizer and both archives. The new pair requires a fresh hardware comparison with a registration gate. PR 85 remains a draft.
 
 December 20: 75f9522, full runtime CI 50586559454. Matched 2400×1504 HEVC, normal pacing, 5,540,588 kB guest MemTotal and the same restored save. QEMU registered the event in one session and not the timer control. Seconds 30–90 host capture to send measured 15.29 / 32.38 ms median / p95 vs 17.61 / 40.92 ms. System copies overlapped both. Median also fell in the longest shared QEMU-only interval, but p95 rose slightly. No sub-10 ms or end-to-end claim. Verified both loaded binaries, hardware VA driver, Wayland DMA-BUF and decoded motion. All 13,893 transfers reconciled with no conversion rejections. The guard reclaimed both measured disks and retained one failed setup without a package receipt. Host released. Branch 60bb852 reconciles docs/arcade-status.md with main and keeps the Windows inputs identical. PR 85 stays in draft for the existing release gate.
+
+December 20, PR 85: 3c8eb1d changes renderer patch 0023, lock, runtime README, direct video regression and Logic Review links. The Windows renderer submits the GPU wait, guest work and release signal in one Vulkan driver call. The original fence, native wake and guest VA checks remain. The new regression failed on the prior renderer and passed on the candidate with both Vulkan APIs, including large batches and device loss. Address and undefined behavior sanitizers, six trace cases, wake regression, patch replay, lock and V-NOC passed. CI 50594257205 passed both jobs with publication skipped. Both archives and the source input matched. The only changed runtime file is the renderer DLL. Evidence log at 01dff9b. Await a matched hardware trial with fresh idle confirmation before attributing any latency change. No changes to production, releases or the Mesa merge gate.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
