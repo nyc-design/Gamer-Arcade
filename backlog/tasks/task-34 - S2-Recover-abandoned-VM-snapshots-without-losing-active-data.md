@@ -1,10 +1,11 @@
 ---
 id: TASK-34
 title: 'S2: Recover abandoned VM snapshots without losing active data'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-19T01:12:31Z'
+updated_date: '2026-12-20T06:01:02Z'
 labels:
   - storage
 dependencies: []
