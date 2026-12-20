@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T07:36:28Z'
+updated_date: '2026-12-20T07:47:30Z'
 labels:
   - release
 dependencies: []
@@ -48,6 +48,8 @@ The user approved the QEMU extension and isolated full runtime build on December
 Keep the approved polled renderer event native throughout. Replace the failed CRT descriptor conversion with a Windows-only polling handle accessor for the pinned pair. Exercise a real Windows event in the build regression, keep threaded operation separate, and confirm registration before the next benchmark.
 
 Reduce Windows capture submission overhead inside renderer patch 0023. Batch the same ordered GPU wait, guest submissions and release signal under one queue call with the original fence. Preserve both Vulkan APIs, the native completion event and the VA waits. Test submission contents, unrelated work and failure handling before an idle-approved matched trial. No publication.
+
+Keep the existing direct conversion submission and all waits. Use the video buffer’s resource accessor in Mesa 0012 instead of creating and deleting an unused virgl sampler for each VA import. Exercise the real guest encoder command, missing resources, staging rejection and fence handling. Verify the isolated g11 combination without publishing release assets. Require fresh idle confirmation before measuring.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
