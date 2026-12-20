@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T20:55:37Z'
+updated_date: '2026-12-20T21:02:06Z'
 labels:
   - performance
 dependencies: []
@@ -38,6 +38,8 @@ Unmatched Windows Dolphin measurements cannot establish the cost of a preset on 
 Reuse the verified preset and a repeatable moving scene in the M4 guest. Verify actual API, input sequence, picture, and timing source before scoring. Compare no hook, disabled and enabled with hardware rendering. Report individual results and spread. Separate throughput from responsiveness and native parity. No display stream, Windows or cloud.
 
 The user expanded TASK-30 to fix the M4 host abort first. Verify allocator ownership in the pinned runtime and maintained sources. Test the fix independently, then check the original uncapped launch before resuming the matched comparison. Retain crash data and require fresh idle AC confirmation for timing.
+
+Use the existing restored M4 profile and one unshaded 60 Hz scene to isolate presentation waiting from rendering. Change only presentation synchronization first, not the game speed limit. Check uncapped moving headroom separately with the same scene. Fix the shared cause and verify normal speed, motion and frame pacing without changing Punktfunk or adding emulator exceptions. Wait for fresh idle AC permission before timing. No display stream.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -56,6 +58,8 @@ The original abort reproduced with Metal validation enabled after more than 2,50
 December 20, 2026. Pushed task-30-shader-cost at da666f2. The macOS build script now pins the allocator lifetime patch in hosts/macos/patches. The independent test is hosts/macos/test-allocator-lifetime.c. AGENTS.md and the OmacVM patch README describe the regression. The six configurations, individual runs, spreads and limits are in docs/arcade-status.md under M4 allocator lifetime and shader cost. On the M4 the clean daaec07 package survived the uncapped failure case. One OpenGL pool released 12,266 allocators with a peak of six and no ceiling waits. Exclude all uncapped timings because input at higher speed entered a dialogue. At normal speed 18 matched local samples passed motion, API and picture checks. All 72 movement frames matched the expected direction. Median FPS without a hook, disabled and active were 29.917, 29.917 and 29.917 on OpenGL and 28.633, 28.683 and 28.650 on Vulkan. Vulkan was already about 4% below target without the layer. Criterion 2 has throughput, spread and functional input evidence only. The captures do not establish latency parity. No display stream or native comparison was run. Both mounts were removed, the save matched, and shutdown and guarded reclamation succeeded. The Mac is free. No other tests are authorized. Awaiting user approval for a PR and decision on the remaining responsiveness criterion.
 
 PR #95 merged and verified on origin/main at 1dd084d. The crash fix and capped comparison are merged. Keep criterion 2 open for equivalent responsiveness. The 100% game speed limit is not a test of 2–3× headroom. Two preliminary unshaded uncapped OpenGL moving samples averaged about 95 FPS before the sequence diverged. No comparable uncapped Vulkan score exists. No new benchmark is authorized.
+
+December 20 follow-up requested by the user: fix the Vulkan slowdown, not just shader overhead. The earlier wide-layout M4 guest captures with the pre-PR #95 runtime already show 95% at 28 FPS during movement and 97% at 29 FPS without the effect. They are historical observations, not matched benchmarks. The earlier sub-10 ms mGBA result covered capture to send only, not input to display. Do not claim either full-speed Vulkan or end-to-end latency parity.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
