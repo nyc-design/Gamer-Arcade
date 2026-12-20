@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T08:32:29Z'
+updated_date: '2026-12-20T08:52:27Z'
 labels:
   - session
 dependencies: []
@@ -45,4 +45,6 @@ Follow OpenGL picture selection and resize handling through the real texture. Re
 Imported from c658f10: Partial. The OpenGL hook worked in selected cases.
 
 M4 RGB565 gameplay reproduced an incorrect success on a missing preset and failure on a good replacement. At 46aae50 OpenGL now acknowledges the completed frame. The Linux release build, Clippy and tests passed. Hardware confirmation of the change remains open.
+
+The arm64 library from 46aae50 rejected a missing preset on SameBoy and accepted the immediate replacement. In melonDS, both stacked screens showed a 192-cycle pattern at two output sizes. The pattern disappeared on both screens when disabled. See 7dfda6a for the M4 controls. Other layouts, workloads and matched cost remain open.
 <!-- SECTION:NOTES:END -->
