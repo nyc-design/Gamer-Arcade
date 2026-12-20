@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T19:00:22Z'
+updated_date: '2026-12-20T19:12:29Z'
 labels:
   - release
 dependencies: []
@@ -58,6 +58,8 @@ Use the timed run to separate repeated guest attachments from actual graphics im
 The user approved implementing guest buffer reuse on December 20. Extend Mesa 0012 with a bounded hardware reference per encoder slot and return the original memory type on a matching handle. Test repeated and recycled descriptors, failed submissions, wraparound and teardown locally. Keep publication blocked and Windows released until separately authorized.
 
 Check the Windows Venus control sockets before guest capture delivery. The pinned proxy sends commands and completion requests separately. Disable TCP coalescing on the local pair only. Verify both real Winsock endpoints in the worker test and preserve teardown and all fences. Compare the same guest and untimed renderer path after fresh idle confirmation. Reject the change if matched latency and tail results do not support it.
+
+Use the saved Windows conversion traces to target delays before Media Foundation. Test a single relative GPU scheduling step for the private D3D11 video device only when direct conversion starts. Verify the applied priority, retain existing ordering, and compare the same stream after idle confirmation. Reject if median, p95 or rendering throughput trade off against each other.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
