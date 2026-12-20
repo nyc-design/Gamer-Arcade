@@ -1,10 +1,11 @@
 ---
 id: TASK-44
 title: 'A6: Keep session state safe through faults and retries'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-19T01:12:39Z'
+updated_date: '2026-12-20T07:20:56Z'
 labels:
   - session
 dependencies: []
