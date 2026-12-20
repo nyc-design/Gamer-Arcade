@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T18:27:49Z'
+updated_date: '2026-12-20T18:32:03Z'
 labels:
   - session
 dependencies: []
@@ -15,6 +15,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/pull/90
   - https://github.com/nyc-design/Gamer-Arcade/pull/92
   - https://github.com/nyc-design/Gamer-Arcade/pull/93
+  - https://github.com/nyc-design/Gamer-Arcade/pull/94
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -81,4 +82,6 @@ December 20 M4 guest-only E10 check. Runner ee90c9c, 21-recovery3, g10 image 57f
 Correction on December 20: the owner requires visible scanlines regardless of resolution. The 1920×1080 source on a 1920×1080 output failed the visual check. Increasing output resolution is not a remedy. Reuse the existing gradient as a negative control. Judge distinct lines on the game picture at the original resolution, not the preset status or brightness change.
 
 The M4 Eden Vulkan 1:1 regression now passes at c1f1265. All 540 pairs in the 1080p station scene alternated on load, restore and movement. Gains were 1.00 and 0.75, compared to equal means with the effect disabled. At 1280×800 all 360 pairs alternated in the 720-row picture and both 40-row borders stayed black. See TASK-9. No timing or streaming result.
+
+PR #94 merged at 12b9b07 and was verified on origin/main. Reuse the shared preset from c1f1265. TASK-30 owns the separate cost checks.
 <!-- SECTION:NOTES:END -->
