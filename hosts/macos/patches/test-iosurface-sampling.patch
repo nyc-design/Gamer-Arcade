@@ -5,7 +5,7 @@
 +#include "vrend/vrend_metal.h"
  #include "cgl-context.h"
  #include <CoreFoundation/CoreFoundation.h>
-@@ -145,3 +146,30 @@
+@@ -145,3 +146,37 @@
     if (failures)
        return failures;
 +   /* The last three texels in each storage row are padding, not part of the image. */
@@ -27,11 +27,18 @@
 +   GLint visible = 0;
 +   glGetTexLevelParameteriv(GL_TEXTURE_RECTANGLE, 0, GL_TEXTURE_WIDTH, &visible);
 +   check(visible == 61, "the rectangle excludes padding");
-+   uint32_t result[64 * 3] = { 0 };
-+   glGetTexImage(GL_TEXTURE_RECTANGLE, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, result);
++   /* On Apple GL, glGetTexImage returned only the last row even for the unpadded control. */
++   glBindFramebuffer(GL_READ_FRAMEBUFFER, b->restride_fb);
++   glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, texture, 0);
++   check(glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE,
++         "the padded rectangle is readable");
++   uint32_t result[61 * 3] = { 0 };
++   glReadPixels(0, 0, 61, 3, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, result);
 +   check(result[60] == 0xff000000u + 60 && result[61] == 0xff000000u + 64 &&
 +         result[3 * 61 - 1] == 0xff000000u + 2 * 64 + 60 && glGetError() == GL_NO_ERROR,
 +         "the second row skips padding and the last pixel is intact");
++   glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, 0, 0);
++   glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 +   glDeleteTextures(1, &texture);
 +   CFRelease(surface);
 +
