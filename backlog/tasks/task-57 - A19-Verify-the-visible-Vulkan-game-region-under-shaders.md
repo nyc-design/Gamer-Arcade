@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T16:58:20Z'
+updated_date: '2026-12-20T17:02:01Z'
 labels:
   - session
 dependencies: []
@@ -45,6 +45,8 @@ Check the visible Vulkan game region through shader changes, not just the contro
 Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
 
 December 20 continuation from 292e5ff. Reuse existing shader placement and gameplay evidence by workload. Prioritize shared defects with a reproducible player-visible effect. Reuse PR #92 for the output resize issue. Keep missing fixtures and Windows-only checks separate. Use TASK-30 for matched performance only after correctness and idle authorization. No new streaming or benchmarking without approval.
+
+Reproduce the Vulkan measurement loop with a packed two-screen texture where the first area is hidden. Advance to the next area independently of whether the last measurement yielded pixels. Preserve rotation handling, previously measured regions and the single-screen path. Verify by an isolated Rust regression without retesting separate-texture layouts.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
