@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-54-window-resize'
 created_date: '2026-12-19T01:12:48Z'
-updated_date: '2026-12-20T10:11:46Z'
+updated_date: '2026-12-20T10:34:45Z'
 labels:
   - session
 dependencies: []
@@ -15,6 +15,14 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - AGENTS.md
+  - docs/arcade-status.md
+  - docs/session-tooling.md
+  - docs/test-matrix.md
+  - image/rootfs/home/gamer/.config/hypr/hyprland.lua
+  - image/rootfs/usr/lib/gamer/gamer-screens
+  - testing/screens/run.sh
 ordinal: 54000
 ---
 
@@ -40,4 +48,6 @@ Handle the approved resize issue in the shared guest window watcher. Reproduce c
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. [#45](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#window-geometry-2026-12-17) passed all 15 headless display checks on both hosts.
+
+December 20, 2026: The resize change is pushed on task-54-window-resize at feff5fb. The M4 guest ran testing/screens/run.sh with two headless outputs and two vkcube windows. At a498b81, 16 checks passed and five failed because the windows kept their old half-screen geometry. At 07f0836, all 21 passed with the candidate watcher and reloaded Hyprland configuration. Both halves followed shrink and growth. A 500×400 window kept its custom size while the other half followed the output. These three tested files are unchanged at feff5fb. The local image and storage suites passed 14 and 40 tests respectively. No image was rebuilt. Both acceptance criteria remain open for a multi-window game with two real devices, sound and the full connection and stop sequence. The guest is shut down. The branch is waiting for PR coordination.
 <!-- SECTION:NOTES:END -->
