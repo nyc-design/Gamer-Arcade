@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:32Z'
-updated_date: '2026-12-20T06:07:09Z'
+updated_date: '2026-12-20T06:42:52Z'
 labels:
   - storage
 dependencies: []
@@ -44,4 +44,6 @@ Approved: apply one retained cache limit in the shared Linux environment. Permit
 Imported from c658f10: Partial. Two Windows boots reused the emulator and ROM. A 1 GiB budget retained a 2,131 MiB active set.
 
 [Private trial cleanup](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#private-trial-storage-2026-12-18) reclaimed 65.71 GiB across 38 test identities. The installed agent was unaffected.
+
+At fdc0cfa a signed mock command with store_budget_gb=0 admitted 500,000 bytes while active. A second session verified that no packages remained after unmount. The contract in the backend branch maps cache_budget_gb to store_budget_gb and defines null as the default. Production delivery remains unverified. The changes touch procedures/build.py, cache.py, package_store.py, unmount.py and gamer_lib.py, testing/storage/test_session_storage.py and the matrix candidate and tests.
 <!-- SECTION:NOTES:END -->
