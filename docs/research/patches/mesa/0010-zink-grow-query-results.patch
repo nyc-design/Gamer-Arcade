@@ -1,0 +1,128 @@
+Subject: zink: keep result buffers large enough for queries spanning multiple pools
+
+A GL query can resume in more render passes than its initial Vulkan pool
+can hold. Keep the copied prefix when growing each stream and count each
+start once. A single Vulkan result cannot stand in for the accumulated sum.
+
+diff --git a/src/gallium/drivers/zink/zink_query.c b/src/gallium/drivers/zink/zink_query.c
+--- a/src/gallium/drivers/zink/zink_query.c
++++ b/src/gallium/drivers/zink/zink_query.c
+@@ -380,7 +380,7 @@
+    for (unsigned i = 0; i < num_buffers; i++) {
+       qbo->buffers[i] = pipe_buffer_create(screen, PIPE_BIND_QUERY_BUFFER,
+                                            PIPE_USAGE_STAGING,
+-                                           /* this is the maximum possible size of the results in a given buffer */
++                                           /* A query can span multiple pools. Grow the staging buffer in update_qbo. */
+                                            (query->type == PIPE_QUERY_TIMESTAMP ? 1 : NUM_QUERIES) * get_num_results(query) * sizeof(uint64_t));
+       if (!qbo->buffers[i])
+          goto fail;
+@@ -743,7 +743,7 @@
+    if (query->needs_update)
+       update_qbo(ctx, query);
+
+-   bool success = get_query_result(pctx, pquery, true, &result);
++   bool success = !query->needs_update && get_query_result(pctx, pquery, true, &result);
+    if (!success) {
+       debug_printf("zink: getting query result failed\n");
+       return;
+@@ -848,7 +848,41 @@
+    bool is_timestamp = q->type == PIPE_QUERY_TIMESTAMP;
+    /* timestamp queries just write to offset 0 always */
+    int num_queries = get_num_queries(q);
+-   unsigned num_results = qbo->num_results;
++   unsigned stride = get_num_results(q) * sizeof(uint64_t);
++   unsigned slots = is_timestamp ? 1 : num_starts;
++   unsigned capacity = qbo->buffers[0]->width0 / stride;
++
++   /* A single GL query may resume in another Vulkan pool. Reserve all streams before recording any copies. */
++   if (unlikely(slots > capacity)) {
++      if (slots > INT_MAX / stride) {
++         mesa_loge("ZINK: query result buffer exceeds the transfer size limit");
++         return;
++      }
++      unsigned size = MAX2(slots, MIN2(capacity * 2, INT_MAX / stride)) * stride;
++      struct pipe_resource *buffers[PIPE_MAX_VERTEX_STREAMS] = {0};
++      for (unsigned i = 0; i < num_queries; i++) {
++         buffers[i] = pipe_buffer_create(ctx->base.screen, PIPE_BIND_QUERY_BUFFER, PIPE_USAGE_STAGING, size);
++         if (!buffers[i]) {
++            for (unsigned j = 0; j < i; j++)
++               pipe_resource_reference(&buffers[j], NULL);
++            mesa_loge("ZINK: failed to grow query result buffers");
++            return;
++         }
++      }
++
++      /* Copy completed starts on the GPU before retiring the old buffers. */
++      if (q->start_offset)
++         zink_batch_no_rp(ctx);
++      for (unsigned i = 0; i < num_queries; i++) {
++         if (q->start_offset) {
++            zink_copy_buffer(ctx, zink_resource(buffers[i]), zink_resource(qbo->buffers[i]),
++                             0, 0, q->start_offset * stride, false);
++         }
++         pipe_resource_reference(&qbo->buffers[i], NULL);
++         qbo->buffers[i] = buffers[i];
++      }
++   }
++
+    for (unsigned i = 0; i < num_queries; i++) {
+       unsigned start_offset = q->start_offset;
+       while (start_offset < num_starts) {
+@@ -861,8 +895,7 @@
+                break;
+          }
+          assert(num_merged_copies);
+-         unsigned cur_offset = start_offset * get_num_results(q) * sizeof(uint64_t);
+-         unsigned offset = is_timestamp ? 0 : cur_offset;
++         unsigned offset = is_timestamp ? 0 : start_offset * stride;
+          copy_pool_results_to_buffer(ctx, q, starts[start_offset].vkq[i]->pool->query_pool, starts[start_offset].vkq[i]->query_id,
+                                     zink_resource(qbo->buffers[i]),
+                                     offset,
+@@ -877,16 +910,13 @@
+                                     * - Chapter 18. Queries
+                                     */
+                                     VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+-         if (!is_timestamp)
+-            q->curr_qbo->num_results += num_merged_copies;
+          start_offset += num_merged_copies;
+       }
+    }
+-   q->start_offset += q->curr_qbo->num_results - num_results;
+-
+-
+-   if (is_timestamp)
+-      q->curr_qbo->num_results = 1;
++
++   /* Parallel streams share the same logical starts. Timestamps overwrite slot zero. */
++   qbo->num_results = slots;
++   q->start_offset = is_timestamp ? 0 : num_starts;
+
+    q->needs_update = false;
+ }
+@@ -1152,6 +1182,8 @@
+    if (query->needs_update) {
+       assert(!ctx->tc || !threaded_query(q)->flushed);
+       update_qbo(ctx, query);
++      if (query->needs_update)
++         return false;
+    }
+
+    if (zink_batch_usage_is_unflushed(query->batch_uses)) {
+@@ -1166,7 +1198,7 @@
+       if (query->result_check_counter++ < NOWAIT_CHECK_THRESHOLD)
+          return false;
+       /* simple queries can use the "fast" path which (probably) avoids directly accessing a syncobj */
+-      if (query->buffer_count == 1 && get_num_results(query) == 1 && query->type != PIPE_QUERY_TIME_ELAPSED) {
++      if (query->buffer_count == 1 && get_num_starts(query) == 1 && get_num_results(query) == 1 && query->type != PIPE_QUERY_TIME_ELAPSED) {
+          struct zink_query_start *start = util_dynarray_top_ptr(&query->starts, struct zink_query_start);
+          unsigned query_id = start->vkq[0]->query_id;
+          VkResult ret = VKCTX(GetQueryPoolResults)(screen->dev, start->vkq[0]->pool->query_pool, query_id, 1,
+@@ -1483,6 +1515,8 @@
+          if (size_flags == VK_QUERY_RESULT_64_BIT) {
+             if (query->needs_update)
+                update_qbo(ctx, query);
++            if (query->needs_update)
++               return;
+             /* internal qbo always writes 64bit value so we can just direct copy */
+             zink_copy_buffer(ctx, res, zink_resource(query->curr_qbo->buffers[0]), offset,
+                              get_buffer_offset(query),

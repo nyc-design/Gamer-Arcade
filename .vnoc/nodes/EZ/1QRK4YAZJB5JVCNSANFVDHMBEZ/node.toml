@@ -1,0 +1,5 @@
+path = "procedures/boot.py"
+qualname = "check_windows_graphics"
+id_in_code = "no"
+status = "active"
+kind = "function"

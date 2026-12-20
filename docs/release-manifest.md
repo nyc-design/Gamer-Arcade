@@ -25,6 +25,14 @@ A target is `<os>-<architecture>`: `darwin-arm64`, `windows-x86_64`, `linux-x86_
 
 The boot procedure downloads only when the environment is not running and a listed version is missing from `<state>/artifacts/<kind>/<version>/`. It checks each download's SHA-256, but trusts a cached `.complete` marker. Use an isolated cache or verify the cached files separately. After a successful boot it keeps that version and the one that booted before it, and removes older ones.
 
+### Windows first-draw check
+
+Leave `GAMER_WINDOWS_VULKAN_MANIFEST` unset for normal driver discovery. Before reporting a new Windows VM ready, `boot` checks a fresh hardware Zink process through Venus. One point must produce one sample, a white center and 24 unchanged blue neighbours. Failure stops the new VM without retrying on another driver. Shut down an older VM before switching procedures or changing driver selection.
+
+For a machine with the [verified first-draw failure](arcade-status.md#first-draw-and-layered-rendering-2026-12-19), an operator can separately obtain the matching signed AMD 25.8.1 x64 package. Verify the publisher and GPU support and keep the extracted package in a trusted local folder. Set `GAMER_WINDOWS_VULKAN_MANIFEST` only in the agent's launch environment to the absolute path of `amd-vulkan64.json` beside `amdvlk64.dll`. Do not set system loader variables. The boot procedure pins both file hashes and passes `VK_DRIVER_FILES` and `DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1=1` only to QEMU. It rejects a missing, different or duplicate AMD driver module. Gamer neither downloads nor installs this driver.
+
+### Generate the manifest
+
 `scripts/make-manifest.py` uses the image release's checksums and the selected Gamer-Arcade runtime assets' SHA-256 digests:
 
 ```sh
