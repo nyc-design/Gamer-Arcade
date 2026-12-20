@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T18:11:11Z'
+updated_date: '2026-12-20T18:24:23Z'
 labels:
   - release
 dependencies: []
@@ -56,6 +56,8 @@ Add opt-in Windows timing to the existing direct video trace. Correlate conversi
 Use the timed run to separate repeated guest attachments from actual graphics imports. Reconcile the draft with the g11 patch series under a fresh unpublished identifier. Prepare bounded guest buffer reuse for review, with the conversion and encoder completion checks unchanged. Require a new idle confirmation before measuring a candidate.
 
 The user approved implementing guest buffer reuse on December 20. Extend Mesa 0012 with a bounded hardware reference per encoder slot and return the original memory type on a matching handle. Test repeated and recycled descriptors, failed submissions, wraparound and teardown locally. Keep publication blocked and Windows released until separately authorized.
+
+Check the Windows Venus control sockets before guest capture delivery. The pinned proxy sends commands and completion requests separately. Disable TCP coalescing on the local pair only. Verify both real Winsock endpoints in the worker test and preserve teardown and all fences. Compare the same guest and untimed renderer path after fresh idle confirmation. Reject the change if matched latency and tail results do not support it.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
