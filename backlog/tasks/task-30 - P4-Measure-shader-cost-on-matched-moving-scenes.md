@@ -1,11 +1,11 @@
 ---
 id: TASK-30
 title: 'P4: Measure shader cost on matched moving scenes'
-status: In Review
+status: In Progress
 assignee:
   - '@task-30-shader-cost'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T20:55:13Z'
+updated_date: '2026-12-20T20:55:37Z'
 labels:
   - performance
 dependencies: []
@@ -54,6 +54,8 @@ Crash follow-up: The packaged KosmicKrisp library matched the original hash. The
 The original abort reproduced with Metal validation enabled after more than 2,500 allocator releases. Exclusive ownership alone reached the Venus host memory limit. A second trial that disabled pacing after one timeout reached 278 committed submissions and also lost its graphics context. Both were rejected. Branch task-30-shader-cost contains daaec07 (Mac package and lifetime patch) and 51b2a80 (independent regression). The clean daaec07 package passed its full pinned build, the eight-recording test with a host-signaled queue wait, and four separate modifier image processes. The original driver shared one allocator for all eight recordings. The new package used eight. The user authorized the M4 window for the remaining guest tests.
 
 December 20, 2026. Pushed task-30-shader-cost at da666f2. The macOS build script now pins the allocator lifetime patch in hosts/macos/patches. The independent test is hosts/macos/test-allocator-lifetime.c. AGENTS.md and the OmacVM patch README describe the regression. The six configurations, individual runs, spreads and limits are in docs/arcade-status.md under M4 allocator lifetime and shader cost. On the M4 the clean daaec07 package survived the uncapped failure case. One OpenGL pool released 12,266 allocators with a peak of six and no ceiling waits. Exclude all uncapped timings because input at higher speed entered a dialogue. At normal speed 18 matched local samples passed motion, API and picture checks. All 72 movement frames matched the expected direction. Median FPS without a hook, disabled and active were 29.917, 29.917 and 29.917 on OpenGL and 28.633, 28.683 and 28.650 on Vulkan. Vulkan was already about 4% below target without the layer. Criterion 2 has throughput, spread and functional input evidence only. The captures do not establish latency parity. No display stream or native comparison was run. Both mounts were removed, the save matched, and shutdown and guarded reclamation succeeded. The Mac is free. No other tests are authorized. Awaiting user approval for a PR and decision on the remaining responsiveness criterion.
+
+PR #95 merged and verified on origin/main at 1dd084d. The crash fix and capped comparison are merged. Keep criterion 2 open for equivalent responsiveness. The 100% game speed limit is not a test of 2–3× headroom. Two preliminary unshaded uncapped OpenGL moving samples averaged about 95 FPS before the sequence diverged. No comparable uncapped Vulkan score exists. No new benchmark is authorized.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
