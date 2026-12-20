@@ -57,16 +57,6 @@ includes preparing the GL context and writing the coded result. These intervals
 include tracing overhead. Do not add the medians, compare raw ticks with the
 guest clock or report these intervals as capture-to-send latency.
 
-The private `0027` trial tests whether Windows delays the video device behind
-other GPU work. The pinned renderer uses the default GPU priority even when
-conversion blocks the next encoder submission. After the first conversion,
-`0027` requests priority +1 only if the D3D11 video device has priority zero.
-The setting applies to the device, not just one conversion. Check the actual
-`direct device GPU priority` in the renderer log. `test-direct-video.py` checks
-nondefault priorities, failed requests, readback and device reference release.
-Remove the patch if the pinned renderer handles scheduling itself or if the
-trial cannot improve latency without hurting the slowest frames or game speed.
-
 On Windows without threaded fence callbacks, a finished frame can wait for
 QEMU's next timer tick at each stage. Renderer patch `0025` signals a shared
 Windows event after Vulkan timeline updates, D3D11 conversion and encoder

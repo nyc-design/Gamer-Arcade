@@ -38,44 +38,6 @@ def check_protocol(renderer: Path, mesa: Path) -> None:
             'adapter != source->adapter' not in conversion):
         raise ValueError('Conversion must check the capture adapter against the probed device')
 
-    # Request a scheduling change once, after successful conversion. Do not override a device with an existing priority.
-    start = direct.index('        if (!conversion_sequence) {', direct.index('        ID3D11DeviceContext_Flush(g_vid.context);'))
-    end = direct.index('        conversion_sequence = slot->frame;', start)
-    compile_and_run(host, r'''
-#include <assert.h>
-#include <stddef.h>
-typedef int HRESULT, INT, IDXGIDevice;
-static int device_priority, queries, sets, releases, warnings, reports, failure;
-#define SUCCEEDED(result) ((result) >= 0)
-#define ID3D11Device_QueryInterface(device, iid, out) (queries++, failure == 1 ? -1 : (*(out) = &device_priority, 0))
-#define IDXGIDevice_GetGPUThreadPriority(device, out) (failure == 2 || (failure == 4 && device_priority) ? -1 : (*(out) = *(device), 0))
-#define IDXGIDevice_SetGPUThreadPriority(device, value) (sets++, failure == 3 ? -1 : (*(device) = (value), 0))
-#define IDXGIDevice_Release(device) (++releases)
-#define virgl_warn(...) (++warnings)
-#define virgl_info(...) (++reports)
-static void converted(int conversion_sequence) {
-''' + direct[start:end] + r'''
-}
-int main(void) {
-    for (failure = 1; failure <= 3; failure++) {
-        converted(0);
-        assert(!device_priority && !reports && warnings == failure);
-    }
-    assert(queries == 3 && releases == 2 && sets == 1);
-    failure = 4;
-    converted(0);
-    assert(device_priority == 1 && !reports && warnings == 4);
-    failure = 0;
-    device_priority = -1;
-    converted(0);
-    assert(device_priority == -1 && sets == 2);
-    device_priority = 0;
-    converted(0);
-    assert(device_priority == 1 && sets == 3 && reports == 2);
-    converted(1);
-    assert(queries == 6 && releases == 5 && sets == 3);
-}
-''')
     # The normal lifetime trace must remain readable without opting in to per-frame timing.
     trace = direct.index('static void direct_trace(')
     compile_and_run(host, r'''
