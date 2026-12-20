@@ -1,16 +1,17 @@
 ---
 id: TASK-37
 title: 'S5: Recover pending saves and relaunch after guest crashes'
-status: In Progress
+status: In Review
 assignee:
   - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:33Z'
-updated_date: '2026-12-20T07:03:28Z'
+updated_date: '2026-12-20T07:06:52Z'
 labels:
   - storage
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L116
+  - https://github.com/nyc-design/Gamer-Arcade/pull/87
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -45,3 +46,9 @@ At fdc0cfa, the M4 ran the generated procedures through the agent with signed mo
 
 The shared procedure branch task-37-session-storage is pushed at f90092e. No host-specific runtime changes were made. Final checks passed 25 storage, 49 matrix and 12 image tests. Draft PR #85 occupies the shared slot. The full evidence is in docs/arcade-status.md.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The Linux guest checks the launch journal for hidden crashes and preserves pending saves when uploads fail or the mount state cannot be verified. Signed M4 guest commands detected a child abort under a successful wrapper, kept a save offline and restored it after reconnect. The agent cancelled a nonresponsive launch after a bounded stop. The next session launched cleanly. Production budget delivery and VM snapshot cleanup are separate tasks.
+<!-- SECTION:FINAL_SUMMARY:END -->
