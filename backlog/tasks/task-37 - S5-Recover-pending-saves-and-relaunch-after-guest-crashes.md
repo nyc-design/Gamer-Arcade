@@ -1,10 +1,11 @@
 ---
 id: TASK-37
 title: 'S5: Recover pending saves and relaunch after guest crashes'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-37-session-storage'
 created_date: '2026-12-19T01:12:33Z'
-updated_date: '2026-12-19T01:12:33Z'
+updated_date: '2026-12-20T06:01:01Z'
 labels:
   - storage
 dependencies: []
