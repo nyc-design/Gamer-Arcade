@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:21Z'
-updated_date: '2026-12-20T08:03:05Z'
+updated_date: '2026-12-20T08:04:08Z'
 labels:
   - graphics
 dependencies: []
@@ -29,6 +29,12 @@ The two cores negotiate different formats. A format log is not a verified presen
 - [ ] #1 Verify format, placement, scaling and motion on real game pictures for both cores and APIs.
 - [ ] #2 Confirm resizing, disabling and restoring a preset.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Use the same game with both core formats and both presentation APIs. Exercise the missing resize, disabling, restoration and scanline checks during motion without replaying proven static cases.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
