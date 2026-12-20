@@ -3,9 +3,9 @@ id: TASK-9
 title: 'R5: Verify shader placement and cost across game screens'
 status: In Progress
 assignee:
-  - '@task-9-shader-gaps'
+  - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T17:22:04Z'
+updated_date: '2026-12-20T17:22:48Z'
 labels:
   - release
 dependencies: []
