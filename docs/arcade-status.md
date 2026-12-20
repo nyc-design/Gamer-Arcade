@@ -92,6 +92,18 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows conversion completion, 2026-12-20
+
+**Windows host capture to send remains 15.28 ms median and 33.63 ms p95** in seconds 30–90 of the [retained control](#windows-venus-control-sockets-2026-12-20). Neither diagnostic recording replaces the control or measures controller to display.
+
+At `fcd69d2`, an independent reader checked the GPU conversion fence without releasing frames. In the available 206 seconds, 90 of 5,794 renderer checks started at least 10 ms after the flush returned. The [agreed bounds](../.vnoc/nodes/R3/2TWNX5T1DTSC5TQDVDS2BH21R3/direct-windows-video-logic-review.md#windows-conversion-check-december-20-2026) classified 79 delays as late fences, ten as late renderer checks and one as inconclusive. No observations were missing, blocked, cancelled or timed out. The median lower bound on the pending fence was 15.15 ms for those 79 pictures. This includes queueing and synchronization, not just GPU execution.
+
+Of the 79 late fences, 57 followed a new write. The other 22 read a held picture whose previous read had finished at least 26 ms earlier. A new Vulkan write cannot explain those 22 delays. Of the ten late checks, seven followed a new write and three read a held picture. Both delays in seconds 30–90 from the first renderer capture were late checks. Of the 79 late fences, 73 occurred in seconds 90–150. Prioritize conversion work for the bursts, but do not attribute the control median to those bursts or to QEMU polling.
+
+Both trials verified the same loaded host modules, guest driver file hash, save, normal pacing and 2400×1504 HEVC at 60 Hz. The 169-file runtime differed from the control only in the renderer DLL. The observer-off trace reconciled 7,424 transfers but the probe timed only 794 pictures. With observation enabled, the probe exited early and the final guest encoder check failed. The row is invalid even though all 5,794 renderer transfers reconciled. Across 33 shared seconds with timing and only QEMU in nearby GPU samples, the probe timed 179 pictures off and 1,014 on. Motion differed too. The pair cannot establish the observer's performance cost.
+
+The [renderer and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50679573938) passed without publication. Local tests covered observer lifecycle, ten trace cases, sanitized and ordinary direct video, completion wake and the source lock. The storage guard reclaimed the control disk and preserved the invalid session. The private services stopped. The temporary patch and its tests were removed after the comparison.
+
 ## Windows video device scheduling, 2026-12-20
 
 **The retained Windows control measured 15.28 ms median and 33.63 ms p95 from host capture to send.** Raising the video device priority at `e97fdcc` gave 16.16 ms median and 37.88 ms p95 over 1,645 timed pictures in seconds 30–90. The control had 1,830. Remove the priority change. Neither recording measures controller to display.

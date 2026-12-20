@@ -2,7 +2,6 @@
 """Check the direct video protocol and recorded GPU transfers independently of encoder selection."""
 
 import argparse
-from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -72,92 +71,6 @@ int main(void) {
                            "\"imports\":1,\"attachments\":4,\"type_requests\":3}\n"));
     direct_trace("source_done", 1, 2, NULL, 0, 5, "");
     assert(strstr(message, "\"qpc\":100}") && !strstr(message, "imports"));
-}
-''')
-    # Exercise the actual observer with deterministic counter reads, cancellation and failed startup.
-    compile_and_run(host, r'''
-#include <assert.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <string.h>
-typedef int HANDLE, LONG, DWORD, ID3D11Fence;
-typedef uint64_t UINT64;
-typedef struct { long long QuadPart; } LARGE_INTEGER;
-#define WINAPI
-#define TRUE 1
-#define FALSE 0
-#define INFINITE -1
-#define WAIT_TIMEOUT 258
-#define WAIT_OBJECT_0 0
-static const char *mode, *observer_option;
-static char message[512];
-static int handles, refs, joined, launched, startup_failure, stopping, pending, ticks;
-static UINT64 completed;
-#define getenv(name) (strcmp(name, "GAMER_DIRECT_VIDEO_TRACE") ? observer_option : mode)
-#define QueryPerformanceFrequency(value) ((value)->QuadPart = 1000)
-#define QueryPerformanceCounter(value) ((value)->QuadPart = ++ticks)
-#define ID3D11Fence_AddRef(fence) (++refs)
-#define ID3D11Fence_Release(fence) do { assert(!launched || joined); --refs; } while (0)
-#define ID3D11Fence_GetCompletedValue(fence) completed
-#define CreateEventA(a,manual,b,c) (++handles)
-#define CreateThread(...) (startup_failure ? 0 : (launched = ++handles))
-#define CloseHandle(handle) (--handles)
-#define SetEvent(handle) ((handle) == 1 ? (stopping = 1) : (pending = 1))
-#define WaitForMultipleObjects(count,events,all,timeout) (assert((events)[0] == 1), pending ? (pending = 0, 1) : 0)
-#define InterlockedCompareExchange(ptr,value,expected) (*(ptr) ? 1 : (*(ptr) = 1, 0))
-#define InterlockedExchange(ptr,value) (*(ptr) = (value))
-#define virgl_warn(...) snprintf(message, sizeof(message), __VA_ARGS__)
-#define virgl_info(...) snprintf(message, sizeof(message), __VA_ARGS__)
-static int WaitForSingleObject(HANDLE handle, int delay) {
-    if (handle == launched) {
-        assert(stopping && delay == INFINITE && refs == 1 && handles == 3);
-        joined = 1;
-    } else {
-        assert(handle == 1 && delay == 1);
-        if (!stopping) { completed = 4; return WAIT_TIMEOUT; }
-    }
-    return 0;
-}
-''' + direct[direct.index('struct gamer_conversion_observer {'):direct.index('static void gamer_direct_close(void)\n{')] + r'''
-int main(void) {
-    ID3D11Fence fence = 0;
-    mode = "timing";
-    gamer_start_conversion_observer(&fence);
-    assert(!refs && !handles && !observer.enabled);
-    mode = observer_option = "1";
-    gamer_start_conversion_observer(&fence);
-    assert(!refs && !handles && !observer.enabled);
-    mode = "timing";
-    startup_failure = 1;
-    gamer_start_conversion_observer(&fence);
-    assert(!refs && !handles && !observer.enabled && strstr(message, "unavailable"));
-    startup_failure = 0;
-    gamer_start_conversion_observer(&fence);
-    assert(refs == 1 && handles == 3 && observer.enabled);
-    LARGE_INTEGER submitted = {1};
-    gamer_observe_submission(4, submitted);
-    gamer_observe_submission(5, submitted);
-    assert(strstr(message, "missed") && observer.frame == 4);
-    gamer_observe_conversions(&observer);
-    assert(!observer.busy && strstr(message, "\"incomplete\":1,\"ready\":4") && strstr(message, "\"complete\""));
-    completed = UINT64_MAX;
-    gamer_observe_submission(4, submitted);
-    gamer_observe_conversions(&observer);
-    assert(strstr(message, "removed"));
-    completed = 0;
-    ticks = 100;
-    gamer_observe_submission(4, submitted);
-    gamer_observe_conversions(&observer);
-    assert(strstr(message, "timeout"));
-    ticks = 1;
-    stopping = 1;
-    gamer_observe_submission(4, submitted);
-    gamer_observe_conversions(&observer);
-    assert(strstr(message, "cancelled") && !observer.busy);
-    stopping = 0;
-    gamer_stop_conversion_observer();
-    assert(joined && !refs && !handles && !observer.enabled);
 }
 ''')
     # Polling an unfinished job needs no GL context. Feedback needs one activation per batch, before the first callback.
@@ -469,8 +382,6 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
     """Validate events and reject untimed sessions when require_timings is set."""
     captures = {}
     timings = {}
-    samples, checks = {}, {}
-    asynchronous = {'timing': timings, 'fence_sample': samples, 'fence_check': checks}
     active = {}
     sources = {}
     outputs = {}
@@ -484,11 +395,10 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
             operation = event['op']
             error = ValueError(f'Invalid {operation} for frame {frame} at line {number}')
             # Feedback and tracked-sample retirement are independent. Neither can release the other's obligation.
-            if operation in asynchronous:
-                records = asynchronous[operation]
-                if frame in records or frame not in seen:
+            if operation == 'timing':
+                if frame in timings or frame not in seen:
                     raise error
-                records[frame] = event
+                timings[frame] = event
                 continue
             # Match the capture allocation, adapter and producer release to the actual video processor input, not just a frame number.
             if operation == 'capture':
@@ -550,15 +460,15 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
     # Reject missing or duplicate outcomes, unexplained drops and outstanding references after stream teardown.
     if active or outputs or sources or submitted < 2:
         raise ValueError('Incomplete direct video trace or fewer than two submissions')
-    if require_timings or captures or timings or samples or checks:
+    if require_timings or captures or timings:
         if len(captures) != submitted:
             raise ValueError('Missing Windows capture timestamps')
-        report_timings(captures, timings, samples, checks)
+        report_timings(captures, timings)
 
 
 # IMPLEMENTED: report_timings
-def report_timings(captures: dict, timings: dict, samples: dict, checks: dict) -> None:
-    """Match captures and job timings to optional independent fence samples and renderer checks by frame."""
+def report_timings(captures: dict, timings: dict) -> None:
+    """Report Windows renderer intervals for accepted captures and their asynchronous job timings."""
     # Require one completed job per accepted frame, even if the encoder returned its texture before output arrived.
     if captures.keys() != timings.keys():
         raise ValueError('Missing or unexpected encoder feedback')
@@ -573,7 +483,6 @@ def report_timings(captures: dict, timings: dict, samples: dict, checks: dict) -
     intervals['dequeued', 'accepted'] = []
     counters = ('imports', 'attachments', 'type_requests')
     previous = {}
-    observations = {'fresh': Counter(), 'held': Counter()}
     changes = dict.fromkeys(counters, 0)
     for frame, capture in captures.items():
         job = timings[frame]
@@ -603,48 +512,6 @@ def report_timings(captures: dict, timings: dict, samples: dict, checks: dict) -
             if key in previous:
                 changes[name] += value - previous[key][name]
         previous[key] = capture
-
-        # Compare only completed observations with a successful nonblocking check on the same Windows clock.
-        if not (samples or checks):
-            continue
-        counts = observations['fresh' if producer == capture['release'] else 'held']
-        sample = samples.get(frame, {})
-        check = checks.get(frame)
-        result = sample.get('result', 'missing')
-        if result not in ('complete', 'missed', 'removed', 'timeout', 'cancelled', 'missing'):
-            raise ValueError(f'Unknown observation for frame {frame}')
-        counts[result] += 1
-        if not check:
-            counts['missing check'] += 1
-            continue
-        submitted, started, checked = (check[name] for name in ('submitted', 'started', 'checked'))
-        if not (capture['capture'] <= submitted <= started <= checked <= capture['source_done']
-                and type(check['blocking']) is bool):
-            raise ValueError(f'Invalid renderer check for frame {frame}')
-        if check['blocking']:
-            counts['blocking'] += 1
-            continue
-        delay = started - submitted
-        if delay * 100 < frequency:
-            continue
-        counts['slow'] += 1
-        if result != 'complete':
-            counts['inconclusive'] += 1
-            continue
-        incomplete, ready = sample['incomplete'], sample['ready']
-        if ready < submitted or (incomplete and not submitted <= incomplete <= min(checked, ready)):
-            raise ValueError(f'Invalid observation bounds for frame {frame}')
-        # A late first completed read alone cannot prove the GPU was busy.
-        if (incomplete - submitted) * 10 >= 7 * delay:
-            counts['fence late'] += 1
-        elif (ready - submitted) * 10 <= 3 * delay:
-            counts['renderer late'] += 1
-        else:
-            counts['inconclusive'] += 1
-
-    if samples or checks:
-        for kind, counts in observations.items():
-            print(f'Conversion observations ({kind}): {dict(counts)}')
 
     # Report the median and slow tail of each interval without adding percentiles or mixing guest and Windows clocks.
     print(f'{len(captures)} timed frames on {len(previous)} sources. Counter increases after first use: {changes}')

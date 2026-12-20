@@ -47,12 +47,6 @@ or imported a shared image again after its first observed use. They do not
 measure guest handle lookups. Remove `0026` when the pinned stack can correlate
 producer submissions, resource reuse and encoder feedback by frame itself.
 
-Temporary renderer patch `0027` distinguishes a late conversion fence from a
-late renderer check. Only `GAMER_OBSERVE_CONVERSION=1` together with timing
-mode starts the independent reader. It cannot release a frame. Compare with
-timing mode alone because sampling can disturb playback. Remove the reader
-after choosing which delay to address. Normal sessions do not sample fences.
-
 The timestamps use the Windows performance counter. `producer_qpc` marks a
 submitted Vulkan release, not GPU completion. `capture` marks the renderer
 starting conversion, not Punktfunk capture. `source_done` marks the first
