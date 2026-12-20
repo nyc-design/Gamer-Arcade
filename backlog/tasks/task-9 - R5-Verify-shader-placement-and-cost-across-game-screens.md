@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T08:15:26Z'
+updated_date: '2026-12-20T08:32:30Z'
 labels:
   - release
 dependencies: []
@@ -15,6 +15,9 @@ documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#reuse-verification
+modified_files:
+  - docs/arcade-status.md
+  - AGENTS.md
 ordinal: 9000
 ---
 
@@ -43,4 +46,6 @@ Correct a shared live-control failure reproduced on OpenGL and Vulkan. A missing
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: **Open.** Some previews and shader acknowledgements exist. They do not establish placement or performance.
+
+Reused earlier placement results, including M4 mGBA development build 0.11-9234. A shared preset reply fault appeared on both APIs. Fix 46aae50 passed all 23 Rust tests, formatting, Clippy and both release builds. Mac Development became unavailable during the last baseline case. Verify shutdown and run only changed or missing checks when reconnected.
 <!-- SECTION:NOTES:END -->
