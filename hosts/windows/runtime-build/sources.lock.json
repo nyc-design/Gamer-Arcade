@@ -271,6 +271,10 @@
       {
         "file": "patches/virglrenderer/0026-time-direct-video.patch",
         "sha256": "b322455cf489390c455a9872922fdf412fabecf4f74ce4bd54bd60cd2df2e37d"
+      },
+      {
+        "file": "patches/virglrenderer/0027-prioritize-direct-video-device.patch",
+        "sha256": "e5a85febb6d5ae79fe2f32bf113db2f2db73a5dda3ac33e81211ed5fc9482671"
       }
     ]
   }

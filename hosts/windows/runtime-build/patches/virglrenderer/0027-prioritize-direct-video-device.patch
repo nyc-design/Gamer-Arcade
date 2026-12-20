@@ -1,0 +1,29 @@
+diff --git a/src/vrend/virgl_video_win32_direct.h b/src/vrend/virgl_video_win32_direct.h
+--- a/src/vrend/virgl_video_win32_direct.h
++++ b/src/vrend/virgl_video_win32_direct.h
+@@ -380,6 +380,25 @@ gamer_convert_direct_video(struct virgl_video_codec *codec, struct virgl_video_b
+         if (event && FAILED(ID3D11Fence_SetEventOnCompletion(conversion_fence, slot->frame, event)))
+             virgl_warn("video: cannot arm conversion event, using timer\n");
+         ID3D11DeviceContext_Flush(g_vid.context);
++        /* Only the first submitted conversion opts the video device into a higher
++         * GPU priority. Leave any nondefault scheduling policy alone. */
++        if (!conversion_sequence) {
++            IDXGIDevice *device = NULL;
++            INT priority = 0;
++            HRESULT status = ID3D11Device_QueryInterface(g_vid.device, &IID_IDXGIDevice, (void **)&device);
++            if (SUCCEEDED(status)) {
++                status = IDXGIDevice_GetGPUThreadPriority(device, &priority);
++                if (SUCCEEDED(status) && !priority) {
++                    status = IDXGIDevice_SetGPUThreadPriority(device, 1);
++                    if (SUCCEEDED(status)) status = IDXGIDevice_GetGPUThreadPriority(device, &priority);
++                }
++                IDXGIDevice_Release(device);
++            }
++            if (SUCCEEDED(status))
++                virgl_info("video: direct device GPU priority %d\n", priority);
++            else
++                virgl_warn("video: cannot confirm direct device GPU priority: 0x%lx\n", (unsigned long)status);
++        }
+         conversion_sequence = slot->frame;
+         target->pending = slot;
+         target->generation = slot->generation;

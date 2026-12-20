@@ -92,6 +92,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows video device scheduling, 2026-12-20
+
+The [renderer traces](#windows-per-frame-timing-preparation-2026-12-20) show large delays between submitting conversion and observing the conversion fence. This interval includes GPU work and the time until the renderer checks completion. It does not establish that Windows scheduling caused the delay.
+
+In seconds 30–90 from the first renderer capture, rank pictures by elapsed time from `capture` to `feedback` on the Windows counter. In the slowest 98 of 1,974 pictures with the `edc9eda` VA driver, the median from `convert` to `source_done` was 12.38 ms. In the slowest 93 of 1,862 with `70551ed`, the median was 11.17 ms. The corresponding encoder dequeue to output notification medians were 7.81 and 7.73 ms. The first recording ended early. These are diagnostic intervals, not host capture-to-send measurements.
+
+The [device scheduling trial](../hosts/windows/runtime-build/README.md) requests one priority step for the D3D11 video device after its first successful conversion submission. The compiled regression covered failed interface lookup, read, write and readback, a nondefault priority and subsequent frames. The direct video tests passed with and without sanitizers. The nine trace tests, completion wake check and source lock passed. A live comparison still needs to verify the applied priority and check both frame delivery and game speed.
+
 ## Windows Venus control sockets, 2026-12-20
 
 **Windows host capture to send measured 15.28 ms median and 33.63 ms p95 with the retained renderer.** In seconds 30–90 after the first timed picture, disabling small-write buffering on the local Venus sockets changed the median by just 0.03 ms but increased p95 to 37.30 ms. Remove `0027` because the median improvement did not justify the worse tail. Neither run measures controller to display.
