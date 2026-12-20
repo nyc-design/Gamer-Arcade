@@ -1,10 +1,11 @@
 ---
 id: TASK-55
 title: 'A17: Apply shaders to the actual OpenGL game texture'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-19T01:12:50Z'
+updated_date: '2026-12-20T08:03:04Z'
 labels:
   - session
 dependencies: []
