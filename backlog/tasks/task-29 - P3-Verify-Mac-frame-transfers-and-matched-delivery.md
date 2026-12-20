@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-20T04:54:20Z'
+updated_date: '2026-12-20T05:14:24Z'
 labels:
   - performance
 dependencies: []
@@ -69,6 +69,8 @@ PR 84 merged through GitHub at 30f3b21 on December 19, 2026 at the user’s requ
 The M4 native local control completed with the display awake at 120 Hz. The signed mGBA 0.11-9234 build used Apple GPU OpenGL and application-only capture. Over seconds 31–91 the core advanced 3,594 frames (59.90 fps). The earlier guest local and streamed controls advanced 3,565 (59.42 fps) and 3,580 (59.67 fps) respectively. All four game RGB checkpoints matched the native run in both guest cases. These are single normal-speed core counters, not presentation or receipt rates, and are not a matched streaming comparison. Criterion 2 stays open. The Mac is released. Do not run another benchmark without fresh confirmation.
 
 The previous private controller continued after the readiness wait expired. A separate private driver now refuses to launch on a readiness timeout, samples guest wall time against its raw clock during play, and rejects missing observations, excursions over 1 ms or unsuccessful application exits. Offline checks passed for stable, unsynchronized and drifting clocks, observation gaps, transient drift and five retained exit cases. Generated observer and runner compiled. No new live measurement has been taken. This excludes suspect samples but does not calibrate cross-machine clocks. The stock v0.49.0 Mac capture path accepts a display, not a window. Its embedded demo host caps video at 1920x1080 at 60 Hz and stamps it after encoding, so that route cannot satisfy the matched comparison.
+
+December 20, 2026: The user allowed main-display streaming for this idle window only. The stock native-only Punktfunk v0.49.0 host built at 1e6fdab and paired locally with the stock probe. Video was discarded on the native path. Both lanes ran mGBA 0.11-9234 with the same restored save and scripted inputs. At 60 Hz, ScreenCaptureKit fitted a 2400×1504 request to 2314×1504 H.265. The same guest encode size used GPU row repacking before 6,104 direct NV12 submissions. It failed the direct-sampling check. Steady host median/p95 at that size: native 10.876/20.749 ms and guest 9.225/10.352 ms. At 2304×1496 verified on both encoders, the guest sampled directly with 6,133 direct NV12 submissions and zero probe mismatches. The seconds 30–90 host capture-to-send median/p95 was 9.956/19.319 ms natively (3,442 timing reports) and 8.440/9.323 ms on Gamer (3,589 reports). Emulator core rates were 59.85 and 59.80 respectively. All four RGB checkpoints matched for each pair. Both guest applications exited zero and both trial disks were reclaimed by their guards. No host changes were made to Punktfunk. The Mac was released. Both guest runs failed the private 1 ms clock stability bound (2.106 and 2.088 ms). Do not score cross-clock latency. One sample per size, different display scaling, no distinct-receipt count and no matched uncapped or high-refresh samples. R3 remains unverified. The original display permission has ended.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
