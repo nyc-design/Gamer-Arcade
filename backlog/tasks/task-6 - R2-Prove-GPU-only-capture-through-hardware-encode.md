@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T20:32:32Z'
+updated_date: '2026-12-20T21:31:34Z'
 labels:
   - release
 dependencies: []
@@ -136,6 +136,8 @@ At e97fdcc the Windows renderer requests GPU priority +1 on the video device aft
 December 20: 2198133 in draft PR 85 removes the e97fdcc scheduling patch, test and recipe changes. The live D3D11 video device reported priority +1. Host capture to send in seconds 30–90 measured 16.16 ms median / 37.88 ms p95 against 15.28 / 33.63 ms for the retained control. The 43 shared timed QEMU-only seconds also showed worse p95. The recorded motion differed, so the late interval cannot establish a game speed gain. All 6,563 transfers reconciled. The guest reported DMA-BUF and no CPU path. The guard reclaimed the disk, the private services stopped and Windows is released. See docs/arcade-status.md. The 63-patch lock and V-NOC passed. No publication or merge. Keep TASK-6 open. Separate GPU completion from the time QEMU observes it before making another scheduling change.
 
 Rechecked existing b5fe6cf diagnostic traces without a new stream. In seconds 30–90, the median interval from conversion submission to observed completion was longer on the second read in 101 and 83 same-picture pairs, by about 0.20 ms in each recording. A new Vulkan write is not required for the delay. Draft PR 85 at 7701ec4 adds a proposed temporary observation flow to the direct Windows video Logic Review and an inactive renderer patch template. Lock unchanged at 63. The template applies without fuzz and all review links were verified. Await agreement on the observer before implementing. No Windows bench or production change.
+
+December 20, 2026: The temporary Windows conversion observer at fcd69d2 found 79 late fences, ten late checks and one inconclusive result in 90 long waits. Of 79 late fences, 22 read held pictures and 73 occurred in seconds 90–150. Only two long waits occurred in seconds 30–90 and both were late checks. The probe timed only 794 of 7,424 control pictures. The observed session ended early and failed its final guest encoder check, so it remains invalid. The Windows host capture-to-send control stays at 15.28 ms median / 33.63 ms p95. See docs/arcade-status.md, Windows conversion completion. The build and worker checks passed with publication skipped. At db81abb the temporary patch, lock, README and tests were restored to 2198133. Both direct-video test configurations, nine trace tests, completion wake, lock and V-NOC passed locally. The PC was released, private services stopped and invalid session preserved. Keep the publication gate. No gameplay or latency acceptance change.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
