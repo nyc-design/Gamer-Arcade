@@ -1,10 +1,11 @@
 ---
 id: TASK-23
 title: 'G3: Verify RetroArch placement for both pixel formats'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-9-game-shaders'
 created_date: '2026-12-19T01:12:21Z'
-updated_date: '2026-12-19T01:12:21Z'
+updated_date: '2026-12-20T08:03:05Z'
 labels:
   - graphics
 dependencies: []
