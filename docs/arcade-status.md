@@ -1,8 +1,25 @@
-# Arcade evidence log · 2026-12-19
+# Arcade evidence log · 2026-12-20
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
 **The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Windows polling and delivery trials, 2026-12-20
+
+The Windows renderer `bbcf580` avoids making a GL context current when no feedback or GL fence needs it. It reuses the adapter identity from the device probe. Neither change produced a clear latency improvement over `24e4f33`. The guest reported 5,540,588 kB of RAM on `bbcf580` versus 6,056,684 kB on `24e4f33`, so the renderer comparison is not controlled.
+
+Both `bbcf580` runs used the same guest RAM, restored Eden Vulkan save, isolated g11 guest with the `edc9eda` VA driver, loaded host modules, 2400×1504 HEVC settings and 60 Hz output. Adaptive retrieval was off. Only the second run requested `PUNKTFUNK_DELIVERY=burst`. The figures below measure capture to send on the host clock. Each interval starts at its lower bound and excludes its upper bound, relative to the first timed picture. The median uses both middle samples for even counts. The p95 uses inclusive interpolation.
+
+| Delivery | Timed / received | Seconds 30–90: samples, median / p95 (ms) | Seconds 230–300: samples, median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Default | 6,727 / 6,731 | 1,889, 17.53 / 33.12 | 989, 17.24 / 21.10 |
+| Burst | 6,445 / 6,450 | 1,900, 17.00 / 35.84 | 1,000, 16.45 / 20.21 |
+
+The `24e4f33` default-delivery reference had 1,932 timings at 17.28 / 37.36 ms in seconds 30–90. Windows reported system GPU copies during that window in all three runs. Exclude those windows from performance acceptance. Only QEMU appeared in the GPU samples for seconds 230–300 of the two `bbcf580` trials. A WSL process appeared after the burst trial and was gone at the next check. Its exact start time is unknown. These single observations do not prove throughput or network quality. Burst reduced delivery time on the same machine but did not consistently improve the tail. Keep normal network pacing.
+
+The [transfer checks](../hosts/windows/runtime-build/README.md) reconciled all 6,745 and 6,452 captures through hardware acceptance and retirement with zero conversion rejections. Both sessions used Wayland DMA-BUF without a reported CPU path. The two HEVC recordings decoded with 38 and 44 sampled changes. Both sessions reported a median of 14 new pictures per second across reporting intervals. Neither receiver estimate is valid for controller-to-display timing.
+
+The pinned Windows QEMU `2ce303cf` polls the renderer on command processing and a one-millisecond timer while work remains. The test process loaded SDL and desktop OpenGL without a visible EGL module. QEMU does not subscribe to the renderer poll descriptor. The timer interval does not measure the actual delay before the guest receives a completed picture.
 
 ## Windows direct video and encoder latency, 2026-12-19
 
