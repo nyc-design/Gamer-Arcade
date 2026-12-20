@@ -4,6 +4,16 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Headless refresh pacing, 2026-12-20
+
+TASK-30 isolated a shared timing issue in Aquamarine 0.16.0 on the M4. On a 60 Hz headless output, Hyprland 0.57.2 can request the next frame while the current frame callback is running. Aquamarine used the actual wake-up time for that request and restored the intended deadline too late. The [headless patch](research/patches/aquamarine/0001-headless-frame-deadline.patch) sets the deadline before notifying listeners. Idle outputs and timers that missed a full interval restart from the current time. No application settings or physical outputs change.
+
+The private arm64 control replaced only the scheduling method in the guest compositor. With image `57ff2d7`, Mac package `daaec07` and a 1920×1280 output, the same 1,200-frame Wayland `vkcube` FIFO run improved from 50.04 to 59.98 FPS. In separate traces, median presentation notification intervals fell from 20.35 to 16.63 ms. The 95th percentile fell from 23.44 to 21.85 ms, so some variation remains. Hyprland's alternate scheduler alone gave 50.05 FPS.
+
+With default VSync and a 100% speed limit, an unshaded Azahar Vulkan minute on the corrected clock averaged 99.83% speed and 29.92 FPS. Median reported frame work was 2.25 ms, compared with 17.43 ms in the earlier three-run baseline below. Movement and return were visible at both ends. A separate uncapped Vulkan minute on the original clock averaged 275.35% speed and 82.38 FPS with shorter button presses. Neither observation measures input-to-display latency or a streamed result.
+
+Use `sh scripts/research/guest-bench/headless-pace.sh 60` in an idle guest to check that FIFO stays near 60 FPS without forcing unlimited presentation. Retire the patch when the distribution library maintains the requested cadence under load and restores normal-speed VSync gameplay without the patch. The method control is not a packaged image test.
+
 ## M4 allocator lifetime and shader cost, 2026-12-20
 
 **TASK-30.** Uncapped Azahar OpenGL aborted OmacVM during Metal allocator destruction, including with Metal validation enabled. The [driver patch](research/patches/omacvm-runtime/README.md#metal-command-allocator-lifetime) in `daaec07` keeps each recording's storage exclusive and paces submitted work. Exclusivity alone exhausted the Venus host memory budget. The clean arm64 package passed the pinned driver suites and signature checks. The [regression](../hosts/macos/test-allocator-lifetime.c) from `51b2a80` used eight allocators for eight recordings instead of one, then completed a queue wait signaled by the recording thread. All four modifier checks matched all 4,096 pixels each.

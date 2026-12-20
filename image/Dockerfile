@@ -142,9 +142,11 @@ RUN cargo build --release --locked
 FROM builder AS build-aquamarine
 WORKDIR /home/builder/aquamarine
 COPY --chown=builder docs/research/patches/aquamarine/0001-headless-frame-deadline.patch /home/builder/headless.patch
-RUN curl -fsSL https://gitlab.archlinux.org/archlinux/packaging/packages/aquamarine/-/raw/3a50705e82aea6e50d85a44532bced9f3d75193b/PKGBUILD -o PKGBUILD \
- && echo '24bb4cac6fcffd074a0882b03fb0ec1da77dfb783c5e5b824aa137713365083c  PKGBUILD' | sha256sum -c - \
- && sed -i 's/^pkgrel=1$/pkgrel=1.1/' PKGBUILD \
+RUN sudo pacman -Syu --noconfirm --needed aquamarine hyprwayland-scanner \
+ && sudo pacman -Scc --noconfirm
+RUN curl -fsSL https://gitlab.archlinux.org/archlinux/packaging/packages/aquamarine/-/raw/c668e481ac2ae5aa62f12df75465e412ff21393a/PKGBUILD -o PKGBUILD \
+ && echo '791856b03bfb565c0f570d50ff5a8bc81ccb20323b52e45ac5f10076192a3421  PKGBUILD' | sha256sum -c - \
+ && sed -i 's/^pkgrel=2$/pkgrel=2.1/' PKGBUILD \
  && makepkg --syncdeps --noconfirm --nobuild \
  && patch --fuzz=0 -d src/aquamarine-0.16.0 -p1 < ../headless.patch \
  && MAKEFLAGS=-j4 makepkg --noextract --clean --noconfirm
@@ -184,8 +186,11 @@ RUN pacman -Syu --noconfirm --needed \
 
 # Recheck the headless clock fix before replacing a newer distribution package.
 RUN --mount=type=bind,from=build-aquamarine,source=/home/builder/aquamarine,target=/aquamarine \
-    test "$(pacman -Q aquamarine)" = 'aquamarine 0.16.0-1' \
- && pacman -U --noconfirm /aquamarine/aquamarine-0.16.0-1.1-*.pkg.tar.zst
+    case "$(pacman -Q aquamarine)" in \
+      'aquamarine 0.16.0-1'|'aquamarine 0.16.0-2') ;; \
+      *) echo 'Recheck the headless clock patch against the installed Aquamarine release.' >&2; exit 1 ;; \
+    esac \
+ && pacman -U --noconfirm /aquamarine/aquamarine-0.16.0-2.1-*.pkg.tar.zst
 
 # Install the VM and native Linux Vulkan drivers from the same patched Mesa build.
 RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
