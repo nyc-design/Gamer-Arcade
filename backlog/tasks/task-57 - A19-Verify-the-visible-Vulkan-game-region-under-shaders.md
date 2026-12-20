@@ -5,13 +5,14 @@ status: In Progress
 assignee:
   - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T09:21:58Z'
+updated_date: '2026-12-20T10:11:46Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L174
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
+  - https://github.com/nyc-design/Gamer-Arcade/pull/90
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -55,4 +56,6 @@ On M4 with the new arm64 pair, the signed Vulkan change failed for the missing f
 RetroArch Vulkan shaded only x=240–1039, y=0–359 at 1280×720 on both core formats. No border pixels were tinted. With 46aae50 the same region was confirmed on Gambatte after recovering from a failed load. The restored preset produced 144 cycles and the disabled control produced none. This proves the visible region for the tested cases, not all R5 layouts.
 
 M4 4949e74 Azahar Vulkan restored the complete save and responded to movement. In the large-screen layout both panels showed 240 scanline cycles. Rotating the layout gave 400 and 320. Both orientations showed tint only at the top of each panel with black borders, and scanlines disappeared while disabled and returned on restore. The status bar showed some 95–97% speed samples. These captures do not prove performance or responsiveness.
+
+PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
 <!-- SECTION:NOTES:END -->
