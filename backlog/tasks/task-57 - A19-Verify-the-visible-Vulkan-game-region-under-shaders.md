@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T18:07:03Z'
+updated_date: '2026-12-20T18:27:49Z'
 labels:
   - session
 dependencies: []
@@ -26,6 +26,8 @@ modified_files:
   - docs/arcade-status.md
   - vulkan-shader/src/track.rs
   - vulkan-shader/src/probe.rs
+  - shader-common/presets/gamer-scanline.slang
+  - shader-common/presets/gamer-scanline.slangp
 ordinal: 57000
 ---
 
@@ -77,4 +79,6 @@ PR #93 merged at 2625a39 and was verified on origin/main. The approved next case
 December 20 M4 guest-only E10 check. Runner ee90c9c, 21-recovery3, g10 image 57ff2d7, runtime e292ed3, stock Eden 3726c5790d and the verified Vulkan shader from 46aae50 (a4119770403a). This single-screen case did not exercise PR #93. A new profile loaded a verified copy of the station save. The live process mapped Venus and the shader library, not the software Vulkan driver. At 1920×1080, the upper tint covered every pixel in rows 0–539 and stopped at the midpoint. After two movement inputs, 38% of lower-half pixels changed by over 15 mean RGB levels. Scanline, disable and re-enable succeeded. Active and restored row gains correlated 0.9994 and 0.9993 with the preset at 1080 source rows. At 1:1 the preset gives a broad brightness change rather than distinct lines. A larger guest output is needed to check visible bands and borders. No stream, latency or throughput measurement. Normal stop returned running. Cancellation, library unmount, flush, session unmount, shutdown and guarded disk reclamation succeeded. The original save was unchanged.
 
 Correction on December 20: the owner requires visible scanlines regardless of resolution. The 1920×1080 source on a 1920×1080 output failed the visual check. Increasing output resolution is not a remedy. Reuse the existing gradient as a negative control. Judge distinct lines on the game picture at the original resolution, not the preset status or brightness change.
+
+The M4 Eden Vulkan 1:1 regression now passes at c1f1265. All 540 pairs in the 1080p station scene alternated on load, restore and movement. Gains were 1.00 and 0.75, compared to equal means with the effect disabled. At 1280×800 all 360 pairs alternated in the 720-row picture and both 40-row borders stayed black. See TASK-9. No timing or streaming result.
 <!-- SECTION:NOTES:END -->
