@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-eden-vulkan'
 created_date: '2026-12-19T01:12:51Z'
-updated_date: '2026-12-20T17:22:49Z'
+updated_date: '2026-12-20T17:37:19Z'
 labels:
   - session
 dependencies: []
@@ -71,4 +71,6 @@ PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain 
 TASK-57 at 558dcd5 on task-9-shader-gaps (documentation head 7da96af): a hidden first screen in a packed texture kept the second screen at 256×192 instead of its shown 800×600. The regression failed before the scheduling change. The layer now advances independent of measurement success. All nine release tests, format, release Clippy and build passed in the Linux workspace. This is a tracker regression, not a hardware result. Azahar uses separate Vulkan pictures; melonDS uses OpenGL. Retained 21-storage2 tint captures showed upper-half bands on E04, E11, E13, E15 and E17 Vulkan. Do not repeat these tint checks. Remaining work includes actual gameplay transitions, the distinct Windows DuckStation case and matched cost.
 
 PR #93 merged at 2625a39 and was verified on origin/main. The approved next case is a guest-only Eden Vulkan shader transition on the M4, separate from TASK-67 on Windows. The pinned package and presets passed runner ee90c9c preflight and the original M4 save matched. The host failed both memory checks before launch. No guest, display stream or benchmark ran. Resume only after idle confirmation and normal memory pressure.
+
+December 20 M4 guest-only E10 check. Runner ee90c9c, 21-recovery3, g10 image 57ff2d7, runtime e292ed3, stock Eden 3726c5790d and the verified Vulkan shader from 46aae50 (a4119770403a). This single-screen case did not exercise PR #93. A new profile loaded a verified copy of the station save. The live process mapped Venus and the shader library, not the software Vulkan driver. At 1920×1080, the upper tint covered every pixel in rows 0–539 and stopped at the midpoint. After two movement inputs, 38% of lower-half pixels changed by over 15 mean RGB levels. Scanline, disable and re-enable succeeded. Active and restored row gains correlated 0.9994 and 0.9993 with the preset at 1080 source rows. At 1:1 the preset gives a broad brightness change rather than distinct lines. A larger guest output is needed to check visible bands and borders. No stream, latency or throughput measurement. Normal stop returned running. Cancellation, library unmount, flush, session unmount, shutdown and guarded disk reclamation succeeded. The original save was unchanged.
 <!-- SECTION:NOTES:END -->
