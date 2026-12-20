@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T17:02:01Z'
+updated_date: '2026-12-20T17:16:18Z'
 labels:
   - session
 dependencies: []
@@ -67,4 +67,6 @@ The resumed M4 trial at 8facdf9 used explicit keys and interactive Pokémon Plat
 PR 90 merged at 7e468f8 on origin/main. Broader matrix and cost criteria remain open.
 
 After #92 the split-window output follows resolution changes without reissuing placement. The placement regression used vkcube, not another shader trial. Preserve #90 split and combined OpenGL evidence. Reuse the corrected E02, E08, E12 and E19 results and image 19 tint positions. No confirmed new OpenGL regression from those inputs. Windows Cemu had an off-white capture before the later playable build; gameplay alone does not verify shader transitions. The ARM64 Eden OpenGL exception and plain black ARMSX2 are not evidence of a hook defect.
+
+Rechecked the retained 21-storage2 guest captures rather than running games. E01, E04, E13, E15, E17 and E18 OpenGL each showed an upper-half tint band. E18 ares dropped from 121 of 160 tint candidates on row 49 to 9 on row 50 of the 160×100 sample. Red pixels below that are not a continuous tint band. Do not treat one frame or a preset reply as a live transition or cost result.
 <!-- SECTION:NOTES:END -->
