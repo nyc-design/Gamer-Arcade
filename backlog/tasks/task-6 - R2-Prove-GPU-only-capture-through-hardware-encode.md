@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T10:42:55Z'
+updated_date: '2026-12-20T10:54:46Z'
 labels:
   - release
 dependencies: []
@@ -112,6 +112,8 @@ Rejected the e284085 sampler change and pushed 1544ffe. The observed median adva
 At b5fe6cf, renderer patch 0026 and the direct video checker correlate Vulkan producer release, D3D11 conversion, encoder input, output, polling and feedback on one Windows counter. The trace distinguishes shared image imports from attachments and type requests. CI 50609011826 passed without publication. Both archive checksums and all seven changed renderer sources matched the local replay. The direct protocol, sanitizer build, nine trace tests, wake regression, lock and V-NOC passed. The Windows PC is reserved by another agent and was not accessed. No performance claim follows from the trace build. See ae0f57e for the remaining hardware comparison.
 
 The b5fe6cf trace with the original edc9eda VA driver reconciled all 4,691 transfers. Three sources accounted for 4,688 further attachments and type requests each and no repeated GL imports. On 3,215 fresh producer releases the median wait to the renderer was 3.127 ms. The probe exited before the requested sample finished. This is diagnostic evidence only, not a new performance result. QEMU stopped and the disk was retained. The PC is released.
+
+At a1347bd the draft integrates main 292e5ff without publication. The g11 patch set plus 0012 replayed in order with no fuzz on reconstructed Mesa 26.3.2 files. The compiled direct video checks, 15 image tests, V-NOC and Windows CI build and worker passed. A separate compiled regression using the actual Mesa import function and mocked kernel calls returned memory type 2 on first import and 0 on the same live buffer through a second descriptor. This blocks safe attachment reuse. The Logic Review at d020c64 proposes keeping one hardware resource reference per existing encoder slot and restoring the memory type on lookup. The trace does not prove how much latency that will save. The draft remains blocked from release.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
