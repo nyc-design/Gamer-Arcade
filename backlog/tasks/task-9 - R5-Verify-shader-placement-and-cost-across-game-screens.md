@@ -3,9 +3,9 @@ id: TASK-9
 title: 'R5: Verify shader placement and cost across game screens'
 status: In Progress
 assignee:
-  - '@task-9-dual-screens'
+  - '@task-9-shader-gaps'
 created_date: '2026-12-19T01:12:09Z'
-updated_date: '2026-12-20T10:11:45Z'
+updated_date: '2026-12-20T16:58:19Z'
 labels:
   - release
 dependencies: []
@@ -13,6 +13,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L52
   - https://github.com/nyc-design/Gamer-Arcade/pull/89
   - https://github.com/nyc-design/Gamer-Arcade/pull/90
+  - https://github.com/nyc-design/Gamer-Arcade/pull/92
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -44,6 +45,8 @@ Reuse the placement matrix and subsequent guest evidence. Check only missing tra
 Correct a shared live-control failure reproduced on OpenGL and Vulkan. A missing preset returned success and the next valid one returned failure. Pair replies with the settings used for that frame.
 
 Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
+
+December 20 continuation from 292e5ff. Reuse existing shader placement and gameplay evidence by workload. Prioritize shared defects with a reproducible player-visible effect. Reuse PR #92 for the output resize issue. Keep missing fixtures and Windows-only checks separate. Use TASK-30 for matched performance only after correctness and idle authorization. No new streaming or benchmarking without approval.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
