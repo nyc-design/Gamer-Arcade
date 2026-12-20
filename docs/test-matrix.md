@@ -11,7 +11,7 @@ Use the [shared board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/b
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
-The runner labels the shared session procedures `21-recovery2`. Replay `21-recovery1` at `fdc0cfa`, `21-endpoint2` at `b362f6b`, `21-endpoint1` at `f586d78` or `21-mesa1` at `5383de1`. The image and runtime still come from `testing/21-storage2.json`. The launcher leaves older images without a provider unchanged. To replay `21-loopback1`, `21-storage3` or `21-storage2`, use separate worktrees at `e80cfa3`, `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
+The runner labels the shared session procedures `21-recovery3`. Replay `21-recovery2` at `bae2b78`, `21-recovery1` at `fdc0cfa`, `21-endpoint2` at `b362f6b`, `21-endpoint1` at `f586d78` or `21-mesa1` at `5383de1`. The image and runtime still come from `testing/21-storage2.json`. The launcher leaves older images without a provider unchanged. To replay `21-loopback1`, `21-storage3` or `21-storage2`, use separate worktrees at `e80cfa3`, `50a3269` or `6d8b33e` respectively. Each runner verifies its own procedure digest and writes separate results.
 
 ## Reuse verification
 

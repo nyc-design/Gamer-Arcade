@@ -2,7 +2,17 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-recovery2` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-recovery3` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `3404adb`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Live session actions and restart, 2026-12-20
+
+The M4 ran signed mock commands from `3404adb` on the g10 guest with the `e292ed3` runtime. The `21-recovery3` procedure digest was `a5cb2983e1d5f32365a0b4cee2fac4a722ff5bf4163920307d3885def1f16fa1`. A temporary guest bind supplied the exact recorder from `1425796`. This was not a rebuilt image, a client stream or a latency test.
+
+**TASK-45.** During Pokémon X on Vulkan, the broker changed the virtual pad's south button to east for both press and release. The running shader reported the top-half preset and then confirmed it was disabled. Screenshots reached WebDAV. On two stops, the procedure reported a new game window. After checking the quit question, the test sent the player's answer to that address through `shortcut`. The game exited with code zero both times without cancellation, including once with the default 20-second deadline.
+
+The original recorder produced two frames despite a successful upload. The direct MPEG-TS muxer rejected a hardware HEVC packet. A Matroska pipe restored continuous recording, but including an open segment broke hardware decode at the last frame. With only completed segments and a requested keyframe interval of 60 frames, two uploaded 1600×1000 HEVC clips with AAC decoded through the end on VideoToolbox. Their video durations were 7.97 and 9.93 seconds for an eight-second request. Segment boundaries are approximate. Saving waits for the current segment to close.
+
+**TASK-44.** The agent refused an expired action. Two concurrent mounts wrote different bytes to the same relative name on independent mock servers. One mount flushed while the other was offline. After reconnection the other upload succeeded, and a fresh guest read the correct bytes. The second session could not capture or remap the active desktop. These checks cover separate storage and refusal of conflicting controls, not simultaneous multi-VM gameplay. After a clean unmount, the VM shut down with a signed test command still running. The replacement boot had a different identity and the agent reported the old command as `lost` with no exit code.
 
 ## Shared session recovery and package retention, 2026-12-20
 
