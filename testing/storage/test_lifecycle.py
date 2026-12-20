@@ -218,6 +218,15 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(dict(os.environ), original)
         self.assertEqual(self.descriptor.exists(), not duplicate)
 
+    def test_missing_xwayland_stops_before_loading_egl(self):
+        self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        script = base64.b64decode(self.commands.call_args.args[0][-1].split()[1])
+        with patch.object(Path, 'glob', return_value=[]), patch('time.monotonic', side_effect=[0, 20]), \
+                patch('ctypes.CDLL') as load, self.assertRaisesRegex(SystemExit, 'Xwayland'):
+            exec(script, {})
+        load.assert_not_called()
+
     def test_first_draw_checks_every_pixel_and_sample_without_a_clear(self):
         self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
         runpy.run_path(str(SCRIPTS / 'boot.py'))
@@ -233,7 +242,10 @@ class LifecycleTests(unittest.TestCase):
                 (1, blue * 25, b'zink Venus', False), (1, bytes(4) + expected[4:], b'zink Venus', False),
                 (1, expected, b'zink Venus llvmpipe', False), (1, expected, b'virgl', False)]:
             with self.subTest(samples=samples, renderer=renderer), patch('ctypes.CDLL', side_effect=[egl, gl]), \
-                    patch('os.getuid', return_value=1000, create=True), patch.dict(os.environ):
+                    patch('os.getuid', return_value=1000, create=True), patch.dict(os.environ, clear=True), \
+                    patch.object(Path, 'glob', side_effect=lambda pattern: [Path('X0')] if pattern.startswith('X') else []), \
+                    patch.object(Path, 'is_socket', side_effect=[False, True]), patch('time.sleep') as sleep:
+                gl.glBegin.reset_mock()
                 gl.glGetString.return_value = renderer
                 gl.glGetQueryObjectuiv.side_effect = lambda *args: setattr(args[-1]._obj, 'value', samples)
                 gl.glReadPixels.side_effect = lambda *args: args[-1].__setitem__(slice(None), pixels)
@@ -242,6 +254,9 @@ class LifecycleTests(unittest.TestCase):
                 else:
                     with self.assertRaises(SystemExit):
                         exec(script, {})
+                sleep.assert_called_once_with(0.25)
+                self.assertEqual(os.environ['DISPLAY'], ':0')
+                self.assertEqual(gl.glBegin.call_count, int(renderer == b'zink Venus'))
         gl.glClear.assert_not_called()
         gl.glBlitFramebuffer.assert_not_called()
 

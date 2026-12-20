@@ -261,8 +261,14 @@ def windows_vulkan_driver(environment: dict) -> Path | None:
 WINDOWS_FIRST_DRAW = """
 import ctypes as c
 import sys
+import time
 
-# A systemd user unit may start without DISPLAY even after Xwayland creates its socket.
+# Punktfunk can be active before driver selection finishes. Wait for Xwayland, never retry a draw.
+deadline = time.monotonic() + 20
+while not any(path.is_socket() and path.name[1:].isdigit() for path in Path('/tmp/.X11-unix').glob('X[0-9]*')):
+    if time.monotonic() >= deadline:
+        sys.exit('Xwayland did not become ready')
+    time.sleep(0.25)
 os.environ.update(display_environment())
 egl = c.CDLL('libEGL.so.1')
 gl = c.CDLL('libGL.so.1')
