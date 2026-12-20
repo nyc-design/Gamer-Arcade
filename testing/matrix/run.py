@@ -29,8 +29,8 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# Only the procedure set changed. The image and runtime files still match the storage2 manifest.
-CANDIDATE = '21-draw5'
+# The scanline preset changed. Keep the draw5 procedures and storage2 image and runtime.
+CANDIDATE = '21-scanline1'
 PROCEDURE_DIGEST = '952451709fa4e43895b1103a7fe258f74663b15a26b0d8fb819bc1229137d751'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
@@ -964,9 +964,9 @@ def main():
     folder = ROOT / 'presets'
     for label, shader, preset_hash, shader_hash in (
         ('top-half', 'top-half.slang', 'e78b88093f02b7713a2d26f1122be35f74086522d210adce093b09d276c9a709', 'f26c09abb174b753fdf1de3d2e6bea64554ba8a61ea627769538997b31da5b9d'),
-        ('scanline', 'shaders/scanline.slang', '33768f5bbce0b53ada4fc73dc5ff13e6dfba6990b4d8fe27e87ece50024a2623', 'da370348885169d437a53af3e64a064adb4019ff52eabc9ae1a282fc96170ba0'),
+        ('scanline', 'gamer-scanline.slang', '3ea0afc53fc8b5c6297f2d261623a2b93e5b3c38cf087d8a3147a721bd5d6282', '5cd9a44e03707846e5764d0896f95e878df3641d823df7c67e0db79bc6797972'),
     ):
-        paths = [folder / (prefix + label + '.slangp') for prefix in ('', 'TESTAID-')]
+        paths = [folder / (prefix + Path(shader).stem + '.slangp') for prefix in ('', 'TESTAID-')]
         presets[label] = next((path.name for path in paths if present(path) and digest(path) == preset_hash
                                and present(folder / shader) and digest(folder / shader) == shader_hash), '')
         if profile == 'check':

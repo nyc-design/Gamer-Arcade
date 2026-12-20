@@ -48,11 +48,11 @@ echo "state:    $(request '{"cmd":"state"}')"
 echo "off:      $(request '{"cmd":"set_enabled","enabled":false}')"
 sleep 1
 grim $out/$name-off.png
-echo "scanline: $(request "{\"cmd\":\"load_presets\",\"paths\":[\"$presets/scanline.slangp\"]}")"
+echo "scanline: $(request "{\"cmd\":\"load_presets\",\"paths\":[\"$presets/gamer-scanline.slangp\"]}")"
 request '{"cmd":"set_enabled","enabled":true}' >/dev/null
 sleep 1
 grim $out/$name-scanline.png
-echo "both:     $(request "{\"cmd\":\"load_presets\",\"paths\":[\"$presets/scanline.slangp\",\"$presets/top-half.slangp\"]}")"
+echo "both:     $(request "{\"cmd\":\"load_presets\",\"paths\":[\"$presets/gamer-scanline.slangp\",\"$presets/top-half.slangp\"]}")"
 echo "tint:     $(request '{"cmd":"set_param","name":"TINT","value":0.2}')"
 sleep 1
 grim $out/$name-both.png
