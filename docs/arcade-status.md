@@ -16,6 +16,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows per-frame timing preparation, 2026-12-20
+
+At `b5fe6cf`, the [optional renderer trace](../hosts/windows/runtime-build/README.md) uses one Windows counter from Vulkan producer submission through the return of coded feedback. It counts repeated GL imports separately from renderer attachments and type requests. A second read of a held picture does not count as a new producer submission. The trace does not measure the guest's entire capture-to-send path or GPU execution time.
+
+The [Windows renderer and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50609011826) passed without publication. The archive checksums and all seven patched source files matched the local replay. Compiled tests covered the ordinary and timed trace output and the poll callback. The direct video checks passed with and without sanitizers. Nine trace tests, the completion event regression and the source lock passed. The timing checker rejected an untimed fixture when timing was required.
+
+No hardware measurement used this build. Compare a private copy of the `75f9522` runtime with the new DLL and the retained `edc9eda` guest only after the PC is available. The [native event result](#windows-native-completion-event-2026-12-20) remains the reference. A timed trace is for locating waits, not for performance acceptance.
+
 ## Windows guest capture without a sampler, 2026-12-20
 
 At `e284085`, guest Mesa takes the RGB resource directly from each imported DMA-BUF. The direct video command needs the resource handle but does not sample the texture. The regression failed on `edc9eda` because the old code requested a GL sampler. The replayed patch matched the edited source and passed the regression with and without address and undefined behavior sanitizers. The test checks all 13 command words, rejects missing or staged input and verifies that a failed flush preserves the previous fence.
