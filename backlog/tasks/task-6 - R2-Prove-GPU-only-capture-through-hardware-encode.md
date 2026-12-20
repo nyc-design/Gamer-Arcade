@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T00:40:21Z'
+updated_date: '2026-12-20T01:16:53Z'
 labels:
   - release
 dependencies: []
@@ -78,6 +78,8 @@ Windows debc96a, g11 with edc9eda VA, idle confirmed. At 2400×1504 HEVC, Eden c
 PR 85 is a draft at b5da05f. Renderer 24e4f33 passed build 50554596553 and two 322 s idle Windows 2400×1504 Eden HEVC trials. All 12,724 GPU captures matched conversions, source completions, hardware acceptances and retirements. Both HEVC files decoded with 45 sampled changes. Host p50/p95 was 17.82/47.74 ms on and 17.11/27.55 ms off. Both reported median 14 new fps. With adaptation off, the receiver estimate of 15.13 ms is below host time, so do not use it for acceptance. Input to display remains unmeasured. Boot policy 9368deb passed image tests and unit verification. Trials applied the same value at run time. The g12-r2b CI packages lack the separate g11 graphics series used in the private test. The publication workflow on main would overwrite existing packages. Coordinate integration before merge. Windows is free. Production is unchanged.
 
 Windows capture to send on 24e4f33 with adaptive retrieval off was 17.28 ms median and 37.36 ms p95 over 1,932 timing rows in seconds 30–90. This is not controller to display. PR 85 at bbcf580 removes GL activation for pending encode jobs and empty GL fence lists. It reuses the validated adapter identity during conversion. Renderer patch 0024, sources.lock.json, test-direct-video.py and review links changed. Protocol, six trace tests, patch application, lock, V-NOC, 13 image tests, CI build and worker 50559746207 passed. Both candidate archives and the staged isolated DLL matched. The next matched Eden Vulkan run requires fresh Windows idle confirmation. Check loaded modules, GPU contention, motion and transfer lifetimes before comparing timing. The pinned QEMU uses a 1 ms poll timer while commands or fences remain. It does not directly subscribe to the renderer poll descriptor. The actual delay due to polling is unmeasured. Production and the Mac are unchanged.
+
+Windows December 20: PR 85 at 2618573 records two bbcf580 live trials. Default delivery was 17.53 ms median and 33.12 ms p95 capture to send over 1,889 timed pictures in seconds 30–90. No clear improvement over 24e4f33. RAM differed across renderers and Windows reported system GPU copy activity in the early windows, so do not use these for performance acceptance. The two bbcf580 trials matched save, guest memory, scoped driver and loaded DLL. Burst reduced pacing but worsened the early p95. Leave it off. All 13,197 transfers reconciled with zero conversion rejections, both streams decoded with motion, and the storage guard reclaimed both trial disks. The desktop is released. Production is unchanged. The next scope decision is whether to extend the Windows build to wake the QEMU main loop on GPU and encoder completion while preserving existing fence checks and the timer fallback.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
