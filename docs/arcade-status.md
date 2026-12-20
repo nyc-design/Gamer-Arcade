@@ -2,7 +2,19 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-endpoint2` for local streaming tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-recovery2` for local session tests, not for performance acceptance.** Image 21, the original baseline agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and the procedures from `037afb8`. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Shared session recovery and package retention, 2026-12-20
+
+The M4 ran signed mock commands through the agent on the existing g10 Linux image with 4 GiB requested and the Mac package from `e292ed3`. The new logic lives in the guest procedures. These runs did not use the production Arcade API or change the host virtualization code.
+
+At `fdc0cfa`, a game process wrote a save and its child aborted. The wrapper exited zero, but the launch procedure reported a failure with signal 6 from the same command's journal. With WebDAV offline, flush reported one pending write and unmount refused to delete it. After reconnection, flush uploaded the file. A second session read identical bytes and launched cleanly. A separate unresponsive program was still running after a one-second graceful stop request. The response took 1.64 seconds including command delivery. The agent then cancelled the launch. A zero retention limit left no packages after unmount.
+
+On the same revision, Azahar 2127.1 ran Pokémon X from the package store using Vulkan. A fresh profile saved in Vaniville Town. The game did not close within ten seconds, so the agent cancelled the launch before the successful flush. The second session verified the exact 415,232-byte main file before launch but returned to language selection. A third fresh profile restored the complete save tree, including the archive metadata and extra data. All four files matched. The game resumed, accepted input and displayed the original save time and location. This proves a restore with the full tree, not which individual companion files are essential.
+
+With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 bytes. Evicting strictly by age sometimes removed the emulator before the 2 GiB game, even though the game could never fit. At `ee39a41`, two independent sessions on the M4 each retained only the 85,527,523-byte emulator after unmount. The WebDAV mock recorded one emulator request across both sessions. The game needed 32 range requests each time. A second cache request during each session fetched neither file again. The three disposable trials shut down and passed the private disk guard.
+
+Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
 ## Windows capture submission batching, 2026-12-20
 

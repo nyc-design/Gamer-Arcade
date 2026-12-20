@@ -28,6 +28,38 @@ systemd then ends the emulator with the script, because both are in the command'
 
 from gamer_lib import *
 
+# IMPLEMENTED: check_launch_exit
+def check_launch_exit(exit_code: int, started: float) -> None:
+    """Report a failed game even if its wrapper succeeded. `exit_code` comes from the wrapper and `started` limits the journal search to this launch."""
+    # Report a direct crash without depending on the system journal.
+    if exit_code < 0:
+        fail("the game was terminated by a signal", exit_code=exit_code, signal=-exit_code)
+
+    # Match only crash reports from this command's service in this boot. Never forward journal text.
+    command = os.environ.get("GAMER_COMMAND_ID")
+    if not command:
+        return
+    unit_field = "COREDUMP_USER_UNIT" if os.geteuid() else "COREDUMP_UNIT"
+    query = ["journalctl", "--boot", "--no-pager", "--quiet", "--output=json", "--output-fields=COREDUMP_SIGNAL",
+             "--lines=1", f"--since=@{started:.6f}", "MESSAGE_ID=fc2e22bc6ee647b6b90729ab34a250b1",
+             f"{unit_field}=gamer-{command}.service"]
+
+    # Allow bounded time for the crash report to arrive after the wrapper exits. Keep an unavailable check distinct from a clean exit.
+    deadline = time.monotonic() + 1
+    try:
+        while True:
+            report = run(*query, timeout=2)
+            if report.stdout.strip():
+                signal = int(json.loads(report.stdout)["COREDUMP_SIGNAL"])
+                fail("a process in the game launch crashed", signal=signal, exit_code=exit_code)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(remaining, 0.25))
+    except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError):
+        fail("could not verify the game exit in the journal", exit_code=exit_code)
+
+
 values, current = parameters(), session()
 
 # The preloaded library that draws the appearance in an emulator that presents with OpenGL (opengl-shader/).
@@ -61,6 +93,7 @@ if appearance:
         environment["ENABLE_GAMER_VULKAN_SHADER"] = "1"
 
 mark("progress", stage="launching")
+started = time.time()
 try:
     emulator = subprocess.Popen([fill(current, part) for part in values["argv"]], cwd=fill(current, values.get("directory", "{work}")), env=environment)
 except OSError as error:
@@ -68,5 +101,9 @@ except OSError as error:
 (current.work / "emulator.json").write_text(json.dumps({"pid": emulator.pid}))
 mark("progress", stage="running", pid=emulator.pid)
 
-exit_code = emulator.wait()
+try:
+    exit_code = emulator.wait()
+finally:
+    (current.work / "emulator.json").unlink(missing_ok=True)
+check_launch_exit(exit_code, started)
 mark("result", status="exited", exit_code=exit_code)
