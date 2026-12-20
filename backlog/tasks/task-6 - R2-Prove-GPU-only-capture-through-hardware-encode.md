@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T00:04:42Z'
+updated_date: '2026-12-20T00:21:23Z'
 labels:
   - release
 dependencies: []
@@ -40,6 +40,8 @@ Trace Windows capture buffers from guest export through host import, conversion 
 Windows will match shared allocations by adapter and resource identity. Track the actual submitting queue for each external ownership release, not the device that allocated the buffer. Use a shared timeline fence and carry direct video requests only for targets registered to an encode context. Require completion through the existing VA synchronization call and hold each output until the encoder releases it. Verify the two protocol headers agree before building either component.
 
 For the user’s Windows latency priority, compare the existing adaptive setting on moving gameplay and 60 and 120 Hz Vulkan controls. Reuse video processor setup within the existing tracked surface lifetime. Preserve the source fence, explicit conversion settings and hardware-only checks. Retain only improvements that survive live comparison.
+
+Keep Media Foundation. Remove redundant GL context activations on completion polls while preserving timer, timeout, feedback, and fence ordering. Reuse validated conversion and adapter state without skipping GPU waits. Test the Windows renderer independently and compare the same Eden capture-to-send window when the PC is confirmed idle.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
