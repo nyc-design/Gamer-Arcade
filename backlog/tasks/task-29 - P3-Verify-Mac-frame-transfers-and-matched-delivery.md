@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-29-mac-frame-transfer'
 created_date: '2026-12-19T01:12:26Z'
-updated_date: '2026-12-19T23:53:23Z'
+updated_date: '2026-12-20T04:36:25Z'
 labels:
   - performance
 dependencies: []
@@ -61,6 +61,8 @@ The user prioritized fixing Mac latency with minimal overhead. No custom streami
 The user requested merging the verified Mac capture and latency fixes to main. PR 84 covers the branch through cb4b0dd. Merging the fixes does not certify matched native delivery.
 
 PR 84 merged through GitHub at 30f3b21 on December 19, 2026 at the user’s request. Verified that origin/main contains cb4b0dd and the tree matches it. All 49 matrix tests, V-NOC and diff checks passed locally. No PR checks were configured for these paths. The closest published Apple M4 1440p HEVC standalone test in Sunshine issue 5814 reports 5.0 ms per frame with low-latency rate control disabled. This is comparable only to the observed 5.01 ms VideoToolbox submission-to-callback median, not the 8.58 ms capture-to-send median. No matched native stream has been established. Keep criterion 2 open.
+
+The M4 native local control completed with the display awake at 120 Hz. The signed mGBA 0.11-9234 build used Apple GPU OpenGL and application-only capture. Over seconds 31–91 the core advanced 3,594 frames (59.90 fps). The earlier guest local and streamed controls advanced 3,565 (59.42 fps) and 3,580 (59.67 fps) respectively. All four game RGB checkpoints matched the native run in both guest cases. These are single normal-speed core counters, not presentation or receipt rates, and are not a matched streaming comparison. Criterion 2 stays open. The Mac is released. Do not run another benchmark without fresh confirmation.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
