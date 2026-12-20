@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-vulkan-pacing'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-20T21:04:51Z'
+updated_date: '2026-12-20T21:37:26Z'
 labels:
   - performance
 dependencies: []
@@ -62,6 +62,8 @@ PR #95 merged and verified on origin/main at 1dd084d. The crash fix and capped c
 December 20 follow-up requested by the user: fix the Vulkan slowdown, not just shader overhead. The earlier wide-layout M4 guest captures with the pre-PR #95 runtime already show 95% at 28 FPS during movement and 97% at 29 FPS without the effect. They are historical observations, not matched benchmarks. The earlier sub-10 ms mGBA result covered capture to send only, not input to display. Do not claim either full-speed Vulkan or end-to-end latency parity.
 
 The user authorized targeted guest tests on the idle M4. Continue the throughput follow-up from 1dd084d on task-30-vulkan-pacing. Do not stream the display.
+
+The M4 private scheduling control restored 99.83% speed, 29.92 FPS and 2.25 ms median reported frame work during a moving unshaded Vulkan minute with VSync still on at 60 Hz. Stock Wayland vkcube FIFO improved from 50.04 to 59.98 FPS. A separate uncapped moving Vulkan minute averaged 82.38 FPS at 275.35% on the original clock. The unified image patch is pushed at be9e748 on task-30-vulkan-pacing. See docs/arcade-status.md. The build recipe and timing regression still need packaged arm64 verification. Linux passed 14 image tests, the patch dry run, shell and simulated pacing checks, V-NOC and diff checks. The original Docker stage hit a stale mirror package. Mac Development disconnected during build validation. Check the guarded guest shutdown before reserving any more time. No stream or end-to-end latency claim.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
