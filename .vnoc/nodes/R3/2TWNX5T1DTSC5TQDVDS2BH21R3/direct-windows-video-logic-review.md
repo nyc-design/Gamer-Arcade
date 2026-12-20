@@ -35,6 +35,17 @@ The user approved preparing a Windows frame trace on December 20, 2026. The chec
 - [ ] Use the Windows performance counter for [producer submissions] and [direct video events]. Save the capture identity before releasing the pending slot and pass the identity to the [encoder job]. Record output collection, polling and feedback independently of texture retirement.
 - [ ] In [check_frames()], keep the lifetime checks and match the [timing report] by frame ID. Require complete, ordered measurements for timed submissions. Do not treat a host observation as a GPU timestamp or subtract guest timestamps from the Windows clock.
 
+The December 20 trace found that the guest repeatedly attached the same three buffers. The proposed change keeps the guest attachment alive, not the picture or permission to read it. These checks approve logic, not a speed claim.
+
+- [ ] When the guest imports another DMA-BUF descriptor, let the kernel identify the buffer. In `virgl_drm_winsys_resource_create_handle`, return the saved memory type on a handle match. Keep the new descriptor's plane, stride, offset and modifier for the [import checks]. Never match by descriptor number.
+- [ ] In [virgl_process_encode_target()], retain a reference to the source hardware resource only after obtaining the conversion fence. Use one reference per existing encoder ring slot. A rejected request or failed flush must leave the slot unchanged.
+- [ ] Release the previous reference on slot replacement and all remaining references in `virgl_video_destroy_codec`. Keep the [source wait], [conversion fence] and coded buffer wait for every picture. Never reuse an old surface, texture or fence in place of the new request.
+- [ ] In [check_protocol()], exercise repeated and recycled descriptors, invalid layouts, a failed submission, ring wrap and teardown. Require fewer attachments and type requests in a new [timing report]. Compare capture to send separately without timing instrumentation.
+
+[import checks]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L90
+[source wait]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L518
+[conversion fence]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L259
+
 The direct path covers the observable operations from capture through encoder submission. The hardware encoder's internal operations are not visible at that boundary. Test readbacks must stay outside the stream.
 
 [Windows renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L259
