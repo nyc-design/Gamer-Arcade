@@ -35,6 +35,26 @@ The user approved preparing a Windows frame trace on December 20, 2026. The chec
 - [ ] Use the Windows performance counter for [producer submissions] and [direct video events]. Save the capture identity before releasing the pending slot and pass the identity to the [encoder job]. Record output collection, polling and feedback independently of texture retirement.
 - [ ] In [check_frames()], keep the lifetime checks and match the [timing report] by frame ID. Require complete, ordered measurements for timed submissions. Do not treat a host observation as a GPU timestamp or subtract guest timestamps from the Windows clock.
 
+### Proposed Windows conversion check, December 20, 2026
+
+A slow picture can wait for the GPU, or the GPU can finish before QEMU checks the result. These checks approve the measurement logic only. The observer cannot release a frame. Compare the trace with the observer off because sampling can affect timing. Remove the temporary observer after choosing which delay to address.
+
+- [ ] After the existing device checks, [start one observer] only for an explicitly requested timing trial. Keep the ordinary timing trace available as a control.
+- [ ] After the GPU commands are flushed, [offer the frame ID and Windows timestamp] without waiting. Count missed observations rather than delaying the stream.
+- [ ] Have the [independent reader] check the conversion fence immediately and then at roughly one millisecond intervals. Record actual read times. Do not treat device removal, a timeout or a late first check as evidence of slow GPU work.
+- [ ] Time the [normal renderer check] separately from the existing source release log. Match both readings to the same frame in the [timing report]. Keep all release, encoder and timer checks unchanged.
+- [ ] At shutdown, [stop the observer] before releasing the fence. Count cancelled and missing observations in the results. Test shutdown during a read and during a wait.
+
+For every delay of at least 10 ms from flush return to the renderer's successful nonblocking read, compare conservative bounds. If the independent reader still saw an unfinished fence at least 70% into the delay, investigate the producer and conversion commands. If the reader confirmed completion before the first 30% elapsed, investigate why the renderer checked late. For example, confirmation after 2 ms and a renderer check starting after 12 ms establish at least 10 ms of detection delay. Report all other cases as inconclusive. Separate held pictures from new writes. These readings cannot measure GPU execution time alone.
+
+[start one observer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-observe-conversion-completion.patch.in#L21
+[offer the frame ID and Windows timestamp]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-observe-conversion-completion.patch.in#L30
+[independent reader]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-observe-conversion-completion.patch.in#L7
+[normal renderer check]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-observe-conversion-completion.patch.in#L58
+[stop the observer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-observe-conversion-completion.patch.in#L39
+
+### Guest capture buffer reuse
+
 The December 20, 2026 [Windows comparison](../../../../docs/arcade-status.md#windows-guest-capture-buffer-reuse-2026-12-20) rejected retaining extra encoder references. The guest must still recognize a buffer that is already live.
 
 - [x] When the guest imports another DMA-BUF descriptor, let the kernel identify the buffer. In [virgl_drm_winsys_resource_create_handle()], return the saved memory type on a handle match. Keep the new descriptor's plane, stride, offset and modifier for the [import checks]. Never match by descriptor number.
