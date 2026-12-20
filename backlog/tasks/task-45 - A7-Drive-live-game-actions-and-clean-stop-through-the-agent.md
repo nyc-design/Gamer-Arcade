@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:39Z'
-updated_date: '2026-12-20T07:22:35Z'
+updated_date: '2026-12-20T07:41:44Z'
 labels:
   - session
 dependencies: []
@@ -39,4 +39,6 @@ Exercise signed controls on the shared guest. Route a confirmation to the user t
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. Guest captures exist. Complete agent-driven actions are unverified.
+
+At 3404adb, signed pad changes delivered remapped press and release events. The Vulkan shader changed live. Stop reported a new game window and a player-directed shortcut closed it. Both launch and stop reported exit without cancellation. The original recorder reported success for a two-frame HEVC file. Testing a packet container change in the shared image.
 <!-- SECTION:NOTES:END -->
