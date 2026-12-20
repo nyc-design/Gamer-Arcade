@@ -1,11 +1,11 @@
 ---
 id: TASK-44
 title: 'A6: Keep session state safe through faults and retries'
-status: In Review
+status: Done
 assignee:
   - '@task-45-session-actions'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-20T07:58:48Z'
+updated_date: '2026-12-20T07:59:38Z'
 labels:
   - session
 dependencies: []
@@ -56,6 +56,8 @@ Imported from c658f10: Partial. The session suite covers agent restart and launc
 At 3404adb, the signed expired action was refused. Two concurrent mounts with separate mock roots wrote the same relative name. Only the healthy mount flushed during the outage. Retry restored the original bytes. The second session could not take a screenshot or change the active game mapping. This does not add multi-VM scheduling.
 
 Branch task-45-session-actions is pushed at 991b253. After a clean unmount the M4 VM shut down with a signed test command active. The replacement VM boot ID differed, the previous command reported lost without an exit code and the remount read the recovered bytes. These checks used the 21-recovery3 procedures at 3404adb and mock services. All 94 local tests and V-NOC passed. Waiting on the shared PR slot with draft #85.
+
+Merged through PR #88 and verified on origin/main at ee90c9c.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
