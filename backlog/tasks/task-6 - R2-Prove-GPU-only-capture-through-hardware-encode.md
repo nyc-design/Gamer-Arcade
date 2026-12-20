@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-20T09:47:16Z'
+updated_date: '2026-12-20T10:42:55Z'
 labels:
   - release
 dependencies: []
@@ -52,6 +52,8 @@ Reduce Windows capture submission overhead inside renderer patch 0023. Batch the
 Keep the existing direct conversion submission and all waits. Use the video buffer’s resource accessor in Mesa 0012 instead of creating and deleting an unused virgl sampler for each VA import. Exercise the real guest encoder command, missing resources, staging rejection and fence handling. Verify the isolated g11 combination without publishing release assets. Require fresh idle confirmation before measuring.
 
 Add opt-in Windows timing to the existing direct video trace. Correlate conversion, submission, encoder output and polling by frame on the Windows performance counter. Test frame reuse and missing or inconsistent timestamps before any hardware comparison. Keep imports, pacing, synchronization and Media Foundation behavior unchanged until measurements identify the expensive wait. The Windows PC is reserved by another agent.
+
+Use the timed run to separate repeated guest attachments from actual graphics imports. Reconcile the draft with the g11 patch series under a fresh unpublished identifier. Prepare bounded guest buffer reuse for review, with the conversion and encoder completion checks unchanged. Require a new idle confirmation before measuring a candidate.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -108,6 +110,8 @@ At e284085 the direct command reads the imported RGB plane without creating a GL
 Rejected the e284085 sampler change and pushed 1544ffe. The observed median advantage reversed across the 45 shared QEMU-only seconds. The candidate p95 was worse in both comparisons. The retained 75f9522 event baseline measures 15.29 ms median from capture to send in seconds 30–90. This is not controller-to-display latency. The guest loaded the expected VA driver with matched RAM, runtime, scoped Vulkan driver and save. The 2400×1504 HEVC recording changed in 44 of 89 samples. All 6,505 transfers reconciled with no conversion rejection or reported CPU fallback. Three setup attempts ended before timing and their disks remain intact. The successful trial passed guarded cleanup. See docs/arcade-status.md for timing coverage and exclusions. Mesa patch 0012 and the Windows runtime inputs match 865e012 again. The g12-r2d recipe is unpublished. Local direct video, image and V-NOC checks passed. The PC is released. Require fresh idle confirmation for another comparison.
 
 At b5fe6cf, renderer patch 0026 and the direct video checker correlate Vulkan producer release, D3D11 conversion, encoder input, output, polling and feedback on one Windows counter. The trace distinguishes shared image imports from attachments and type requests. CI 50609011826 passed without publication. Both archive checksums and all seven changed renderer sources matched the local replay. The direct protocol, sanitizer build, nine trace tests, wake regression, lock and V-NOC passed. The Windows PC is reserved by another agent and was not accessed. No performance claim follows from the trace build. See ae0f57e for the remaining hardware comparison.
+
+The b5fe6cf trace with the original edc9eda VA driver reconciled all 4,691 transfers. Three sources accounted for 4,688 further attachments and type requests each and no repeated GL imports. On 3,215 fresh producer releases the median wait to the renderer was 3.127 ms. The probe exited before the requested sample finished. This is diagnostic evidence only, not a new performance result. QEMU stopped and the disk was retained. The PC is released.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
