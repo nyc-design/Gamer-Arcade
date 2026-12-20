@@ -3,9 +3,9 @@ id: TASK-55
 title: 'A17: Apply shaders to the actual OpenGL game texture'
 status: In Progress
 assignee:
-  - '@task-9-game-shaders'
+  - '@task-9-dual-screens'
 created_date: '2026-12-19T01:12:49Z'
-updated_date: '2026-12-20T08:55:14Z'
+updated_date: '2026-12-20T08:58:24Z'
 labels:
   - session
 dependencies: []
@@ -38,6 +38,8 @@ The hook can acknowledge a preset while modifying the wrong region of a window.
 
 <!-- SECTION:PLAN:BEGIN -->
 Follow OpenGL picture selection and resize handling through the real texture. Reuse successful tint checks, including the mGBA development build. Fix shared defects and verify changed paths.
+
+Use the M4 guest and the verified libraries merged in PR 89. Check missing Azahar OpenGL and Vulkan layouts with a restored game, and test melonDS OpenGL in separate windows. Verify pixels per screen before and after changing presets and resizing. Fix shared defects only. Do not stream or benchmark.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
