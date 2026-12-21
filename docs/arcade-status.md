@@ -4,6 +4,12 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Headless package compatibility, 2026-12-21
+
+The arm64 build of the [headless patch](#headless-refresh-pacing-2026-12-20) used the Arch `0.16.0-2` recipe and produced `aquamarine 0.16.0-2.1` as a `.pkg.tar.xz` archive. The newer package requires `libdisplay-info.so.4`. Upgrading that library alone left the g11 Venus driver unable to find `libdisplay-info.so.3`. The published g11 amd64 and 32-bit Venus packages also reference version 3. The image builds the original version 3 library separately rather than redirecting requests to version 4.
+
+In disposable copies of both g10 and g11 arm64 containers, all 38 Aquamarine package files were present. With both library versions installed, `gamer` loaded Aquamarine, Venus and Mesa EGL and ran `Hyprland --version` with immediate symbol resolution. The package also installed and loaded when rebuilt against the original version 3 dependencies. These checks used the recipe and existing container images, not a full disk build or gameplay with the packaged library. They did not test amd64 execution.
+
 ## Headless refresh pacing, 2026-12-20
 
 TASK-30 isolated a shared timing issue in Aquamarine 0.16.0 on the M4. On a 60 Hz headless output, Hyprland 0.57.2 can request the next frame while the current frame callback is running. Aquamarine used the actual wake-up time for that request and restored the intended deadline too late. The [headless patch](research/patches/aquamarine/0001-headless-frame-deadline.patch) sets the deadline before notifying listeners. Idle outputs and timers that missed a full interval restart from the current time. No application settings or physical outputs change.
