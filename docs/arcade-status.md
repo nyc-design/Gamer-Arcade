@@ -1,8 +1,61 @@
-# Arcade evidence log · 2026-12-20
+# Arcade evidence log · 2026-12-21
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-draw5` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Headless package compatibility, 2026-12-21
+
+The arm64 build of the [headless patch](#headless-refresh-pacing-2026-12-20) used the Arch `0.16.0-2` recipe and produced `aquamarine 0.16.0-2.1` as a `.pkg.tar.xz` archive. The newer package requires `libdisplay-info.so.4`. Upgrading that library alone left the g11 Venus driver unable to find `libdisplay-info.so.3`. The published g11 amd64 and 32-bit Venus packages also reference version 3. The image builds the original version 3 library separately rather than redirecting requests to version 4.
+
+In disposable copies of both g10 and g11 arm64 containers, all 38 Aquamarine package files were present. With both library versions installed, `gamer` loaded Aquamarine, Venus and Mesa EGL and ran `Hyprland --version` with immediate symbol resolution. The package also installed and loaded when rebuilt against the original version 3 dependencies. These container checks did not test amd64 execution.
+
+**Packaged M4 gameplay.** A fresh guest used image `57ff2d7` and Mac runtime `daaec07`. The guest compositor loaded the complete arm64 Aquamarine library `1ae74c88aa80` from package `cfe9c2ec17a9` alongside both display libraries. The loader used a temporary library directory, not the earlier method override. The mapped libraries included Venus. This verified the staged package, not a newly assembled disk image.
+
+The [60 Hz regression](../scripts/research/guest-bench/headless-pace.sh) at `80730b8` passed at 59.94 FPS on a 2400×1504 headless output. On the same 1920×1280, 60 Hz game scene as the [baseline](#m4-allocator-lifetime-and-shader-cost-2026-12-20), Azahar Vulkan kept VSync enabled and the speed limit at 100%. After warm-up, all 60 unshaded readings averaged 99.83% speed and 29.92 FPS. The median reported frame work was 1.84 ms and the 95th percentile was 2.11 ms. The character moved and returned at both ends of the minute. The VM reported no stalls. The launcher needed cancellation after the stop timeout. The original save hash matched and the guard reclaimed the disk after flush, unmount and shutdown. This single local run did not measure streaming or input-to-display latency.
+
+## Headless refresh pacing, 2026-12-20
+
+TASK-30 isolated a shared timing issue in Aquamarine 0.16.0 on the M4. On a 60 Hz headless output, Hyprland 0.57.2 can request the next frame while the current frame callback is running. Aquamarine used the actual wake-up time for that request and restored the intended deadline too late. The [headless patch](research/patches/aquamarine/0001-headless-frame-deadline.patch) sets the deadline before notifying listeners. Idle outputs and timers that missed a full interval restart from the current time. No application settings or physical outputs change.
+
+The private arm64 control replaced only the scheduling method in the guest compositor. With image `57ff2d7`, Mac package `daaec07` and a 1920×1280 output, the same 1,200-frame Wayland `vkcube` FIFO run improved from 50.04 to 59.98 FPS. In separate traces, median presentation notification intervals fell from 20.35 to 16.63 ms. The 95th percentile fell from 23.44 to 21.85 ms, so some variation remains. Hyprland's alternate scheduler alone gave 50.05 FPS.
+
+With default VSync and a 100% speed limit, an unshaded Azahar Vulkan minute on the corrected clock averaged 99.83% speed and 29.92 FPS. Median reported frame work was 2.25 ms, compared with 17.43 ms in the earlier three-run baseline below. Movement and return were visible at both ends. A separate uncapped Vulkan minute on the original clock averaged 275.35% speed and 82.38 FPS with shorter button presses. Neither observation measures input-to-display latency or a streamed result.
+
+Use `sh scripts/research/guest-bench/headless-pace.sh 60` in an idle guest to check that FIFO stays near 60 FPS without forcing unlimited presentation. Retire the patch when the distribution library maintains the requested cadence under load and restores normal-speed VSync gameplay without the patch. The method control is not a packaged image test.
+
+## M4 allocator lifetime and shader cost, 2026-12-20
+
+**TASK-30.** Uncapped Azahar OpenGL aborted OmacVM during Metal allocator destruction, including with Metal validation enabled. The [driver patch](research/patches/omacvm-runtime/README.md#metal-command-allocator-lifetime) in `daaec07` keeps each recording's storage exclusive and paces submitted work. Exclusivity alone exhausted the Venus host memory budget. The clean arm64 package passed the pinned driver suites and signature checks. The [regression](../hosts/macos/test-allocator-lifetime.c) from `51b2a80` used eight allocators for eight recordings instead of one, then completed a queue wait signaled by the recording thread. All four modifier checks matched all 4,096 pixels each.
+
+The VM loaded the packaged OmacVM, KosmicKrisp `e30ba08875fc` and virglrenderer `209d60751a23`. Under uncapped OpenGL load one pool released 12,266 allocators with a peak of six live. No pool reported a ceiling wait or failure. The VM and graphics context survived. We excluded the uncapped series from timing because the faster movement sometimes entered a dialogue. We also excluded earlier runs on a different package.
+
+**Normal-speed comparison.** The M4 on AC used runner `ee90c9c`, image `57ff2d7`, Azahar 2127.1 and the preset from `c1f1265` at 1920×1280 and 60 Hz. Each configuration restored the same full save in a separate profile. The API indicator, Zink renderer log for OpenGL and mapped libraries confirmed the paths through Venus. The plain runs loaded neither hook. The disabled and active runs loaded the matching OpenGL `daa8ecce9abe` or Vulkan `a4119770403a` library. Only the active runs showed 240 scanline cycles on both panels.
+
+After a 30-second warm-up, each configuration ran three 60-second samples. Each sample repeated two left and two right inputs every four seconds. All 72 pictures from the first and last cycles matched the expected direction more closely than the opposite direction. This demonstrates movement and return, not equivalent input latency. The VM reported no stalls. Both shader mounts were removed, the original save hash matched, and the guard reclaimed the test disk after flush, unmount and shutdown.
+
+Each FPS value averages 60 rounded Azahar readings. The range is the minimum to maximum run mean. Speed is relative to the game's target, not native hardware. Work time is Azahar's frame statistic, not a GPU timer or input latency.
+
+| API and hook | Mean FPS by run | Median FPS | FPS range | Median speed | Median work by run (ms) | Median work (ms) |
+| --- | --- | ---: | --- | ---: | --- | ---: |
+| OpenGL, absent | 29.917, 29.917, 29.917 | 29.917 | 29.917–29.917 | 99.83% | 2.755, 2.745, 2.390 | 2.745 |
+| OpenGL, disabled | 29.917, 29.917, 29.900 | 29.917 | 29.900–29.917 | 99.82% | 2.835, 2.790, 2.825 | 2.825 |
+| OpenGL, active | 29.917, 29.917, 29.917 | 29.917 | 29.917–29.917 | 99.83% | 2.940, 2.630, 2.920 | 2.920 |
+| Vulkan, absent | 28.633, 28.633, 28.717 | 28.633 | 28.633–28.717 | 95.63% | 17.440, 17.430, 17.395 | 17.430 |
+| Vulkan, disabled | 28.717, 28.683, 28.667 | 28.683 | 28.667–28.717 | 95.83% | 17.405, 17.420, 17.430 | 17.420 |
+| Vulkan, active | 28.667, 28.550, 28.650 | 28.650 | 28.550–28.667 | 95.60% | 17.440, 17.515, 17.435 | 17.440 |
+
+The scanlines showed no consistent FPS loss against the plain controls. OpenGL stayed near the cap, so these readings cannot establish uncapped headroom. Vulkan ran about 4% below target even without the layer. No display stream, native comparison or input-to-display timing was performed.
+
+## Scanlines at native resolution, 2026-12-20
+
+For TASK-9, TASK-55 and TASK-57, the M4 used the [shared preset](session-tooling.md#scanlines-on-opengl-and-vulkan) from `c1f1265`. Both trials verified the same WebDAV shader and preset hashes. The private controller reused runner `ee90c9c` (`21-recovery3`), image `57ff2d7` and runtime `e292ed3`. These were guest captures, not `21-scanline1` matrix scores. Neither trial streamed or measured performance.
+
+**Eden Vulkan.** The old preset produced a gradient at 1920×1080. On the same restored station scene in `3726c5790d`, Eden mapped Venus and Vulkan layer `a4119770403a`. With the new preset, all 540 pairs of rows alternated in brightness before and after restoring the effect and during movement. Compared with the disabled picture, median channel gains were 1.00 and 0.75 on alternating rows. With the preset off, both row groups averaged 102.54. After resizing to 1280×800, all 360 pairs in the 720-row picture alternated. Both 40-row borders stayed black.
+
+**Azahar OpenGL.** The process mapped Gallium, Venus and hook `daa8ecce9abe`. Both panels of the restored game showed 240 cycles in the wide layout, including after movement. The rotated layout showed 400 and 320 cycles and black side borders. Both layouts lost their peaks when disabled and regained them when restored.
+
+On both APIs a missing preset failed and the next valid load succeeded. The applications needed cancellation after the stop timeout. Both sessions flushed, unmounted and shut down. The guard reclaimed both test disks and the original save hashes matched.
 
 ## First draw and layered rendering, 2026-12-19
 
@@ -24,6 +77,12 @@ The amd64 image at `1b09fd1` used the published g11 packages. All 111 Mesa provi
 On the 5800H, the signed boot procedure rejected the installed Vulkan implementation for a failed point or sample count. The VM powered off without publishing a descriptor or leaving a snapshot. A new launch with the separately configured manifest loaded only the verified AMD 25.8.1 Vulkan library and renderer `52fe127`. The 5,120 MiB guest reported `first_draw_verified`. Separate processes passed the original no-clear point, all 24 untouched neighbours, texel views, 15/16/17/31/32/33/513/1 samples and red then green. No guest libraries were replaced.
 
 `vkcube`, `glxgears` and mGBA `d1ffd5840` mapped the packaged drivers. Each presented moving 2400×1504 HEVC over Wayland DMA-BUF with one additional VA-API open and no reported CPU path. QEMU used the video engine. Both control rows passed. At teardown `glxgears` returned 1. The guest journal showed no crash or GPU reset. mGBA restored the [Windows save](#mgba-gameplay-on-windows-2026-12-19). Continue, gameplay, movement, return, the menu and dismissal matched all six unshaded reference pictures exactly. Decoded frames distinguished Continue, gameplay and movement. The interactive row remains unscored. These checks did not exercise the separate PR 90 shader change or establish Eden compatibility.
+
+## Hidden screens in a Vulkan texture, 2026-12-20
+
+The TASK-57 regression test uses one 256×386 texture with two 256×192 screens. Only the lower screen is visible. Before the fix, the Vulkan layer kept trying to measure the upper screen and used 256×192 for both. At `558dcd5`, the [measurement order](vulkan-shader.md#size-and-turn-of-each-screen) let the lower screen take its 800×600 display size while the upper screen retained its default size.
+
+All nine Vulkan release tests passed locally. This is a test of screen selection and placement, not a hardware or timing result. The Azahar Vulkan trial used separate textures and the melonDS trial used OpenGL. Neither exercises this Vulkan case.
 
 ## Output resize placement, 2026-12-20
 
