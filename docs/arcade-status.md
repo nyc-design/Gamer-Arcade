@@ -92,6 +92,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows paired conversion signals, 2026-12-21
+
+**Windows host capture to send measured 12.42 ms median and 24.94 ms p95** over 2,072 timed pictures in seconds 30–90. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50725852517) at `004a5ee` issued both fence signals with the early GPU conversion. The 2400×1504 HEVC stream kept 60 Hz output, the same save and normal pacing. Across 30 shared seconds with only QEMU in nearby GPU samples, the median was 12.17 ms versus 12.86 ms for `38f3945`. The session was unmatched. Only seven of 1,805 pictures with positive queue time in the full primary window took less than 10 ms.
+
+The run verified both loaded modules and one native event registration without fallback. All 7,301 GPU transfers reconciled. Of 6,133 conversions, 5,606 used work prepared at producer release. Another 1,168 pictures reused a held conversion. The probe timed 7,268 of 7,300 pictures without mismatches. The decoded recording changed in 33 of 100 samples. The storage guard reclaimed the disk.
+
+The transform reported a target of 17,326,000 bit/s. About 70% of the recording consisted of HEVC filler despite the guest disabling bit stuffing. The renderer passed that padding through to the guest along with the coded picture. This observation motivated `0030`. It does not establish the latency cost of the padding.
+
 ## Windows conversion at producer release, 2026-12-21
 
 The opt-in [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50722928205) at `38f3945` started the GPU blit after queuing the Vulkan signal. The guest still submitted the VA request and waited for conversion. Of 5,475 conversions, 5,066 matched a picture prepared before the VA request. Another 1,341 pictures reused retired samples' pixels. All 6,816 transfers reconciled. No source signal failed and no CPU path was reported. The probe timed 5,653 of 6,813 pictures without mismatches. The recording changed in 39 of 94 samples. The guard reclaimed the disk.

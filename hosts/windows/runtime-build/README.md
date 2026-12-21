@@ -67,6 +67,13 @@ The compiled test covers busy slots, changes in dimensions, release and color,
 teardown and failure to signal. Remove the trial if it adds stalls or does not
 shorten the wait for new pictures. Do not enable it for distribution.
 
+Windows renderer patch `0030` honors VA's request to disable HEVC bit stuffing.
+Media Foundation can still append filler to a picture. Sending that padding
+costs bandwidth and can delay the last packet. The renderer shortens only the
+reported byte count for a recognized trailing type 38 unit. The compiled
+feedback test checks malformed tails and requests that keep padding. Remove
+this patch when hardware output already respects that request.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run

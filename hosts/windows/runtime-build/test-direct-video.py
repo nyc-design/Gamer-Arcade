@@ -110,6 +110,7 @@ static void complete(struct virgl_video_codec *owner, struct virgl_video_dma_buf
     assert(!g_encode_jobs.lock && owner == &codec && activations == 1);
     assert(g_encode_jobs.completed_seq == callbacks);
     assert(count == (callbacks == 0 ? 1 : 0));
+    assert(sizes[0] == (callbacks == 0 ? 7 : 0));
     callbacks++;
 }
 struct callbacks { void (*encode_completed)(struct virgl_video_codec *, struct virgl_video_dma_buf *,
@@ -117,11 +118,26 @@ struct callbacks { void (*encode_completed)(struct virgl_video_codec *, struct v
 static struct { struct callbacks *callbacks; } g_vid = {&hooks};
 ''' + encoder[poll:encoder.index('\n}', poll) + 2] + r'''
 int main(void) {
+    const uint8_t padded[] = {0,0,0,1,2,1,0x80, 0,0,0,1,0x4c,1,0xff,0xff,0x80};
+    assert(gamer_coded_size(padded, sizeof(padded), true) == 7);
+    assert(gamer_coded_size(padded, sizeof(padded), false) == sizeof(padded));
+    for (unsigned size = 0; size < sizeof(padded); size++)
+        assert(gamer_coded_size(padded, size, true) == size);
+    for (unsigned index = 7; index < sizeof(padded); index++) {
+        uint8_t damaged[sizeof(padded)];
+        memcpy(damaged, padded, sizeof(padded));
+        damaged[index] ^= 1;
+        assert(gamer_coded_size(damaged, sizeof(damaged), true) == sizeof(damaged));
+    }
+    const uint8_t escaped[] = {0,0,0,1,2,1,0x80, 0,0,3,0,1,0x4c,1,0xff,0x80};
+    assert(gamer_coded_size(escaped, sizeof(escaped), true) == sizeof(escaped));
     g_encode_jobs.initialized = true;
     g_encode_jobs.count = 2;
     g_encode_jobs.frequency.QuadPart = 1000;
     *gamer_job_at(0) = (struct gamer_encode_job){.seq=1, .codec=&codec, .state=GAMER_JOB_IN_MFT,
+        .coded=malloc(sizeof(padded)), .coded_size=sizeof(padded), .omit_hevc_filler=true,
         .trace_frame=48, .encode_start={20}, .enqueued={30}, .queued_at={40}, .output_event={50}, .output_ready={60}};
+    memcpy(gamer_job_at(0)->coded, padded, sizeof(padded));
     *gamer_job_at(1) = (struct gamer_encode_job){.seq=2, .codec=&codec, .state=GAMER_JOB_FAILED};
     virgl_video_encode_poll(prepare);
     assert(!activations && !callbacks && !g_encode_jobs.completed_seq);

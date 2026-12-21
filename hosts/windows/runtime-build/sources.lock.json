@@ -283,6 +283,10 @@
       {
         "file": "patches/virglrenderer/0029-overlap-video-with-guest-notification.patch",
         "sha256": "520e27fd954aade4bd03995c68f53ec38de9e7e35d6386bef6ddfc3d9ae385f1"
+      },
+      {
+        "file": "patches/virglrenderer/0030-honor-hevc-no-stuffing.patch",
+        "sha256": "6ebb315b077e062235aff724cc1bd598fd63d8f839273fb811b257d92a34a1ec"
       }
     ]
   }
