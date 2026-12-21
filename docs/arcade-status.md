@@ -151,6 +151,18 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows with the main display clock, 2026-12-21
+
+**Windows host capture to send measured 11.58 ms median and 26.35 ms p95** across 1,867 timed pictures in seconds 30–90. This was an unmatched gameplay test, not a controller-to-display measurement. The probe timed 7,252 of 7,391 pictures. All 7,392 renderer transfers reconciled. The recording changed in 33 of 102 samples.
+
+The task branch merged `53a6e2d` at `282ab80`. The Windows runtime sources match `34dc0d7`. The private direct-video guest used the verified amd64 Aquamarine and display library from image 36 over session WebDAV. The compositor mapped both libraries and Venus. The [60 Hz FIFO regression](../scripts/research/guest-bench/headless-pace.sh) passed at 59.48 FPS in an isolated run. That run's stream probe exited before launch. The next attempt stopped at the disk space guard. Both state disks were retained. Lossless compression of earlier padded recordings restored headroom without changing their SHA-256 digests.
+
+The successful run kept early GPU conversion, the same save, normal pacing and 2400×1504 HEVC at 60 Hz. Over 154 shared seconds with only QEMU in nearby GPU samples, the median fell from 12.27 to 11.79 ms compared with the [earlier timing control](#windows-inline-conversion-timing-2026-12-21). The p95 fell from 20.20 to 19.33 ms. These comparisons do not validate a packaged branch image.
+
+With the same clock and early conversion, the [retained-buffer driver](#windows-guest-capture-buffer-reuse-2026-12-20) at `70551ed` reduced repeated attachments from 7,389 to 60. The primary window measured 11.40 ms median and 24.22 ms p95 over 2,007 timed pictures. But across 85 shared seconds, the median changed from 11.85 to 11.83 ms and p95 rose from 17.10 to 17.35 ms. Among pictures with positive queue time in the primary window, the median rose from 11.87 to 11.98 ms. Keep the current driver without extra references. The probe timed 6,836 of 7,119 pictures. All 7,121 transfers reconciled and 37 of 98 samples changed.
+
+Both gameplay runs verified the loaded graphics modules and the VA driver. Wayland DMA-BUF reported no CPU path. Neither run rejected a conversion or fell back to timer polling. The guard reclaimed both disks.
+
 ## Windows compositor completion, 2026-12-21
 
 A private guest trace on `34dc0d7` measured 112 DMA-BUF exports by the capture thread in four seconds. All 112 fences were immediately readable. Export through poll took 16.5 microseconds at the median. The implicit wait must stay in place for pending writes. A second trace included the compositor. In 62 windows matched by guest timestamps, the compositor submission thread spent a median 2.62 ms in poll before capture delivery. That interval includes guest scheduling and does not measure GPU execution alone.
