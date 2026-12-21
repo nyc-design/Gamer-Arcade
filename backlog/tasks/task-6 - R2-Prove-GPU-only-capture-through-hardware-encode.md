@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T01:59:34Z'
+updated_date: '2026-12-21T02:09:14Z'
 labels:
   - release
 dependencies: []
@@ -140,6 +140,8 @@ December 20: 2198133 in draft PR 85 removes the e97fdcc scheduling patch, test a
 Rechecked existing b5fe6cf diagnostic traces without a new stream. In seconds 30–90, the median interval from conversion submission to observed completion was longer on the second read in 101 and 83 same-picture pairs, by about 0.20 ms in each recording. A new Vulkan write is not required for the delay. Draft PR 85 at 7701ec4 adds a proposed temporary observation flow to the direct Windows video Logic Review and an inactive renderer patch template. Lock unchanged at 63. The template applies without fuzz and all review links were verified. Await agreement on the observer before implementing. No Windows bench or production change.
 
 December 20, 2026: The temporary Windows conversion observer at fcd69d2 found 79 late fences, ten late checks and one inconclusive result in 90 long waits. Of 79 late fences, 22 read held pictures and 73 occurred in seconds 90–150. Only two long waits occurred in seconds 30–90 and both were late checks. The probe timed only 794 of 7,424 control pictures. The observed session ended early and failed its final guest encoder check, so it remains invalid. The Windows host capture-to-send control stays at 15.28 ms median / 33.63 ms p95. See docs/arcade-status.md, Windows conversion completion. The build and worker checks passed with publication skipped. At db81abb the temporary patch, lock, README and tests were restored to 2198133. Both direct-video test configurations, nine trace tests, completion wake, lock and V-NOC passed locally. The PC was released, private services stopped and invalid session preserved. Keep the publication gate. No gameplay or latency acceptance change.
+
+December 21, 2026: f192286 implements held-picture reuse in Windows renderer patch 0027. The lock, runtime README, trace checks, Logic Review, agent guidance and status page are updated. An identical held picture can avoid a GPU conversion only in its retired texture. Three compiled fixture submissions used one blit, three source waits and six signals. The ten trace cases, ordinary and sanitized direct-video checks, GPU wake, lock and V-NOC passed. CI 50711769903 built the worker and renderer without publishing. The two changed sources match the tested replay, and only the renderer DLL differs in the binary archive. The Windows PC remains released. A live trial needs idle confirmation and must verify reuse, motion, timing coverage and latency. Keep the same control and Mesa release gate.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
