@@ -1,0 +1,50 @@
+--- a/src/venus/vkr_video_submit.h
++++ b/src/venus/vkr_video_submit.h
+@@ -77,27 +77,35 @@
+       }
+       next[index] = image->value + 1;
+    }
+-   if (wait_count) {
+-      VkTimelineSemaphoreSubmitInfo timeline = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+-         .waitSemaphoreValueCount = wait_count, .pWaitSemaphoreValues = values};
+-      VkSubmitInfo before = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &timeline,
+-         .waitSemaphoreCount = wait_count, .pWaitSemaphores = waits, .pWaitDstStageMask = stages};
+-      result = vk->QueueSubmit(handle, 1, &before, VK_NULL_HANDLE);
++   VkTimelineSemaphoreSubmitInfo acquire = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
++      .waitSemaphoreValueCount = wait_count, .pWaitSemaphoreValues = values};
++   VkSubmitInfo before = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &acquire,
++      .waitSemaphoreCount = wait_count, .pWaitSemaphores = waits, .pWaitDstStageMask = stages};
++   VkTimelineSemaphoreSubmitInfo release = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
++      .signalSemaphoreValueCount = transfers->count, .pSignalSemaphoreValues = next};
++   VkSubmitInfo after = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &release,
++      .signalSemaphoreCount = transfers->count, .pSignalSemaphores = signals};
++
++   /* Venus sends each legacy batch separately. Keep its extension chain intact between the optional acquire and the final signal. */
++   if (transfers->count && batch->legacy && batch->legacy->submitCount == 1) {
++      VkSubmitInfo ordered[] = {before, batch->legacy->pSubmits[0], after};
++      const unsigned first = wait_count ? 0 : 1;
++      result = vk->QueueSubmit(handle, 3 - first, &ordered[first], fence);
++      goto done;
+    }
+ 
++   /* Keep the original calls for Submit2 and other batch counts. Never retry a failed submission. */
++   if (wait_count)
++      result = vk->QueueSubmit(handle, 1, &before, VK_NULL_HANDLE);
++
+    /* Signal the shared timeline after the producer releases the image without replacing guest waits, signals or the submission fence. */
+    if (result == VK_SUCCESS) {
+       VkFence original = transfers->count ? VK_NULL_HANDLE : fence;
+       result = batch->legacy ? vk->QueueSubmit(handle, batch->legacy->submitCount, batch->legacy->pSubmits, original)
+                              : vk->QueueSubmit2(handle, batch->modern->submitCount, batch->modern->pSubmits, original);
+    }
+-   if (result == VK_SUCCESS && transfers->count) {
+-      VkTimelineSemaphoreSubmitInfo timeline = {.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO,
+-         .signalSemaphoreValueCount = transfers->count, .pSignalSemaphoreValues = next};
+-      VkSubmitInfo after = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &timeline,
+-         .signalSemaphoreCount = transfers->count, .pSignalSemaphores = signals};
++   if (result == VK_SUCCESS && transfers->count)
+       result = vk->QueueSubmit(handle, 1, &after, fence);
+-   }
+ 
+ done:
+    /* Publish a new release value only after successful submission and invalidate the source on ambiguous ownership or submission failure. */

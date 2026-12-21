@@ -287,6 +287,10 @@
       {
         "file": "patches/virglrenderer/0030-honor-hevc-no-stuffing.patch",
         "sha256": "6ebb315b077e062235aff724cc1bd598fd63d8f839273fb811b257d92a34a1ec"
+      },
+      {
+        "file": "patches/virglrenderer/0031-group-video-queue-submissions.patch",
+        "sha256": "bbeb806ee549c4366dd5c94b6c71538daba09ac6e7692d3486fd80455c770c4b"
       }
     ]
   }

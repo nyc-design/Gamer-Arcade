@@ -563,6 +563,69 @@ int main(void) {
 }
 ''')
 
+    # A guest fence must cover the release, even when there was no previous reader.
+    start = submit.index('   VkTimelineSemaphoreSubmitInfo acquire =')
+    compile_and_run(host, r'''
+#include <assert.h>
+#include <stdbool.h>
+#include "venus/venus-protocol/vulkan_core.h"
+static unsigned calls, requests, fences;
+static bool fail;
+static VkSubmitInfo guest[2];
+static VkResult record(VkQueue handle, unsigned count, const VkSubmitInfo *records, VkFence fence) {
+    calls++;
+    assert(!fences);
+    for (unsigned index = 0; index < count; index++) {
+        const VkSubmitInfo *record = &records[index];
+        const VkTimelineSemaphoreSubmitInfo *timeline = record->pNext;
+        if (record->pNext == guest) {
+            assert(record->commandBufferCount == 1);
+            requests = requests * 10 + 2;
+        } else if (record->waitSemaphoreCount) {
+            assert(record->waitSemaphoreCount == 1 && timeline->waitSemaphoreValueCount == 1);
+            assert(record->pWaitDstStageMask[0] == VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+            assert(timeline->pWaitSemaphoreValues[0] == 7);
+            requests = requests * 10 + 1;
+        } else {
+            assert(record->signalSemaphoreCount == 1 && timeline->signalSemaphoreValueCount == 1);
+            assert(timeline->pSignalSemaphoreValues[0] == 8);
+            requests = requests * 10 + 3;
+        }
+    }
+    fences += fence != VK_NULL_HANDLE;
+    return fail ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+}
+static VkResult run(unsigned count, unsigned wait_count, unsigned images, bool modern) {
+    calls = requests = fences = 0;
+    struct { unsigned count; } transfer = {images}, *transfers = &transfer;
+    struct request { unsigned submitCount; VkSubmitInfo *pSubmits; } request = {count, guest};
+    struct { struct request *legacy, *modern; } input = {modern ? NULL : &request, &request}, *batch = &input;
+    struct { PFN_vkQueueSubmit QueueSubmit, QueueSubmit2; } driver = {record, record}, *vk = &driver;
+    VkQueue handle = VK_NULL_HANDLE;
+    VkFence fence = (VkFence)(uintptr_t)1;
+    VkSemaphore waits[1] = {0}, signals[1] = {0};
+    VkPipelineStageFlags stages[] = {VK_PIPELINE_STAGE_ALL_COMMANDS_BIT};
+    uint64_t values[] = {7}, next[] = {8};
+    VkResult result = VK_SUCCESS;
+''' + submit[start:submit.index('done:', start)] + r'''
+done:
+    assert(fences == 1);
+    return result;
+}
+int main(void) {
+    guest[0].pNext = guest;
+    guest[0].commandBufferCount = 1;
+    guest[1] = guest[0];
+    assert(run(1, 0, 0, false) == VK_SUCCESS && calls == 1 && requests == 2);
+    assert(run(1, 0, 1, false) == VK_SUCCESS && calls == 1 && requests == 23);
+    assert(run(1, 1, 1, false) == VK_SUCCESS && calls == 1 && requests == 123);
+    assert(run(2, 1, 1, false) == VK_SUCCESS && calls == 3 && requests == 1223);
+    assert(run(1, 1, 1, true) == VK_SUCCESS && calls == 3 && requests == 123);
+    fail = true;
+    assert(run(1, 1, 1, false) == VK_ERROR_DEVICE_LOST && calls == 1);
+}
+''')
+
 
 def compile_and_run(root: Path, program: str) -> None:
     """Compile and execute program with headers from root."""
