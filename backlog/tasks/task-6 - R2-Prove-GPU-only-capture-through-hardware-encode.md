@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T08:43:21Z'
+updated_date: '2026-12-21T08:58:19Z'
 labels:
   - release
 dependencies: []
@@ -90,6 +90,8 @@ With the corrected display clock, compare the earlier retained VA buffer variant
 Split the remaining producer wait at guest fence signaling, scheduler wake, compositor poll return, DMA-BUF delivery and VA submission on the corrected display clock. Use the measured interval to choose a synchronization improvement without removing waits. Keep the existing control, hardware path and release gate.
 
 Compare the existing QEMU virtio GPU host notifier with the same private guest trace and signed boot copy. Keep the renderer on the main thread and retain the completion event, fallback timer and fence checks. Check whether WHPX can deliver notifications without trapping into the renderer lock.
+
+In the isolated Windows event-loop trial only, connect the existing virtio GPU control-queue notifier to a WHPX notification port. Avoid emulating the CPU write to notify the GPU while preserving the QEMU main-thread handler. Test exact device matching, 16-bit notifications, unavailable API, failed registration and teardown. Keep the software notifier, every fence and timer and all production settings unchanged. Reject the trial if absolute latency fails to improve.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -194,6 +196,8 @@ The main image 36 AMD64 display library loaded with the private direct-video dri
 The Windows guest with the image 36 clock and renderer 34dc0d7 measured 11.58 ms median from host capture to send in seconds 30–90, over 1,867 timed pictures. All 7,392 transfers reconciled. Repeating with the 70551ed VA driver reduced reattachments from 7,389 to 60 but gave 11.825 ms versus 11.851 ms over 85 shared seconds. The p95 rose slightly. For pictures with a positive queue interval the primary median also rose. Do not restore the extra references. Both unmatched runs loaded the verified modules with Wayland DMA-BUF, hardware HEVC and no reported CPU transfer or fallback. The recordings changed in 33 of 102 and 37 of 98 samples. Both disks were reclaimed. The sub-10 ms target and controller-to-display measurement remain open.
 
 The corrected-clock guest trace found 43 matching compositor polls, with a median of 1.833 ms before the guest scheduler wake and 0.034 ms from wake to return. The nearest DMA fence signal preceded wake by 0.002 ms, but its identity was not recorded. The probe measured 12.246 ms median and 25.482 ms p95 over 2,009 timings in seconds 30–90. All 6,424 transfers reconciled. Both loaded modules matched and 44 of 88 samples changed. The guard reclaimed the disk. Keep the untraced control.
+
+The first private notifier mock lacked its test fixture and timed out before boot. With the fixture restored, the signed boot copy enabled ioeventfd only on virtio-vga-gl. The probe gave 11.659 ms median and 23.819 ms p95 over 1,630 timed pictures. All 7,615 transfers reconciled with no conversions rejected. Both modules matched, 25 of 105 decoded samples changed and the guard reclaimed the disk. The observed second VA ioctl fell from 447 to 14.5 microseconds, but the following gap rose to 1.53 ms. Keep the original control. A disposable empty WHPX partition successfully created and deleted a two-byte notification port twice.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
