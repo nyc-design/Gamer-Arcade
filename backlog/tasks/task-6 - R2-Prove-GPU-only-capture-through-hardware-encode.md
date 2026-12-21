@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T04:37:29Z'
+updated_date: '2026-12-21T04:52:25Z'
 labels:
   - release
 dependencies: []
@@ -160,6 +160,8 @@ At de4b745, two 2400×1504 HEVC sessions measured host capture to send at 13.48/
 The compositor-only trial did not improve both the queue and the tail, so retain default Gallium. At 38f3945, early conversion matched 5,066 requests out of 5,475 new conversions. The probe timed 5,653/6,813 pictures. All 6,816 lifetimes reconciled with no signal errors. The guard reclaimed the disk. In seconds 30–90, host capture to send measured 13.19/27.89 ms across 2,016 timed pictures. The median encode stage fell but queue time rose. The settings remain private and disabled by default.
 
 At 004a5ee both signals shared the early submission. Windows host capture to send measured 12.42 ms median and 24.94 ms p95 over 2,072 timed pictures in seconds 30–90. All 7,301 transfers reconciled. 5,606 of 6,133 conversions matched early work. The probe timed 7,268 of 7,300 pictures. The decoded recording changed in 33 of 100 samples. The run was unmatched. The guard reclaimed the disk. HEVC filler accounted for about 70% of recorded bytes even though VA requested no bit stuffing.
+
+At 34dc0d7 the paced Windows stream measured 12.06 ms median and 24.72 ms p95 from capture to send over 2,038 timed pictures in seconds 30–90. The median time outside queue and encode dropped from 1.21 to 0.18 ms. The whole run timed 6,705 of 6,736 pictures. All 6,736 transfers reconciled without CPU fallback. The recording had 46 changes in 93 samples. An offline replay of 004a5ee shortened 5,735 of 7,300 samples and preserved all 360 decoded frame hashes checked. The session was unmatched. The disk guard passed. The grouped submit trial at 72c394b tests the single Zink batch specifically with early conversion and no stuffing, unlike the older general 3c8eb1d trial.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
