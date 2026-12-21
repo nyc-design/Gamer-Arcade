@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T04:01:51Z'
+updated_date: '2026-12-21T04:25:53Z'
 labels:
   - release
 dependencies: []
@@ -70,6 +70,8 @@ Keep held-picture reuse. Test the supported Media Foundation quality versus spee
 Test compositor submission scheduling in a disposable Windows guest. Evaluate overlapping GPU conversion with guest notification for previously observed sources only. Preserve every producer, conversion and encoder synchronization check. Keep the standard fallback and do not publish.
 
 Compare the scheduling of the hidden VM process and move the conversion-complete signal next to the early GPU read. Require a matching allocation, source value, request and newest conversion fence before using both original GPU signals. Never send input to the encoder until the guest submits the encode request and the conversion fence completes.
+
+Honor the existing HEVC request to omit stuffing from compressed output. Check the trailing filler unit strictly, keep picture and metadata bytes unchanged, and compare decoded frame hashes and the normal paced gameplay window with 004a5ee. Preserve the release gate.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -154,6 +156,8 @@ December 21: f192286 live Windows verification skipped 1,316 of 6,586 GPU conver
 At de4b745, two 2400×1504 HEVC sessions measured host capture to send at 13.48/30.04 and 13.42/35.82 ms median/p95 in seconds 30–90. Both were unmatched. All 13,940 transfers reconciled. The whole-session tail varied and the repeat had sparse late timings. Both disk guards passed. A decoded moving-pattern comparison showed 57.60 versus 57.53 dB PSNR and 0.999619 versus 0.999636 SSIM at the same requested bitrate. The speed hint, scenario selection and slice sizes did not shorten the critical path. Do not infer gameplay quality or controller-to-display latency.
 
 The compositor-only trial did not improve both the queue and the tail, so retain default Gallium. At 38f3945, early conversion matched 5,066 requests out of 5,475 new conversions. The probe timed 5,653/6,813 pictures. All 6,816 lifetimes reconciled with no signal errors. The guard reclaimed the disk. In seconds 30–90, host capture to send measured 13.19/27.89 ms across 2,016 timed pictures. The median encode stage fell but queue time rose. The settings remain private and disabled by default.
+
+At 004a5ee both signals shared the early submission. Windows host capture to send measured 12.42 ms median and 24.94 ms p95 over 2,072 timed pictures in seconds 30–90. All 7,301 transfers reconciled. 5,606 of 6,133 conversions matched early work. The probe timed 7,268 of 7,300 pictures. The decoded recording changed in 33 of 100 samples. The run was unmatched. The guard reclaimed the disk. HEVC filler accounted for about 70% of recorded bytes even though VA requested no bit stuffing.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
