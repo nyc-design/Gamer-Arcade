@@ -137,6 +137,38 @@ COPY --chown=builder opengl-shader /home/builder/opengl-shader
 WORKDIR /home/builder/opengl-shader
 RUN cargo build --release --locked
 
+# Rebuild the same Arch Aquamarine package on both architectures. The headless clock drives
+# every streamed display, including Vulkan clients that wait for each refresh.
+FROM builder AS display-builder
+ARG TARGETARCH
+RUN sudo pacman -Syu --noconfirm --needed aquamarine hyprwayland-scanner meson ninja hwdata \
+      $(if [ "$TARGETARCH" = amd64 ]; then echo lib32-glibc lib32-gcc-libs; fi) \
+ && sudo pacman -Scc --noconfirm
+
+FROM display-builder AS build-aquamarine
+WORKDIR /home/builder/aquamarine
+COPY --chown=builder docs/research/patches/aquamarine/0001-headless-frame-deadline.patch /home/builder/headless.patch
+RUN curl -fsSL https://gitlab.archlinux.org/archlinux/packaging/packages/aquamarine/-/raw/c668e481ac2ae5aa62f12df75465e412ff21393a/PKGBUILD -o PKGBUILD \
+ && echo '791856b03bfb565c0f570d50ff5a8bc81ccb20323b52e45ac5f10076192a3421  PKGBUILD' | sha256sum -c - \
+ && sed -i 's/^pkgrel=2$/pkgrel=2.1/' PKGBUILD \
+ && makepkg --syncdeps --noconfirm --nobuild \
+ && patch --fuzz=0 -d src/aquamarine-0.16.0 -p1 < ../headless.patch \
+ && MAKEFLAGS=-j4 makepkg --noextract --clean --noconfirm
+
+# Mesa g11 still links to libdisplay-info.so.3. Arch rebuilt Aquamarine for .so.4.
+# Keep the original ABI alongside the system library until the pinned Vulkan drivers move on.
+FROM display-builder AS build-display-info3
+RUN curl -fsSL https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.3.0/downloads/libdisplay-info-0.3.0.tar.xz -o display.tar.xz \
+ && echo '6ae77cd937f9cf7d1321d35c116062c4911e8447010a6a713ac4286f7a9d5987  display.tar.xz' | sha256sum -c - \
+ && tar -xf display.tar.xz && cd libdisplay-info-0.3.0 \
+ && meson setup --buildtype=release build && meson compile -C build display-info \
+ && mkdir -p ../out/lib && cp -L build/libdisplay-info.so.3 ../out/lib/ \
+ && cp LICENSE ../out/ \
+ && if [ "$TARGETARCH" = amd64 ]; then \
+      CC='gcc -m32' meson setup --buildtype=release build32 && meson compile -C build32 display-info \
+      && mkdir ../out/lib32 && cp -L build32/libdisplay-info.so.3 ../out/lib32/; \
+    fi
+
 # --- Kernel: the virtio-gpu module with Gamer's patches (docs/research/patches/linux) ------------
 # Only this one module is rebuilt, from the source of the kernel release that pacman installed.
 FROM base AS build-virtio-gpu
@@ -162,13 +194,22 @@ ARG TARGETARCH
 # The kernel is only used when the image boots as a VM. linux-aarch64 is already in the ALARM base.
 RUN pacman -Syu --noconfirm --needed \
       $( [ "$TARGETARCH" = amd64 ] && echo linux ) mkinitcpio \
-      hyprland xdg-desktop-portal-hyprland xorg-xwayland \
+      hyprland aquamarine xdg-desktop-portal-hyprland xorg-xwayland \
       pipewire pipewire-pulse wireplumber rtkit libei \
       libva libva-utils vulkan-icd-loader vulkan-tools mesa-utils glu minizip \
       rclone fuse3 fuse2 uv python openssh qemu-guest-agent sudo libfaketime \
       python-evdev grim wf-recorder ffmpeg tailscale zram-generator \
       noto-fonts ttf-dejavu \
  && pacman -Scc --noconfirm
+
+# Recheck the headless clock fix before replacing a newer distribution package.
+RUN --mount=type=bind,from=build-aquamarine,source=/home/builder/aquamarine,target=/aquamarine \
+    case "$(pacman -Q aquamarine)" in \
+      'aquamarine 0.16.0-1'|'aquamarine 0.16.0-2') ;; \
+      *) echo 'Recheck the headless clock patch against the installed Aquamarine release.' >&2; exit 1 ;; \
+    esac \
+ && pacman -U --noconfirm /aquamarine/aquamarine-0.16.0-2.1-*.pkg.tar.* \
+ && test "$(pacman -Q aquamarine)" = 'aquamarine 0.16.0-2.1'
 
 # Install the VM and native Linux Vulkan drivers from the same patched Mesa build.
 RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
@@ -188,6 +229,14 @@ RUN --mount=type=bind,from=mesa-packages,source=/,target=/mesa-out \
     done \
  && printf 'IgnorePkg = %s\n' "$(pacman -Qqp $installed | tr '\n' ' ')" > /etc/gamer-mesa.conf \
  && sed -i '/^\[options\]/a Include = /etc/gamer-mesa.conf' /etc/pacman.conf
+
+RUN --mount=type=bind,from=build-display-info3,source=/home/builder/out,target=/compat \
+    for library in /compat/lib*/libdisplay-info.so.3; do \
+      target="/usr/${library#/compat/}"; \
+      if [ ! -e "$target" ]; then \
+        install -Dm755 "$library" "$target" && install -Dm644 /compat/LICENSE /usr/share/licenses/libdisplay-info3/LICENSE || exit 1; \
+      fi; \
+    done
 
 # A sharun AppImage can load its own Mesa instead of the drivers tested at boot.
 # Point sharun at a private prefix because /usr would also replace unrelated application libraries.
@@ -257,7 +306,7 @@ RUN ln -s /var/lib/gamer/punktfunk /home/gamer/.config/punktfunk \
 USER gamer
 WORKDIR /home/gamer
 # Session applications load these versioned libraries by name, not by package name.
-RUN python -c 'import ctypes; ctypes.CDLL("libGLU.so.1"); ctypes.CDLL("libminizip.so.1")'
+RUN python -c 'import ctypes; ctypes.CDLL("libGLU.so.1"); ctypes.CDLL("libminizip.so.1"); ctypes.CDLL("libaquamarine.so.15"); ctypes.CDLL("libvulkan_virtio.so")'
 # The 32-bit loader rejects missing dependencies and wrong ELF classes without needing a GPU.
 RUN if [ "$TARGETARCH" = amd64 ]; then \
       for library in libGL.so.1 libEGL_mesa.so.0 libvulkan.so.1 \
