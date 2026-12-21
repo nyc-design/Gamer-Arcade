@@ -98,6 +98,10 @@ The [no-stuffing renderer](#windows-hevc-padding-2026-12-21) at `34dc0d7` record
 
 The probe separately timed 6,288 of 6,847 pictures. The unmatched capture-to-send median was 12.10 ms and p95 was 24.68 ms over 1,992 pictures in seconds 30–90. Both graphics modules matched, with no event fallback or reported CPU path. The decoded stream changed in 45 of 94 samples. The guard reclaimed the disk.
 
+Moving conversion to a bounded worker at `b449cfb` reduced the unmatched median to 11.66 ms but raised p95 to 32.77 ms over 1,901 pictures in the same window. Across 34 shared seconds with only QEMU observed on the GPU, the median fell from 12.28 to 11.57 ms but p95 rose from 21.36 to 23.44 ms. The longer comparison over 194 shared seconds also showed a higher p95. The worker was removed because it increased delivery stalls.
+
+The worker trace reconciled 6,681 transfers. The probe timed 6,553 of 6,679 pictures. Both modules matched and neither event fallback nor a CPU path was reported. The decoded stream changed in 42 of 92 samples. The guard reclaimed the disk.
+
 ## Windows HEVC padding, 2026-12-21
 
 **Windows host capture to send measured 12.06 ms median and 24.72 ms p95** over 2,038 timed pictures in seconds 30–90 at `34dc0d7`. The median time outside queue and encode fell from 1.21 to 0.18 ms. The same 2400×1504 HEVC stream used normal pacing, 60 Hz output, the restored game save and `GAMER_EARLY_VIDEO=1`. This was an unmatched run, not a controller-to-display test.

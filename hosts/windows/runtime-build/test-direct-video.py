@@ -156,8 +156,7 @@ int main(void) {
     capability = windows.index('    codec->encoder_preserves_input =\n')
     decision = direct.index('    struct gamer_video_request conversion = *request;')
     accepted = direct.index('            slot->accepted = true;')
-    prepare = direct.index('static void gamer_convert_early(')
-    shutdown = direct.index('    AcquireSRWLockExclusive(', direct.index('static void gamer_direct_close('))
+    prepare = direct.index('void gamer_prepare_released_video(')
     detach = direct.index('static void gamer_drop_codec_slot(')
     compile_and_run(host, r'''
 #include <assert.h>
@@ -176,9 +175,8 @@ static struct gamer_shared_image {
     uint64_t serial, value, adapter, last_video_slot;
     unsigned width, height;
     int fence;
-    bool failed, released;
-    struct { int refs; } owner;
-} image = {.serial=5, .value=7, .adapter=3, .width=80, .height=60, .fence=1, .released=true};
+    bool failed;
+} image = {.serial=5, .value=7, .adapter=3, .width=80, .height=60, .fence=1};
 static struct gamer_video_slot {
     uint64_t frame, serial, adapter;
     unsigned source_width, source_height;
@@ -211,23 +209,7 @@ static int signal_fence(int fence, uint64_t value) {
 #define AcquireSRWLockExclusive(lock) (++locked)
 #define ReleaseSRWLockExclusive(lock) (--locked)
 #define gamer_slot_release(slot) assert(!locked && early_slot != (slot))
-#define CALLBACK
-#define FALSE 0
-typedef void *PTP_CALLBACK_INSTANCE, *PTP_WORK;
-static PTP_WORK early_work = &output;
-static uint64_t pending_release;
-static struct gamer_shared_image *pending_source;
-static bool defer;
-#define InterlockedIncrement(value) (++*(value))
-#define gamer_image_release(source) assert(!locked && --(source)->owner.refs == 0)
-#define SubmitThreadpoolWork(work) do { if (!defer) gamer_run_early(NULL, NULL, work); } while (0)
-#define WaitForThreadpoolWorkCallbacks(work,cancel) do { assert(!locked && !(cancel)); gamer_run_early(NULL, NULL, work); } while (0)
-#define CloseThreadpoolWork(work) assert(!pending_source && !early_work)
-static void gamer_run_early(PTP_CALLBACK_INSTANCE, void *, PTP_WORK);
-''' + direct[prepare:direct.index('/* IMPLEMENTED: gamer_convert_direct_video', prepare)] + direct[detach:direct.index('\n}', detach) + 2] + r'''
-static void shutdown_worker(void) {
-''' + direct[shutdown:direct.index('    direct_enabled = false;', shutdown)] + r'''
-}
+''' + direct[prepare:direct.index('\n}', prepare) + 2] + '\n' + direct[detach:direct.index('\n}', detach) + 2] + r'''
 static int submit(struct gamer_video_request *request, bool accept) {
     struct gamer_shared_image *source = &image;
     struct gamer_video_slot *slot = &output;
@@ -274,19 +256,7 @@ int main(void) {
     failure = 0;
     early_video = true;
     assert(submit(&request, true) == 0 && early_slot == &output);
-    defer = true;
-    gamer_prepare_released_video(&image);
-    gamer_prepare_released_video(&image);
-    assert(image.owner.refs == 1 && pending_source == &image);
     image.value++;
-    gamer_run_early(NULL, NULL, early_work);
-    assert(!image.owner.refs && !pending_source && !flushes);
-    gamer_prepare_released_video(&image);
-    image.failed = true;
-    gamer_run_early(NULL, NULL, early_work);
-    assert(!image.owner.refs && !flushes);
-    image.failed = false;
-    defer = false;
     output.busy = 1;
     gamer_prepare_released_video(&image);
     assert(!output.prepared_release && output.busy && !flushes);
@@ -330,14 +300,6 @@ int main(void) {
     assert(!output.prepared_release && !output.busy && image.failed && errors == 1);
     gamer_drop_codec_slot(&output);
     assert(!early_slot);
-    image.failed = false;
-    early_slot = &output;
-    image.last_video_slot = output.serial;
-    defer = true;
-    gamer_prepare_released_video(&image);
-    assert(image.owner.refs == 1);
-    shutdown_worker();
-    assert(!early_slot && !early_work && !image.owner.refs && !locked && errors == 1);
 }
 ''')
     # A slot can keep its processor across frames, but each blit must bind its own capture texture.
