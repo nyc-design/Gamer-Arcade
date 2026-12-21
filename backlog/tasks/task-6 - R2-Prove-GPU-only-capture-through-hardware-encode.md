@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T08:58:19Z'
+updated_date: '2026-12-21T09:46:30Z'
 labels:
   - release
 dependencies: []
@@ -198,6 +198,8 @@ The Windows guest with the image 36 clock and renderer 34dc0d7 measured 11.58 ms
 The corrected-clock guest trace found 43 matching compositor polls, with a median of 1.833 ms before the guest scheduler wake and 0.034 ms from wake to return. The nearest DMA fence signal preceded wake by 0.002 ms, but its identity was not recorded. The probe measured 12.246 ms median and 25.482 ms p95 over 2,009 timings in seconds 30–90. All 6,424 transfers reconciled. Both loaded modules matched and 44 of 88 samples changed. The guard reclaimed the disk. Keep the untraced control.
 
 The first private notifier mock lacked its test fixture and timed out before boot. With the fixture restored, the signed boot copy enabled ioeventfd only on virtio-vga-gl. The probe gave 11.659 ms median and 23.819 ms p95 over 1,630 timed pictures. All 7,615 transfers reconciled with no conversions rejected. Both modules matched, 25 of 105 decoded samples changed and the guard reclaimed the disk. The observed second VA ioctl fell from 447 to 14.5 microseconds, but the following gap rose to 1.53 ms. Keep the original control. A disposable empty WHPX partition successfully created and deleted a two-byte notification port twice.
+
+Draft PR 85 at 4437a2a adds the opt-in Windows control queue port in QEMU patch 0038, its compiled regression, build recipe, ordered lock, README and logic review. The 68-patch lock, zero-fuzz replay, both event regressions, shell syntax and V-NOC passed locally. Windows checks 50765964385 and full build 50766004557 passed with publication skipped. The complete 175-file runtime matched the verified archive. Windows registered the WHPX GPU control notification and the original renderer completion event. Launch defaults and both release workflows remain untouched.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
