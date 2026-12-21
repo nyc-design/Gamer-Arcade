@@ -170,15 +170,20 @@ static struct gamer_video_slot {
 } output = {.serial=9, .adapter=3, .source_width=80, .source_height=60};
 static struct gamer_video_slot *early_slot;
 static bool early_video;
-static int waits, signals, blits, failure, blit_failure, signal_failure, flushes, errors, locked;
+static uint64_t direct_frame, last_wait;
+static int conversion_fence = 2, expected_fence, failed_fence;
+static int waits, signals, blits, failure, blit_failure, flushes, errors, locked;
 static int signal_fence(int fence, uint64_t value) {
-    assert(fence == ((signals - flushes) % 2) + 1);
+    assert(fence == expected_fence++);
     assert(value == (fence == 1 ? image.value + 1 : output.frame));
     signals++;
-    return signal_failure;
+    return fence == failed_fence ? -1 : 0;
 }
+#define S_OK 0
+#define direct_trace(op,frame,adapter,source,tick,texture,reason) assert((tick) == (prepared ? last_wait : image.value))
+#define InterlockedIncrement64(ptr) (++*(ptr))
 #define FAILED(result) ((result) < 0)
-#define ID3D11DeviceContext4_Wait(context,fence,tick) (assert((tick) == image.value), ++waits, failure)
+#define ID3D11DeviceContext4_Wait(context,fence,tick) (assert((tick) == image.value), last_wait = (tick), expected_fence = 1, ++waits, failure)
 #define ID3D11DeviceContext4_Signal(context,fence,value) signal_fence(fence,value)
 #define ID3D11DeviceContext_Flush(context) (++flushes)
 #define gamer_blt(source,slot,request) (++blits, blit_failure)
@@ -193,9 +198,7 @@ static int submit(struct gamer_video_request *request, bool accept) {
     struct gamer_shared_image *source = &image;
     struct gamer_video_slot *slot = &output;
     struct encoder *codec = &encoder;
-    int conversion_fence = 2;
     uint64_t release = source->value;
-    slot->frame++;
 ''' + direct[decision:direct.index('        /* This wake is advisory.', decision)] + r'''
         if (accept) {
 ''' + direct[accepted:direct.index('            direct_trace("accepted"', accepted)] + r'''
@@ -240,16 +243,16 @@ int main(void) {
     image.value++;
     output.busy = 1;
     gamer_prepare_released_video(&image);
-    assert(!output.prepared && output.busy && !flushes);
+    assert(!output.prepared_release && output.busy && !flushes);
     output.busy = 0;
     image.width++;
     gamer_prepare_released_video(&image);
-    assert(!output.prepared && !flushes);
+    assert(!output.prepared_release && !flushes);
     image.width--;
     gamer_prepare_released_video(&image);
-    assert(output.prepared && !output.busy && flushes == 1 && !image.last_video_slot);
+    assert(output.prepared_release && !output.busy && flushes == 1 && !image.last_video_slot);
     assert(submit(&request, true) == 2);
-    assert(waits == 16 && signals == 29 && blits == 11);
+    assert(waits == 15 && signals == 28 && blits == 11);
     assert(submit(&request, true) == 1);
     image.value++;
     gamer_prepare_released_video(&image);
@@ -262,13 +265,23 @@ int main(void) {
     image.value++;
     blit_failure = -1;
     gamer_prepare_released_video(&image);
-    assert(!output.prepared && !image.failed && flushes == 4);
+    assert(!output.prepared_release && !image.failed && flushes == 4);
     blit_failure = 0;
     assert(submit(&request, true) == 0);
     image.value++;
-    signal_failure = -1;
     gamer_prepare_released_video(&image);
-    assert(!output.prepared && !output.busy && image.failed && errors == 1);
+    direct_frame++;
+    assert(submit(&request, true) == 0 && output.frame == direct_frame);
+    image.value++;
+    failed_fence = 2;
+    gamer_prepare_released_video(&image);
+    assert(!output.prepared_release && !image.failed && flushes == 6);
+    failed_fence = 0;
+    assert(submit(&request, true) == 0);
+    image.value++;
+    failed_fence = 1;
+    gamer_prepare_released_video(&image);
+    assert(!output.prepared_release && !output.busy && image.failed && errors == 1);
     gamer_drop_codec_slot(&output);
     assert(!early_slot);
 }

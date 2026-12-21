@@ -66,25 +66,26 @@ The user approved skipping redundant GPU conversion for unchanged pictures while
 [same converted picture]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch#L49
 [source wait and both signals]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch#L58
 [input flags]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch#L25
-[trace checker]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L595
+[trace checker]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L608
 
 ### Windows encoder effort, December 21, 2026
 
 - [ ] Read the hardware transform's [quality versus speed setting] during qualification and streaming. Request 50 only for a valid integer above 50 and at most 100. Leave unavailable and faster defaults alone. Check the [default cases] and compare decoded output at the same requested bitrate before release.
 
 [quality versus speed setting]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0028-balance-live-encoder-effort.patch#L19
-[default cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L526
+[default cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L539
 
 ### Windows conversion at producer release, December 21, 2026
 
 - [ ] In the isolated trial, let [Vulkan submission] offer a released picture to [early conversion] only after the producer signal was queued. Ignore allocations that have never fed the last encoder slot. Skip busy or incompatible slots.
-- [ ] Wait for the producer on the GPU and write directly into the free NV12 texture. Signal the end of the read before allowing another Vulkan write. Fail closed if the signal fails.
-- [ ] At [the VA request], compare the allocation, exact fence value and conversion settings. Convert normally on a miss. Keep the usual GPU wait, both signals, VA completion and tracked sample on a hit.
+- [ ] Wait for the producer on the GPU and write directly into the free NV12 texture. Signal the end of the read before allowing another Vulkan write. Signal the [conversion fence] in the same submission. Fail closed if the source signal fails.
+- [ ] At [the VA request], compare the allocation, exact fence value and conversion settings. Use the prepared conversion only when its fence is the newest one issued. Otherwise submit the normal GPU wait, blit and both signals. Keep VA completion and the tracked sample in both cases.
 - [ ] Forget the borrowed slot before resize, encoder release or device shutdown. Keep the optimization off unless the trial explicitly requests it and the D3D11 context supports concurrent use.
 
 [Vulkan submission]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0029-overlap-video-with-guest-notification.patch#L24
 [early conversion]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0029-overlap-video-with-guest-notification.patch#L102
-[the VA request]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0029-overlap-video-with-guest-notification.patch#L146
+[conversion fence]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0029-overlap-video-with-guest-notification.patch#L120
+[the VA request]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0029-overlap-video-with-guest-notification.patch#L159
 
 ### Guest capture buffer reuse
 
@@ -103,7 +104,7 @@ The direct path covers the observable operations from capture through encoder su
 [direct video events]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L72
 [encoder job]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L156
 [observer timing report]: https://github.com/nyc-design/Gamer-Arcade/blob/fcd69d2dbc89ecc575cdb7474e643d9167b17530/hosts/windows/runtime-build/test-direct-video.py#L560
-[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L651
+[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L664
 [gamer_direct_video_supported()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L282
 [check_protocol()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L16
 [vlVaRegisterEncodeTargets()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L150
@@ -116,7 +117,7 @@ The direct path covers the observable operations from capture through encoder su
 [gamer_submit_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L581
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L367
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
-[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L548
+[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L561
 [polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L95
 [virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L73
 [virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L54

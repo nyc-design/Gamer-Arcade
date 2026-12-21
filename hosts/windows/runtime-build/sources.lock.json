@@ -282,7 +282,7 @@
       },
       {
         "file": "patches/virglrenderer/0029-overlap-video-with-guest-notification.patch",
-        "sha256": "eae58afd3eb6fca58a0a501ed818e8480841483e04318e1782e84ac6056a5a90"
+        "sha256": "520e27fd954aade4bd03995c68f53ec38de9e7e35d6386bef6ddfc3d9ae385f1"
       }
     ]
   }

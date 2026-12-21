@@ -92,6 +92,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows conversion at producer release, 2026-12-21
+
+The opt-in [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50722928205) at `38f3945` started the GPU blit after queuing the Vulkan signal. The guest still submitted the VA request and waited for conversion. Of 5,475 conversions, 5,066 matched a picture prepared before the VA request. Another 1,341 pictures reused retired samples' pixels. All 6,816 transfers reconciled. No source signal failed and no CPU path was reported. The probe timed 5,653 of 6,813 pictures without mismatches. The recording changed in 39 of 94 samples. The guard reclaimed the disk.
+
+**Windows host capture to send measured 13.19 ms median and 27.89 ms p95** over 2,016 pictures in seconds 30–90. Only the renderer changed from the [balanced encoder runs](#windows-hardware-encoder-effort-2026-12-21). The same 2400×1504 HEVC settings, guest, save and normal delivery pacing remained in use. Over 40 shared seconds with timings and only QEMU in nearby samples, median encode time fell to 8.61 ms from 9.31 and 9.44 ms. The median queue time rose to 2.79 ms from 2.39 and 2.55 ms. None of the 1,340 pictures with positive queue time in the candidate's QEMU-only seconds of the primary window arrived at the send endpoint within 10 ms. Repeat ticks can have zero queue time. The run was unmatched and did not measure controller to display.
+
+The same renderer ran once with Windows execution-speed throttling disabled only for the verified QEMU process. Only 251 pictures had timings in the primary window. Median and p95 rose to 32.17 and 182.38 ms. All 6,998 transfers reconciled and the stream changed in 49 of 96 samples. The guard reclaimed the disk. Uneven timing coverage prevents attributing the stall to the scheduling change. Keep the default process policy.
+
 ## Windows hardware encoder effort, 2026-12-21
 
 **Windows host capture to send measured 13.48 ms median and 30.04 ms p95** for 2,079 timed pictures in seconds 30–90 at `de4b745`. An independent repeat measured 13.42 and 35.82 ms for 1,696 pictures. Both used the [held picture control](#windows-held-picture-conversion-2026-12-21) with only the renderer DLL changed. The guest driver, save, 2400×1504 HEVC stream, 60 Hz output and normal delivery pacing stayed the same. Both sessions had other GPU activity and remain unmatched. Neither measures controller to display.

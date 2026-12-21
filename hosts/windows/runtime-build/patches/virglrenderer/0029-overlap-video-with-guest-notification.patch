@@ -42,7 +42,7 @@
      LONG busy;
      bool accepted;
      bool preserved;
-+    bool prepared;
++    uint64_t prepared_release;
      uint64_t source_serial, next_release;
      struct gamer_video_request conversion;
      struct gamer_video_slot *next_conversion;
@@ -93,7 +93,7 @@
              codec->direct_slots[index] = slot = NULL;
          }
          if (!slot) {
-@@ -337,6 +355,41 @@
+@@ -337,6 +355,47 @@
      return hr;
  }
  
@@ -108,7 +108,8 @@
 +        source->value >= UINT64_MAX - 2 || InterlockedCompareExchange(&slot->busy, 1, 0))
 +        return;
 +    source->last_video_slot = 0;
-+    slot->preserved = slot->prepared = false;
++    slot->preserved = false;
++    slot->prepared_release = 0;
 +
 +    /* Wait on the producer's timeline and convert directly into the retired texture. Signal the read before Vulkan can use the image again. */
 +    uint64_t release = source->value;
@@ -116,6 +117,11 @@
 +    if (SUCCEEDED(hr)) {
 +        hr = gamer_blt(source, slot, &slot->conversion);
 +        HRESULT signal = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
++        /* Reserve a conversion fence now. A later VA request can adopt it only while it is the newest signal. */
++        if (SUCCEEDED(signal) && SUCCEEDED(hr)) {
++            slot->frame = InterlockedIncrement64(&direct_frame);
++            hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
++        }
 +        ID3D11DeviceContext_Flush(g_vid.context);
 +
 +        /* Publish only a successful blit and signal. Invalidate the source if a queued read has no completion signal. */
@@ -126,7 +132,7 @@
 +            source->value = release + 1;
 +            slot->source_serial = source->serial;
 +            slot->next_release = source->value;
-+            slot->prepared = SUCCEEDED(hr);
++            if (SUCCEEDED(hr)) slot->prepared_release = release;
 +        }
 +    }
 +    InterlockedExchange(&slot->busy, 0);
@@ -135,29 +141,53 @@
  /* IMPLEMENTED: gamer_convert_direct_video */
  /* Convert the released source into a free NV12 surface for target. codec and request identify the registered stream and its processing parameters. */
  int
-@@ -371,15 +424,16 @@
+@@ -363,25 +422,33 @@
+         InterlockedExchange(&slot->busy, 0);
+         return E_UNEXPECTED;
+     }
+-    slot->frame = InterlockedIncrement64(&direct_frame);
+     slot->adapter = adapter;
+     uint64_t release = source->value;
+-    direct_trace("capture", slot->frame, adapter, source, release, 0, "");
+ 
      /* Guest handles can change on reimport. The allocation serial and exact next fence value exclude intervening writes. */
      struct gamer_video_request conversion = *request;
      conversion.source = conversion.target = 0;
 -    bool reuse = slot->preserved && slot->source_serial == source->serial &&
 -                 slot->next_release == release &&
 -                 !memcmp(&slot->conversion, &conversion, sizeof(conversion));
--    slot->preserved = false;
 +    bool matches = slot->source_serial == source->serial && slot->next_release == release &&
 +                   !memcmp(&slot->conversion, &conversion, sizeof(conversion));
 +    bool reuse = slot->preserved && matches;
-+    bool prepared = slot->prepared && matches;
-+    slot->preserved = slot->prepared = false;
- 
-     /* Order the GPU read after the producer signal and set progressive input, source crop, destination bounds, matrix and range explicitly. */
-     HRESULT hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
-     /* Write directly into the reserved NV12 texture with VideoProcessorBlt and signal the end of the source read on its shared fence. */
++    bool prepared = slot->prepared_release && matches && slot->frame == (uint64_t)direct_frame;
++    /* Report the producer value used by the GPU wait, not the subsequent read completion. */
++    if (prepared)
++        release = slot->prepared_release;
++    else
++        slot->frame = InterlockedIncrement64(&direct_frame);
+     slot->preserved = false;
+-
+-    /* Order the GPU read after the producer signal and set progressive input, source crop, destination bounds, matrix and range explicitly. */
+-    HRESULT hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
+-    /* Write directly into the reserved NV12 texture with VideoProcessorBlt and signal the end of the source read on its shared fence. */
 -    if (SUCCEEDED(hr) && !reuse) hr = gamer_blt(source, slot, request);
-+    if (SUCCEEDED(hr) && !reuse && !prepared) hr = gamer_blt(source, slot, request);
-     if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
-     if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
+-    if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
+-    if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
++    slot->prepared_release = 0;
++    direct_trace("capture", slot->frame, adapter, source, release, 0, "");
++    HRESULT hr = S_OK;
++    if (!prepared) {
++        /* Order the GPU read after the producer signal and set progressive input, source crop, destination bounds, matrix and range explicitly. */
++        hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
++        /* Write directly into the reserved NV12 texture with VideoProcessorBlt and signal the end of the source read on its shared fence. */
++        if (SUCCEEDED(hr) && !reuse) hr = gamer_blt(source, slot, request);
++        if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
++        if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
++    }
      if (SUCCEEDED(hr)) {
-@@ -389,6 +443,10 @@
+         /* Only a Vulkan acquire ends the producer's release. A second read of
+          * a held frame waits for the previous D3D11 read on the same fence. */
+@@ -389,11 +456,15 @@
          slot->source_serial = source->serial;
          slot->next_release = source->value;
          slot->conversion = conversion;
@@ -168,7 +198,13 @@
          /* This wake is advisory. Only gamer_conversion_ready can retire the conversion. */
          HANDLE event = virgl_renderer_get_poll_event();
          if (event && FAILED(ID3D11Fence_SetEventOnCompletion(conversion_fence, slot->frame, event)))
-@@ -403,7 +461,8 @@
+             virgl_warn("video: cannot arm conversion event, using timer\n");
+-        ID3D11DeviceContext_Flush(g_vid.context);
++        if (!prepared) ID3D11DeviceContext_Flush(g_vid.context);
+         conversion_sequence = slot->frame;
+         target->pending = slot;
+         target->generation = slot->generation;
+@@ -403,7 +474,8 @@
          slot->next_conversion = NULL;
          *next_conversion = slot;
          next_conversion = &slot->next_conversion;

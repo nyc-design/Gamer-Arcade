@@ -58,9 +58,11 @@ already meet the latency target or the tradeoff harms playback.
 Windows trial `0029` tests whether a conversion can run while the guest
 receives the producer's completion. Only `GAMER_EARLY_VIDEO=1` on a protected
 D3D11 context enables the trial. A known source can use the last free codec
-slot once. The source timeline covers that extra read. A `convert` event
-with reason `producer release` means the VA request matched the prepared
-picture. The normal source wait, both signals and sample lifetime still apply.
+slot once. The GPU waits for the producer, converts the image and signals
+both the source read and the conversion fence in one submission. A `convert`
+event with reason `producer release` means the VA request matched that
+picture and its fence was still the newest. A miss uses a new submission.
+The guest still waits for conversion and the encoder gets a tracked sample.
 The compiled test covers busy slots, changes in dimensions, release and color,
 teardown and failure to signal. Remove the trial if it adds stalls or does not
 shorten the wait for new pictures. Do not enable it for distribution.

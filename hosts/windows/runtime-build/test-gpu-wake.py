@@ -116,11 +116,13 @@ retire = server.split('atomic_store(&w->timeline_seqnos[ring_idx], seqno);', 1)[
 fixture += retire[:retire.index('\n   }')]
 fixture += r'''
 }
-static void convert(void) {
+static int flushes;
+#define ID3D11DeviceContext_Flush(context) (++flushes)
+static void convert(int prepared) {
     struct { int frame; } pending = {9}, *slot = &pending;
 '''
 arm = direct.index('        HANDLE event = virgl_renderer_get_poll_event();')
-fixture += direct[arm:direct.index('        ID3D11DeviceContext_Flush', arm)]
+fixture += direct[arm:direct.index('        conversion_sequence = slot->frame;', arm)]
 fixture += r'''
 }
 int main(void) {
@@ -136,8 +138,8 @@ int main(void) {
     assert(!initialize(VREND_USE_VIDEO));
     virtio_gpu_virgl_watch_fences(&gl, 0);
     retire_vulkan(-1);
-    convert();
-    assert(!registrations && !armed && !written);
+    convert(0);
+    assert(!registrations && !armed && !written && flushes == 1);
     creation_error = 0;
     assert(initialize(VREND_USE_VIDEO));
     assert(!ready());
@@ -152,9 +154,9 @@ int main(void) {
     virtio_gpu_virgl_watch_fences(&gl, 0);
     virtio_gpu_virgl_watch_fences(&gl, 0);
     assert(registrations == 2 && wake && device == &gl);
-    convert();
-    convert();
-    assert(armed == 2 && !ready() && deadline == 21);
+    convert(0);
+    convert(1);
+    assert(armed == 2 && flushes == 2 && !ready() && deadline == 21);
     retire_vulkan(7);
     assert(!ready() && written == 1);
     retire_vulkan(-1);
