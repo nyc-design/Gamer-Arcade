@@ -447,6 +447,35 @@ int main(void) {
 '''
         compile_and_run(root, source)
 
+    # An unreadable or faster hardware default must not become a different encoder preset.
+    effort = encoder.index('        VARIANT effort;')
+    compile_and_run(host, r'''
+#include <assert.h>
+typedef struct { unsigned vt, ulVal; } VARIANT;
+#define VT_UI4 19
+#define SUCCEEDED(status) ((status) >= 0)
+#define VariantInit(value) (*(value) = (VARIANT){0})
+#define VariantClear(value) (++cleared)
+#define ICodecAPI_GetValue(api,property,out) (*(out) = current, status)
+#define gamer_codec_api_set(codec,property,value) (++writes, current.ulVal = value)
+#define virgl_info(...) (++logs)
+static int writes, logs, cleared;
+static unsigned configure(int status, VARIANT current) {
+''' + encoder[effort:encoder.index('        /* CODECAPI_AVLowLatencyMode', effort)] + r'''
+    return current.ulVal;
+}
+int main(void) {
+    assert(configure(-1, (VARIANT){VT_UI4, 100}) == 100);
+    assert(configure(0, (VARIANT){11, 100}) == 100);
+    assert(configure(0, (VARIANT){VT_UI4, 101}) == 101);
+    assert(configure(0, (VARIANT){VT_UI4, 50}) == 50);
+    assert(configure(0, (VARIANT){VT_UI4, 0}) == 0);
+    assert(!writes && !logs && cleared == 5);
+    assert(configure(0, (VARIANT){VT_UI4, 100}) == 50);
+    assert(writes == 1 && logs == 1 && cleared == 6);
+}
+''')
+
 
 def compile_and_run(root: Path, program: str) -> None:
     """Compile and execute program with headers from root."""

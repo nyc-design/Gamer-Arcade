@@ -275,6 +275,10 @@
       {
         "file": "patches/virglrenderer/0027-reuse-held-video-conversions.patch",
         "sha256": "ac4b0dfab7c9805b6a3a7e7718a94ef028145bcc1c38c7c83331ffd3ca7277af"
+      },
+      {
+        "file": "patches/virglrenderer/0028-balance-live-encoder-effort.patch",
+        "sha256": "06928c6508d44e041549965510cf6ad797f78f0d51bb068eefc6b60f2cdf6e3e"
       }
     ]
   }

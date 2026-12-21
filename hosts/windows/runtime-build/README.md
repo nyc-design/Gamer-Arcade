@@ -47,6 +47,14 @@ and signal the GPU fences and submit a new tracked sample. Remove `0027`
 when the pinned stack reuses unchanged conversions itself or the paired
 playback check shows that the optimization hurts delivery.
 
+Windows renderer patch `0028` requests the midpoint of Media Foundation's
+quality versus speed control when the transform defaults to greater effort.
+The same choice applies during hardware qualification and streaming. The
+bitrate, geometry, synchronization and per-picture hardware path stay the same.
+The setting can trade compression quality for shorter waits. Check decoded
+motion and quality before release. Remove the patch if the encoder defaults
+already meet the latency target or the tradeoff harms playback.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run

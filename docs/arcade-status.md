@@ -98,7 +98,9 @@ The [conversion comparison](#windows-conversion-completion-2026-12-20) found 22 
 
 The compiled regression submitted one picture and two repeats with different guest handles. It counted one blit, three GPU waits and six fence signals. Changes in source allocation, release value, crop or output range forced a new blit. The tests also covered unaccepted input, in-place processing, unavailable input flags and a failed wait. The direct video tests passed with and without sanitizers. All ten trace cases, the completion wake check and the 64-patch lock passed locally.
 
-The [retained control](#windows-venus-control-sockets-2026-12-20) remains the latency reference. A live comparison must verify the exact loaded renderer, count `reuse` events, check moving content and timed picture coverage, and compare capture to send with the same guest, save, driver and pacing. The compiled regression does not establish a latency improvement.
+At `f192286` the running renderer reused 1,316 of 6,586 pictures, with 5,270 GPU conversions. All sample lifetimes reconciled. The renderer registered the completion event once without warnings. The guest used direct Wayland DMA-BUF capture and VA-API with no reported CPU path. The probe timed 6,475 of 6,583 pictures without mismatches. The decoded stream changed in 44 of 91 samples. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50711769903) passed without publication. The loaded renderer, QEMU and process-scoped driver matched the candidate. The guard reclaimed the trial disk.
+
+**Windows host capture to send measured 14.94 ms median and 31.13 ms p95** across 1,940 timed pictures in seconds 30–90. The [control](#windows-venus-control-sockets-2026-12-20) measured 15.28 and 33.63 ms. Both used the same guest driver, save, pacing and 2400×1504 HEVC stream at 60 Hz. Other GPU users appeared in both runs. Over 47 shared seconds with timings and only QEMU in nearby GPU samples, the control measured 15.38 and 32.83 ms versus 14.69 and 27.17 ms. These unmatched observations do not establish controller-to-display latency or native parity.
 
 ## Windows conversion completion, 2026-12-20
 
