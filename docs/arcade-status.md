@@ -92,6 +92,16 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows HEVC padding, 2026-12-21
+
+**Windows host capture to send measured 12.06 ms median and 24.72 ms p95** over 2,038 timed pictures in seconds 30–90 at `34dc0d7`. The median time outside queue and encode fell from 1.21 to 0.18 ms. The same 2400×1504 HEVC stream used normal pacing, 60 Hz output, the restored game save and `GAMER_EARLY_VIDEO=1`. This was an unmatched run, not a controller-to-display test.
+
+The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50728431903) honors VA's request to disable stuffing by omitting a final HEVC filler unit from the reported length. An offline replay of the size rule on the [previous recording](#windows-paired-conversion-signals-2026-12-21) shortened 5,735 of 7,300 pictures. The stream went from 790,558,810 bytes to 240,468,216 bytes. Decoded frame hashes matched for the first 360 pictures. The compiled test covers retained padding, partial output, malformed bytes and feedback length. The lock, direct video checks with and without sanitizers, ten trace tests and wake regression passed.
+
+The live probe timed 6,705 of 6,736 pictures. All 6,736 transfers reconciled. Of 5,605 conversions, 5,259 used early work. The received stream changed in 46 of 93 samples. The guard reclaimed the disk.
+
+A [second renderer](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50729757732) at `72c394b` grouped a single legacy Vulkan batch with the GPU wait and signal. Unlike the [earlier general trial](#windows-capture-submission-batching-2026-12-20), this tested grouping with early conversion. The primary window measured 11.89 ms median and 26.26 ms p95 over 1,865 pictures. Across 34 shared seconds with only QEMU in nearby samples, the median and p95 were both worse than `34dc0d7` (12.10 and 27.46 ms versus 11.70 and 22.81 ms). Keep separate submissions. The probe timed 6,934 of 6,954 pictures. All 6,956 transfers reconciled. Motion changed in 39 of 96 samples. The guard reclaimed the disk. Both trials verified the loaded modules and registered the completion event without fallback. Neither build published a runtime.
+
 ## Windows paired conversion signals, 2026-12-21
 
 **Windows host capture to send measured 12.42 ms median and 24.94 ms p95** over 2,072 timed pictures in seconds 30–90. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50725852517) at `004a5ee` issued both fence signals with the early GPU conversion. The 2400×1504 HEVC stream kept 60 Hz output, the same save and normal pacing. Across 30 shared seconds with only QEMU in nearby GPU samples, the median was 12.17 ms versus 12.86 ms for `38f3945`. The session was unmatched. Only seven of 1,805 pictures with positive queue time in the full primary window took less than 10 ms.

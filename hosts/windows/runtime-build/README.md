@@ -74,13 +74,6 @@ reported byte count for a recognized trailing type 38 unit. The compiled
 feedback test checks malformed tails and requests that keep padding. Remove
 this patch when hardware output already respects that request.
 
-Windows renderer trial `0031` reduces driver calls before capture. Venus
-sends each Zink `VkSubmitInfo` separately. Submit the shared GPU wait, the
-unchanged guest batch and the signal together. The original fence still
-covers the release. The compiled queue fixture checks ordering and errors.
-Remove the trial if the pinned renderer already groups these calls or the
-change does not shorten capture without hurting delivery.
-
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run
