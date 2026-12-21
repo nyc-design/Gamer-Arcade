@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T07:30:44Z'
+updated_date: '2026-12-21T07:54:20Z'
 labels:
   - release
 dependencies: []
@@ -84,6 +84,8 @@ Compare the compositor with Mesa’s device-only timeline path while preserving 
 Compare the existing single-ring Venus configuration on the compositor against 34dc0d7. Check the producer clock separately from the capture timestamps. Keep all guest waits, the hardware path and normal pacing. Do not count a timestamp change as a gain.
 
 Use the verified amd64 Aquamarine build from main image 36 in the private Windows guest with the direct VA driver. Check loaded libraries and the 60 Hz headless regression before comparing gameplay. Keep the publication gate.
+
+With the corrected display clock, compare the earlier retained VA buffer variant to the ordinary driver during producer-release conversion. Prior retention tests used blocking conversion, before the producer-release path existed. Only retain a difference if both stage timing and capture-to-send improve on the matched workload.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -182,6 +184,8 @@ With 34dc0d7, the guest measured 112 immediately readable exports in four second
 On December 21, the repeat with no_timeline_sync at 34dc0d7 did not reproduce the gain. The first run counted very short queue intervals despite multi-millisecond producer-to-VA intervals. The direct capture log cannot identify the timestamp source. One conversion was rejected on the repeat. At d886604, sharing a Vulkan release fence did not materially improve the longer comparison. Synchronous Zink flush also increased p95 in the primary window. All disks were reclaimed by the guard. Keep both defaults and remove patch 0031.
 
 At e7bd7a4 the runtime matches b2762f5 and CI passed without publication. The single-ring trial with 34dc0d7 was unmatched. It measured 11.48 ms median and 24.57 ms p95 for 1,996 timings. The longer paired median was worse than the control. Keep the default. All transfers reconciled, 39 of 94 samples changed and the guard reclaimed the disk. Merged main through 53a6e2d into the task branch at 282ab80. All 50 matrix tests passed. The image recipe differs from main only by the unpublished Mesa pin.
+
+The main image 36 AMD64 display library loaded with the private direct-video driver. The prescribed 60 Hz guest FIFO check passed at 59.48 FPS. The probe exited before launch on this first attempt. The next guest stopped at the space guard. Both state disks were retained. Lossless filesystem compression of earlier padded recordings restored headroom with matching SHA-256 before and after. No storage gate changed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
