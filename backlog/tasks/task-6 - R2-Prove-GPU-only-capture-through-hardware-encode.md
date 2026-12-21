@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T09:46:30Z'
+updated_date: '2026-12-21T10:06:00Z'
 labels:
   - release
 dependencies: []
@@ -200,6 +200,8 @@ The corrected-clock guest trace found 43 matching compositor polls, with a media
 The first private notifier mock lacked its test fixture and timed out before boot. With the fixture restored, the signed boot copy enabled ioeventfd only on virtio-vga-gl. The probe gave 11.659 ms median and 23.819 ms p95 over 1,630 timed pictures. All 7,615 transfers reconciled with no conversions rejected. Both modules matched, 25 of 105 decoded samples changed and the guard reclaimed the disk. The observed second VA ioctl fell from 447 to 14.5 microseconds, but the following gap rose to 1.53 ms. Keep the original control. A disposable empty WHPX partition successfully created and deleted a two-byte notification port twice.
 
 Draft PR 85 at 4437a2a adds the opt-in Windows control queue port in QEMU patch 0038, its compiled regression, build recipe, ordered lock, README and logic review. The 68-patch lock, zero-fuzz replay, both event regressions, shell syntax and V-NOC passed locally. Windows checks 50765964385 and full build 50766004557 passed with publication skipped. The complete 175-file runtime matched the verified archive. Windows registered the WHPX GPU control notification and the original renderer completion event. Launch defaults and both release workflows remain untouched.
+
+December 21: WHPX notification trial bg at 4437a2a verified all 175 files and the loaded QEMU and renderer. The port registered and closed. The second VA submission took just 13 microseconds but the next gap grew to 1.937 ms. Capture to send was 11.71 ms median and 23.91 ms p95 across 2,091 timings in seconds 30–90. On the 72 shared QEMU-only seconds the median was 11.96 ms versus 11.93 ms on bb. All 6,656 transfers reconciled. The guard reclaimed the disk and the private Redis process stopped. Commit 74a2a4b removed the added port, restoring the validated 67 patches. The control remains 11.58 ms. The same-frame producer-to-VA and encoder intervals together already consumed a median 9.57 ms. Shortening submission calls alone cannot remove the following wait. Keep all fences, the release gate and the draft.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
