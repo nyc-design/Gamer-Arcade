@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-vulkan-pacing'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-21T03:06:40Z'
+updated_date: '2026-12-21T03:37:22Z'
 labels:
   - performance
 dependencies: []
@@ -71,10 +71,24 @@ December 21, 2026 UTC. Verified the earlier M4 guard exited zero, reclaimed the 
 December 21, 2026. The authorized Docker restart preserved memory allocation. Redis and the installed Arcade agent reconnected. Verified the complete packaged arm64 library in a fresh M4 guest, not a method override. At 80730b8 the stock 60 Hz FIFO regression passed at 59.94 FPS. One warm unshaded Vulkan minute at 1920×1280 with VSync and the 100% limit gave 99.83% speed, 29.92 FPS and median/p95 reported frame work of 1.84/2.11 ms. All 60 readings and both movement pairs passed. No VM stalls. The application needed cancellation, the save matched, and shutdown and guard cleanup passed. The Mac is free. Pushed evidence in 414919a. No new VM, display stream or benchmarks without approval. This is not a full disk build, amd64 test, or latency measurement. Criterion 2 remains open for equivalent responsiveness. Awaiting PR authorization.
 
 December 21, 2026. PR #96 merged at 53a6e2d. Verified that origin/main contains 414919a and has the same tree. The shared image recipe now patches Aquamarine deadlines and retains libdisplay-info.so.3 for Mesa. The changes cover image/Dockerfile, docs/research/patches/aquamarine/0001-headless-frame-deadline.patch, scripts/research/guest-bench/headless-pace.sh, AGENTS.md and docs/arcade-status.md. GitHub reported no checks or review threads. The packaged M4 run was unshaded. Do not apply its result to earlier shader timings. Criterion 2 still needs matched responsiveness on both APIs. TASK-32 tracks input-to-display latency. No new host work is authorized.
+
+December 21, 2026. The authorized M4 guest-only comparison used the packaged Aquamarine fix from PR #96 on 57ff2d7, runtime daaec07, runner ee90c9c and the same restored Azahar 2127.1 scene and scanline preset. The compositor mapped the packaged library and both display libraries throughout. At 1920×1280, 60 Hz with VSync and the normal speed limit, each configuration had one 60-second run after warm-up. Each used 60 timed inputs and 60 speed and FPS readings. The 24 motion checkpoints all matched direction. Both active APIs showed the scanline signal on both game screens. Both controls lacked it. One unrelated frame-work reading was unreadable on disabled Vulkan.
+
+The metric is guest input sync to first observed motion, not physical display latency. Guest evdev sync and Wayland capture presentation timestamps used the same monotonic clock. Compare the last pre-input picture with 32×32 tiles across a 544×128 region of the playing field. Require two consecutive samples above threshold and use the first timestamp. Thresholds 20, 25 and 30 returned the same event for all 360 inputs. Maximum pre-input contrast was 14 and minimum detected signal was 43.5. The screenshot samples may affect timing and can miss the first changed frame.
+
+Each row gives mean FPS, mean speed, p50/p95 milliseconds to first observed change, range of three consecutive 20-second medians in ms, and median gap from last unchanged to first changed picture in ms. These blocks are not independent runs.
+OpenGL absent: 29.917, 99.85%, 88.7/101.0, 87.5–89.5, 16.6.
+OpenGL disabled: 29.917, 99.83%, 87.1/104.4, 81.3–89.8, 17.2.
+OpenGL active: 29.917, 99.85%, 88.4/106.7, 82.0–91.1, 17.0.
+Vulkan absent: 29.917, 99.80%, 93.1/110.9, 90.5–95.6, 20.8.
+Vulkan disabled: 29.917, 99.83%, 96.9/109.2, 89.4–103.3, 19.6.
+Vulkan active: 29.900, 99.82%, 96.5/112.7, 95.8–99.0, 20.0.
+
+No clear scanline-specific loss emerged at this sampling resolution. Absolute response needs attention even with no layer. No native reference, physical display or stream was measured. Do not pool the pre-fix samples with this run. Criterion 2 stays open because the matched response data have only one corrected-clock run per mode and cannot resolve small differences. No new tests are authorized. Each application needed cancellation after the stop timeout. Both temporary shader mounts and the login override were removed. The original and copied saves matched. The VM reported zero stalls. Flush, unmount, shutdown and disk reclamation passed. The Mac is free.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #95 fixed the reproduced Mac allocator abort. The 18 matched normal-speed samples in docs/arcade-status.md compare shader throughput and show movement, not latency. PR #96 fixed the guest refresh clock. The packaged arm64 library delivered 59.94 FPS at 60 Hz and 99.83% game speed with unshaded Vulkan and VSync enabled. No assembled disk build, amd64 execution or streamed latency measurement was performed for PR #96. TASK-30 remains in progress for matched responsiveness.
+PR #95 fixed the Mac allocator abort. PR #96 fixed the headless refresh clock. The post-fix M4 comparison observed 29.90–29.92 FPS and 360 responses across six configurations. With no shader hook the first observed guest motion took a median 88.7 ms on OpenGL and 93.1 ms on Vulkan. The active preset did not clearly change response at the available resolution. These are one-minute guest diagnostics per mode, not proof of latency parity. Criterion 2 remains open.
 <!-- SECTION:FINAL_SUMMARY:END -->
