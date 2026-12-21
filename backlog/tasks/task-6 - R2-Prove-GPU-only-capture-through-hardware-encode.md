@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T07:54:20Z'
+updated_date: '2026-12-21T08:09:41Z'
 labels:
   - release
 dependencies: []
@@ -186,6 +186,8 @@ On December 21, the repeat with no_timeline_sync at 34dc0d7 did not reproduce th
 At e7bd7a4 the runtime matches b2762f5 and CI passed without publication. The single-ring trial with 34dc0d7 was unmatched. It measured 11.48 ms median and 24.57 ms p95 for 1,996 timings. The longer paired median was worse than the control. Keep the default. All transfers reconciled, 39 of 94 samples changed and the guard reclaimed the disk. Merged main through 53a6e2d into the task branch at 282ab80. All 50 matrix tests passed. The image recipe differs from main only by the unpublished Mesa pin.
 
 The main image 36 AMD64 display library loaded with the private direct-video driver. The prescribed 60 Hz guest FIFO check passed at 59.48 FPS. The probe exited before launch on this first attempt. The next guest stopped at the space guard. Both state disks were retained. Lossless filesystem compression of earlier padded recordings restored headroom with matching SHA-256 before and after. No storage gate changed.
+
+The Windows guest with the image 36 clock and renderer 34dc0d7 measured 11.58 ms median from host capture to send in seconds 30–90, over 1,867 timed pictures. All 7,392 transfers reconciled. Repeating with the 70551ed VA driver reduced reattachments from 7,389 to 60 but gave 11.825 ms versus 11.851 ms over 85 shared seconds. The p95 rose slightly. For pictures with a positive queue interval the primary median also rose. Do not restore the extra references. Both unmatched runs loaded the verified modules with Wayland DMA-BUF, hardware HEVC and no reported CPU transfer or fallback. The recordings changed in 33 of 102 and 37 of 98 samples. Both disks were reclaimed. The sub-10 ms target and controller-to-display measurement remain open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
