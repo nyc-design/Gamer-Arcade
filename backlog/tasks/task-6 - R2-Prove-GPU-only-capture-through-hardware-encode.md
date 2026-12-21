@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T07:11:37Z'
+updated_date: '2026-12-21T07:30:44Z'
 labels:
   - release
 dependencies: []
@@ -82,6 +82,8 @@ Separate guest synchronization, GPU completion and the VA request on new picture
 Compare the compositor with Mesa’s device-only timeline path while preserving exported sync files. In the isolated renderer, test attaching a guest completion fence directly to the last Vulkan release. Transfer the fence only if no other command has been submitted on that queue. Keep the existing worker wait and ordinary empty-submit fallback.
 
 Compare the existing single-ring Venus configuration on the compositor against 34dc0d7. Check the producer clock separately from the capture timestamps. Keep all guest waits, the hardware path and normal pacing. Do not count a timestamp change as a gain.
+
+Use the verified amd64 Aquamarine build from main image 36 in the private Windows guest with the direct VA driver. Check loaded libraries and the 60 Hz headless regression before comparing gameplay. Keep the publication gate.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -178,6 +180,8 @@ The b449cfb worker raised capture-to-send p95 from 24.68 to 32.77 ms over second
 With 34dc0d7, the guest measured 112 immediately readable exports in four seconds. The median from export entry to the end of the poll was 16.5 microseconds. In the follow-up, the compositor submission thread spent a median 2.62 ms polling before delivery across 62 matched requests. This is not a GPU timestamp. The guest driver requests the queue fence after the producer work, so changes to the capture client wait cannot recover that interval.
 
 On December 21, the repeat with no_timeline_sync at 34dc0d7 did not reproduce the gain. The first run counted very short queue intervals despite multi-millisecond producer-to-VA intervals. The direct capture log cannot identify the timestamp source. One conversion was rejected on the repeat. At d886604, sharing a Vulkan release fence did not materially improve the longer comparison. Synchronous Zink flush also increased p95 in the primary window. All disks were reclaimed by the guard. Keep both defaults and remove patch 0031.
+
+At e7bd7a4 the runtime matches b2762f5 and CI passed without publication. The single-ring trial with 34dc0d7 was unmatched. It measured 11.48 ms median and 24.57 ms p95 for 1,996 timings. The longer paired median was worse than the control. Keep the default. All transfers reconciled, 39 of 94 samples changed and the guard reclaimed the disk. Merged main through 53a6e2d into the task branch at 282ab80. All 50 matrix tests passed. The image recipe differs from main only by the unpublished Mesa pin.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
