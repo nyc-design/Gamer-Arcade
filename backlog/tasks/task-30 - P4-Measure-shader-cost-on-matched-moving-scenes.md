@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-vulkan-pacing'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-21T02:14:40Z'
+updated_date: '2026-12-21T02:38:53Z'
 labels:
   - performance
 dependencies: []
@@ -66,6 +66,8 @@ The user authorized targeted guest tests on the idle M4. Continue the throughput
 The M4 private scheduling control restored 99.83% speed, 29.92 FPS and 2.25 ms median reported frame work during a moving unshaded Vulkan minute with VSync still on at 60 Hz. Stock Wayland vkcube FIFO improved from 50.04 to 59.98 FPS. A separate uncapped moving Vulkan minute averaged 82.38 FPS at 275.35% on the original clock. The unified image patch is pushed at be9e748 on task-30-vulkan-pacing. See docs/arcade-status.md. The build recipe and timing regression still need packaged arm64 verification. Linux passed 14 image tests, the patch dry run, shell and simulated pacing checks, V-NOC and diff checks. The original Docker stage hit a stale mirror package. Mac Development disconnected during build validation. Check the guarded guest shutdown before reserving any more time. No stream or end-to-end latency claim.
 
 December 21, 2026 UTC. Verified the earlier M4 guard exited zero, reclaimed the disk and left no VM or test listeners. The refreshed build completed. The exact arm64 package recipe at be9e748 produced Aquamarine 0.16.0-2.1. Commit 80730b8 handles the Arch ARM .xz archive and preserves libdisplay-info.so.3 alongside .so.4 for the pinned Mesa Vulkan drivers. Verified that version 4 alone broke Venus. Both original and refreshed library combinations passed installation and loader checks on disposable copies of g10 and g11, with all 38 files, Hyprland version and actual graphics libraries as gamer. The 14 image tests, shell syntax, patch application, diff and V-NOC checks passed. Mac free. No timing on battery. Remaining: full assembled image build, packaged FIFO and gameplay regression on authorized idle AC, and amd64 execution. No claim of input-to-display parity. No PR opened.
+
+December 21, 2026. The authorized Docker restart preserved memory allocation. Redis and the installed Arcade agent reconnected. Verified the complete packaged arm64 library in a fresh M4 guest, not a method override. At 80730b8 the stock 60 Hz FIFO regression passed at 59.94 FPS. One warm unshaded Vulkan minute at 1920×1280 with VSync and the 100% limit gave 99.83% speed, 29.92 FPS and median/p95 reported frame work of 1.84/2.11 ms. All 60 readings and both movement pairs passed. No VM stalls. The application needed cancellation, the save matched, and shutdown and guard cleanup passed. The Mac is free. Pushed evidence in 414919a. No new VM, display stream or benchmarks without approval. This is not a full disk build, amd64 test, or latency measurement. Criterion 2 remains open for equivalent responsiveness. Awaiting PR authorization.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
