@@ -151,6 +151,26 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows GPU queue notification comparison, 2026-12-21
+
+**Keep the [main display clock control](#windows-with-the-main-display-clock-2026-12-21).** The guest returned from GPU submission calls sooner, but the next submission took longer to begin. The [isolated build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50766004557) at `4437a2a` passed its compiled registration and teardown tests. All 175 runtime files matched the build. QEMU registered the Windows Hypervisor Platform (WHPX) notification port, kept the renderer completion event and removed the port at shutdown. Remove trial patch `0038` and leave the launcher unchanged.
+
+A guest trace on the original runtime found 43 capture windows with a matching compositor poll and scheduler wake. The median time from poll entry to wake was 1.833 ms. From wake to poll return it was only 0.034 ms. The nearest DMA fence signal preceded wake by 0.002 ms, but the trace did not establish the fence identity. The interval before wake includes GPU work and delivery. It is not a measurement of GPU execution alone.
+
+The following unmatched runs used the same game, save, display libraries, guest driver, normal pacing, early conversion and 2400×1504 hardware HEVC at 60 Hz. The probe window covers seconds 30–90 after the first timed picture. The counts in the last three columns cover each full recording.
+
+| GPU notification path | Window timings | Host capture to send, median / p95 | Timed / total pictures | Reconciled transfers | Changed / sampled pictures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original with guest trace | 2,009 | 12.25 / 25.48 ms | 5,741 / 6,422 | 6,424 | 44 / 88 |
+| QEMU `ioeventfd=on` | 1,630 | 11.66 / 23.82 ms | 7,606 / 7,612 | 7,615 | 25 / 105 |
+| The same option with the WHPX port | 2,091 | 11.71 / 23.91 ms | 6,236 / 6,653 | 6,656 | 46 / 92 |
+
+The second VA submission ioctl returned in a median 447, 14.5 and 13 microseconds respectively. The gap from its return to the next submission grew from 0.476 to 1.532 and 1.937 ms. These are short guest samples, not paired pictures. Across 63 shared seconds with only QEMU observed on the GPU, the WHPX port increased median capture to send from 11.45 to 11.92 ms compared with `ioeventfd` alone. Against the untraced control over 72 shared seconds, the median changed from 11.93 to 11.96 ms. Two system copy samples overlapped the WHPX primary window.
+
+The independent renderer trace also showed no gain. For new releases that used early conversion, median producer submission to VA receipt was 3.07 ms in the untraced control and 3.14 ms with the WHPX port. Across the control's 1,384 such frames, the median from producer submission to coded feedback was 10.58 ms. Even counting only producer submission to VA receipt and encoder dequeue to output notification on each frame gave a median of 9.57 ms. That calculation excludes other required work and is not a lower bound for a different implementation. It does not measure controller response.
+
+The first private notifier mock stopped before boot because its test fixture was missing. The corrected copy verified both mock scripts and their test fixtures. All three gameplay runs verified the loaded modules, used Wayland DMA-BUF without a reported CPU path and recorded no conversion rejection or event fallback. The storage guard reclaimed all three disks.
+
 ## Windows with the main display clock, 2026-12-21
 
 **Windows host capture to send measured 11.58 ms median and 26.35 ms p95** across 1,867 timed pictures in seconds 30–90. This was an unmatched gameplay test, not a controller-to-display measurement. The probe timed 7,252 of 7,391 pictures. All 7,392 renderer transfers reconciled. The recording changed in 33 of 102 samples.
