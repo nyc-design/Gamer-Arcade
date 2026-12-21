@@ -1,4 +1,4 @@
-# Arcade evidence log · 2026-12-20
+# Arcade evidence log · 2026-12-21
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
@@ -8,7 +8,11 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 The arm64 build of the [headless patch](#headless-refresh-pacing-2026-12-20) used the Arch `0.16.0-2` recipe and produced `aquamarine 0.16.0-2.1` as a `.pkg.tar.xz` archive. The newer package requires `libdisplay-info.so.4`. Upgrading that library alone left the g11 Venus driver unable to find `libdisplay-info.so.3`. The published g11 amd64 and 32-bit Venus packages also reference version 3. The image builds the original version 3 library separately rather than redirecting requests to version 4.
 
-In disposable copies of both g10 and g11 arm64 containers, all 38 Aquamarine package files were present. With both library versions installed, `gamer` loaded Aquamarine, Venus and Mesa EGL and ran `Hyprland --version` with immediate symbol resolution. The package also installed and loaded when rebuilt against the original version 3 dependencies. These checks used the recipe and existing container images, not a full disk build or gameplay with the packaged library. They did not test amd64 execution.
+In disposable copies of both g10 and g11 arm64 containers, all 38 Aquamarine package files were present. With both library versions installed, `gamer` loaded Aquamarine, Venus and Mesa EGL and ran `Hyprland --version` with immediate symbol resolution. The package also installed and loaded when rebuilt against the original version 3 dependencies. These container checks did not test amd64 execution.
+
+**Packaged M4 gameplay.** A fresh guest used image `57ff2d7` and Mac runtime `daaec07`. The guest compositor loaded the complete arm64 Aquamarine library `1ae74c88aa80` from package `cfe9c2ec17a9` alongside both display libraries. The loader used a temporary library directory, not the earlier method override. The mapped libraries included Venus. This verified the staged package, not a newly assembled disk image.
+
+The [60 Hz regression](../scripts/research/guest-bench/headless-pace.sh) at `80730b8` passed at 59.94 FPS on a 2400×1504 headless output. On the same 1920×1280, 60 Hz game scene as the [baseline](#m4-allocator-lifetime-and-shader-cost-2026-12-20), Azahar Vulkan kept VSync enabled and the speed limit at 100%. After warm-up, all 60 unshaded readings averaged 99.83% speed and 29.92 FPS. The median reported frame work was 1.84 ms and the 95th percentile was 2.11 ms. The character moved and returned at both ends of the minute. The VM reported no stalls. The launcher needed cancellation after the stop timeout. The original save hash matched and the guard reclaimed the disk after flush, unmount and shutdown. This single local run did not measure streaming or input-to-display latency.
 
 ## Headless refresh pacing, 2026-12-20
 
