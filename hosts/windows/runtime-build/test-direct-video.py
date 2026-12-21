@@ -135,7 +135,87 @@ int main(void) {
     assert(activations == 1 && !g_encode_jobs.count && !g_encode_jobs.lock);
 }
 ''')
-    # A slot can keep its processor across frames, but each frame must bind its own capture texture.
+    # Reuse only a retired conversion. A held frame still needs the source wait and both fence signals.
+    windows = (host / 'vrend/virgl_video_win32.c').read_text()
+    capability = windows.index('    codec->encoder_preserves_input =\n')
+    decision = direct.index('    struct gamer_video_request conversion = *request;')
+    accepted = direct.index('            slot->accepted = true;')
+    compile_and_run(host, r'''
+#include <assert.h>
+#include "virgl_direct_video.h"
+#define HRESULT int
+#define SUCCEEDED(result) ((result) >= 0)
+#define MFT_INPUT_STREAM_PROCESSES_IN_PLACE 0x800
+#define IMFTransform_GetInputStreamInfo(transform, stream, info) status
+static struct encoder { bool encoder_preserves_input; } encoder;
+static void configure(int status, unsigned flags) {
+    struct encoder *codec = &encoder;
+    struct { unsigned dwFlags; } input_info = {flags};
+''' + windows[capability:windows.index('\ndone:', capability)] + r'''
+}
+static struct image { uint64_t serial, value; int fence; } image = {5, 7, 1};
+static struct output {
+    uint64_t frame;
+    bool accepted;
+''' + direct[direct.index('    bool preserved;'):direct.index('    struct gamer_video_slot *next_conversion;')] + r'''
+} output;
+static int waits, signals, blits, failure;
+static int signal_fence(int fence, uint64_t value) {
+    assert(fence == (signals % 2) + 1);
+    assert(value == (fence == 1 ? image.value + 1 : output.frame));
+    signals++;
+    return 0;
+}
+#define ID3D11DeviceContext4_Wait(context,fence,value) (++waits, failure)
+#define ID3D11DeviceContext4_Signal(context,fence,value) signal_fence(fence,value)
+#define gamer_blt(source,slot,request) (++blits, 0)
+static int submit(struct gamer_video_request *request, bool accept) {
+    struct image *source = &image;
+    struct output *slot = &output;
+    struct encoder *codec = &encoder;
+    int conversion_fence = 2;
+    uint64_t release = source->value;
+    slot->frame++;
+''' + direct[decision:direct.index('        /* This wake is advisory.', decision)] + r'''
+        if (accept) {
+''' + direct[accepted:direct.index('            direct_trace("accepted"', accepted)] + r'''
+        }
+        return reuse;
+    }
+    return -1;
+}
+int main(void) {
+    struct gamer_video_request request = {1, 3, 4, 5, 0, 0, 80, 60, 80, 60, 1, 2, 1};
+    configure(0, 0);
+    assert(submit(&request, true) == 0);
+    request.source++;
+    request.target++;
+    assert(submit(&request, true) == 1);
+    assert(submit(&request, true) == 1);
+    assert(waits == 3 && signals == 6 && blits == 1 && image.value == 10);
+    image.value++;
+    assert(submit(&request, true) == 0);
+    image.serial++;
+    assert(submit(&request, true) == 0);
+    request.left = 2;
+    assert(submit(&request, true) == 0);
+    request.output_range = 2;
+    assert(submit(&request, false) == 0);
+    assert(submit(&request, true) == 0);
+    configure(0, MFT_INPUT_STREAM_PROCESSES_IN_PLACE);
+    assert(submit(&request, true) == 1);
+    assert(submit(&request, true) == 0);
+    configure(-1, 0);
+    assert(submit(&request, true) == 0);
+    configure(0, 0);
+    assert(submit(&request, true) == 0);
+    assert(waits == 12 && signals == 24 && blits == 9);
+    failure = -1;
+    assert(submit(&request, true) == -1);
+    assert(waits == 13 && signals == 24 && blits == 9 && !output.preserved);
+}
+''')
+    # A slot can keep its processor across frames, but each blit must bind its own capture texture.
     setup = direct[direct.index('    HRESULT hr = S_OK;', direct.index('static HRESULT gamer_blt(')):
                    direct.index('    ID3D11VideoProcessor *processor = slot->processor;')]
     resize = direct[direct.index('        if (slot && (slot->width'):direct.index('            gamer_slot_release(slot);', direct.index('static struct gamer_video_slot *gamer_reserve_slot('))]
@@ -385,6 +465,8 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
     active = {}
     sources = {}
     outputs = {}
+    retired = {}
+    reused = 0
     releases = {}
     seen = set()
     submitted = 0
@@ -418,18 +500,27 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
             capture = active[frame]
             key = (capture['adapter'], capture['source'])
             # Reject raw CPU transfers, staging, intermediate copies, redundant draws and a different texture at hardware submission.
-            if operation == 'convert':
+            if operation in ('convert', 'reuse'):
                 if (capture['op'] != 'capture' or event['adapter'] != key[0] or event['source'] != key[1]
                         or event['release'] != capture['release'] or not event['texture']
                         or event['texture'] in outputs or event['format'] != 'NV12'):
                     raise error
+                # Only the preceding retired use of this texture can supply a held picture.
+                previous = retired.pop(event['texture'], None)
+                if operation == 'reuse':
+                    if (previous != (key, capture['release']) or
+                            capture.get('producer_release') == capture['release']):
+                        raise error
+                    reused += 1
+                    # The timing stage marks submission of the same GPU fences on both paths.
+                    operation = 'convert'
                 outputs[event['texture']] = frame
                 capture['texture'] = event['texture']
             elif operation == 'source_done':
                 if capture['op'] != 'convert' or sources.get(key) != frame:
                     raise error
                 del sources[key]
-            # Require one conversion for each submitted frame and reject premature reuse of the source or encoder texture.
+            # Each submission needs a conversion or verified reuse, followed by source and encoder retirement.
             elif operation == 'accepted':
                 if (capture['op'] != 'source_done' or event['texture'] != capture['texture']
                         or event['adapter'] != key[0] or event['hardware'] is not True):
@@ -439,6 +530,7 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
                 if capture['op'] != 'accepted' or event['texture'] != capture['texture']:
                     raise error
                 del outputs[capture['texture']]
+                retired[capture['texture']] = (key, capture['release'] + 1)
                 del active[frame]
             elif operation == 'drop':
                 if not event['reason'].strip() or capture['op'] not in ('capture', 'source_done'):
@@ -464,6 +556,8 @@ def check_frames(events: Path, require_timings: bool = False) -> None:
         if len(captures) != submitted:
             raise ValueError('Missing Windows capture timestamps')
         report_timings(captures, timings)
+    if reused:
+        print(f'Reused {reused} retired conversions without another GPU blit.')
 
 
 # IMPLEMENTED: report_timings

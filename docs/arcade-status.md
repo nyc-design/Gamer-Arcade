@@ -92,6 +92,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows held picture conversion, 2026-12-21
+
+The [conversion comparison](#windows-conversion-completion-2026-12-20) found 22 late fences on held pictures. [Renderer patch `0027`](../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch) skips only the GPU blit when the reserved NV12 texture still contains the requested picture. It does not wait for a busy texture, retain extra references or skip an encoder submission.
+
+The compiled regression submitted one picture and two repeats with different guest handles. It counted one blit, three GPU waits and six fence signals. Changes in source allocation, release value, crop or output range forced a new blit. The tests also covered unaccepted input, in-place processing, unavailable input flags and a failed wait. The direct video tests passed with and without sanitizers. All ten trace cases, the completion wake check and the 64-patch lock passed locally.
+
+The [retained control](#windows-venus-control-sockets-2026-12-20) remains the latency reference. A live comparison must verify the exact loaded renderer, count `reuse` events, check moving content and timed picture coverage, and compare capture to send with the same guest, save, driver and pacing. The compiled regression does not establish a latency improvement.
+
 ## Windows conversion completion, 2026-12-20
 
 **Windows host capture to send remains 15.28 ms median and 33.63 ms p95** in seconds 30–90 of the [retained control](#windows-venus-control-sockets-2026-12-20). Neither diagnostic recording replaces the control or measures controller to display.

@@ -1,0 +1,90 @@
+--- a/src/vrend/virgl_video_win32.c
++++ b/src/vrend/virgl_video_win32.c
+@@ -331,6 +331,7 @@
+     unsigned      encoder_coded_capacity;
+ 
+     struct gamer_video_slot *direct_slots[8];
++    bool encoder_preserves_input;
+     /* Only the startup latency probe uses synthetic textures. */
+     ID3D11Texture2D *nv12_ring[4];
+     ID3D11Texture2D *encode_input;
+@@ -4116,7 +4117,9 @@
+     IMFMediaType *out_type = NULL;
+     IMFAttributes *mft_attrs = NULL;
+     const GUID in_subtype = MFVideoFormat_NV12;
++    MFT_INPUT_STREAM_INFO input_info = {0};
+ 
++    codec->encoder_preserves_input = false;
+     if (codec->encoder_fps_num == 0 || codec->encoder_fps_den == 0) {
+         codec->encoder_fps_num = 30;
+         codec->encoder_fps_den = 1;
+@@ -4224,6 +4227,11 @@
+         goto done;
+     }
+ 
++    /* An in-place transform can overwrite the pixels before returning a tracked sample. */
++    codec->encoder_preserves_input =
++        SUCCEEDED(IMFTransform_GetInputStreamInfo(codec->encoder_mft, 0, &input_info)) &&
++        !(input_info.dwFlags & MFT_INPUT_STREAM_PROCESSES_IN_PLACE);
++
+ done:
+     if (in_type)  IMFMediaType_Release(in_type);
+     if (out_type) IMFMediaType_Release(out_type);
+--- a/src/vrend/virgl_video_win32_direct.h
++++ b/src/vrend/virgl_video_win32_direct.h
+@@ -8,6 +8,9 @@
+     LONG refs;
+     LONG busy;
+     bool accepted;
++    bool preserved;
++    uint64_t source_serial, next_release;
++    struct gamer_video_request conversion;
+     struct gamer_video_slot *next_conversion;
+     uint64_t generation, serial, frame, adapter;
+     unsigned width, height, source_width, source_height;
+@@ -365,16 +368,27 @@
+     uint64_t release = source->value;
+     direct_trace("capture", slot->frame, adapter, source, release, 0, "");
+ 
++    /* Guest handles can change on reimport. The allocation serial and exact next fence value exclude intervening writes. */
++    struct gamer_video_request conversion = *request;
++    conversion.source = conversion.target = 0;
++    bool reuse = slot->preserved && slot->source_serial == source->serial &&
++                 slot->next_release == release &&
++                 !memcmp(&slot->conversion, &conversion, sizeof(conversion));
++    slot->preserved = false;
++
+     /* Order the GPU read after the producer signal and set progressive input, source crop, destination bounds, matrix and range explicitly. */
+     HRESULT hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
+     /* Write directly into the reserved NV12 texture with VideoProcessorBlt and signal the end of the source read on its shared fence. */
+-    if (SUCCEEDED(hr)) hr = gamer_blt(source, slot, request);
++    if (SUCCEEDED(hr) && !reuse) hr = gamer_blt(source, slot, request);
+     if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
+     if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
+     if (SUCCEEDED(hr)) {
+         /* Only a Vulkan acquire ends the producer's release. A second read of
+          * a held frame waits for the previous D3D11 read on the same fence. */
+         source->value = release + 1;
++        slot->source_serial = source->serial;
++        slot->next_release = source->value;
++        slot->conversion = conversion;
+         /* This wake is advisory. Only gamer_conversion_ready can retire the conversion. */
+         HANDLE event = virgl_renderer_get_poll_event();
+         if (event && FAILED(ID3D11Fence_SetEventOnCompletion(conversion_fence, slot->frame, event)))
+@@ -389,7 +403,7 @@
+         slot->next_conversion = NULL;
+         *next_conversion = slot;
+         next_conversion = &slot->next_conversion;
+-        direct_trace("convert", slot->frame, adapter, source, release, slot->serial, "");
++        direct_trace(reuse ? "reuse" : "convert", slot->frame, adapter, source, release, slot->serial, "");
+         ReleaseSRWLockExclusive(&conversion_lock);
+     } else {
+         source->failed = true;
+@@ -474,6 +488,7 @@
+         hr = IMFTransform_ProcessInput(codec->encoder_mft, 0, sample, 0);
+         if (SUCCEEDED(hr)) {
+             slot->accepted = true;
++            slot->preserved = codec->encoder_preserves_input;
+             direct_trace("accepted", slot->frame, slot->adapter, 0, 0, slot->serial, "");
+         }
+     }

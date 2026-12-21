@@ -94,6 +94,23 @@ class FrameHistory(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify(self.history)
 
+    def test_held_conversion_needs_the_same_retired_texture_and_next_release(self):
+        events = self.timed_history()
+        events[4].update(producer_qpc=97, producer_release=1, release=2)
+        events[5].update(op='reuse', release=2, texture=21)
+        events[7]['texture'] = events[8]['texture'] = 21
+        with self.assertRaises(ValueError):
+            self.verify(events)
+        events.insert(4, events.pop(9))
+        self.assertIn('Reused 1 retired', self.verify(events, True))
+        for changes in ({5: dict(source=11), 6: dict(source=11)},
+                        {5: dict(release=3), 6: dict(release=3)},
+                        {5: dict(producer_release=2, producer_qpc=197)},
+                        {6: dict(texture=22), 8: dict(texture=22), 9: dict(texture=22)},
+                        {1: dict(op='reuse')}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.verify([event | changes.get(index, {}) for index, event in enumerate(events)])
+
     def test_wrong_resource_color_adapter_or_lifetime(self):
         for index, changes in [(1, dict(source=11)), (1, dict(format='RGBA')),
                                (1, dict(adapter=9)), (3, dict(texture=23)),

@@ -42,6 +42,7 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 - For separate melonDS 1.1 windows, declare `[Instance0]` before `[Instance0.Window0]` and `[Instance0.Window1]`. An implicit parent can abort during TOML serialization before any game window opens.
 - For [live session actions](docs/arcade-status.md#live-session-actions-and-restart-2026-12-20), answer a quit prompt only with an explicit player shortcut. Decode two uploaded replays through the last frame. A successful save once produced just two frames.
 - For crash recovery, test a child that aborts under a wrapper that exits zero. The agent runs each signed launch in its own systemd service. Do not attribute unrelated journal reports to the game.
+- For Windows renderer `0027`, count `reuse` separately from `convert`. Both paths submit fences and a fresh encoder sample. Use the checker from the tested revision.
 - Compare timed pictures with total pictures before using Windows latency results. A complete renderer trace can accompany sparse probe timings even on an `UNMATCHED` row.
 - For Windows completion trials, pin the paired QEMU and renderer in the private preflight. Require `renderer completion event registered` in `qemu.log` and check `virgl.log` for timer fallback before measuring.
 - After a guest service restart, reading `/proc/<pid>/environ` can fail even after systemd reports the service active. Bound readiness retries and verify both trial settings on the same active PID before measuring.

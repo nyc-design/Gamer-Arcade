@@ -37,6 +37,16 @@ the driver. `test-direct-video-traces.py` tests rejected transfers and reuse.
 Remove both patches and the guest command when the pinned stack supports
 shared producer synchronization and direct encoder input without extra copies.
 
+Windows renderer patch `0027` avoids converting a held picture again when the
+reserved NV12 texture still contains the same pixels. This saves GPU work on
+repeated pictures, including recovery keyframes. Reuse requires an encoder
+that does not process its input in place, a retired sample, the same source
+allocation, the exact next fence value and identical conversion settings.
+A `reuse` event replaces `convert` for that picture. Both paths still wait
+and signal the GPU fences and submit a new tracked sample. Remove `0027`
+when the pinned stack reuses unchanged conversions itself or the paired
+playback check shows that the optimization hurts delivery.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run
