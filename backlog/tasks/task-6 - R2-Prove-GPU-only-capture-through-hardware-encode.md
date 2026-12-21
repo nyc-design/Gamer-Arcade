@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T08:24:35Z'
+updated_date: '2026-12-21T08:43:21Z'
 labels:
   - release
 dependencies: []
@@ -88,6 +88,8 @@ Use the verified amd64 Aquamarine build from main image 36 in the private Window
 With the corrected display clock, compare the earlier retained VA buffer variant to the ordinary driver during producer-release conversion. Prior retention tests used blocking conversion, before the producer-release path existed. Only retain a difference if both stage timing and capture-to-send improve on the matched workload.
 
 Split the remaining producer wait at guest fence signaling, scheduler wake, compositor poll return, DMA-BUF delivery and VA submission on the corrected display clock. Use the measured interval to choose a synchronization improvement without removing waits. Keep the existing control, hardware path and release gate.
+
+Compare the existing QEMU virtio GPU host notifier with the same private guest trace and signed boot copy. Keep the renderer on the main thread and retain the completion event, fallback timer and fence checks. Check whether WHPX can deliver notifications without trapping into the renderer lock.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -190,6 +192,8 @@ At e7bd7a4 the runtime matches b2762f5 and CI passed without publication. The si
 The main image 36 AMD64 display library loaded with the private direct-video driver. The prescribed 60 Hz guest FIFO check passed at 59.48 FPS. The probe exited before launch on this first attempt. The next guest stopped at the space guard. Both state disks were retained. Lossless filesystem compression of earlier padded recordings restored headroom with matching SHA-256 before and after. No storage gate changed.
 
 The Windows guest with the image 36 clock and renderer 34dc0d7 measured 11.58 ms median from host capture to send in seconds 30–90, over 1,867 timed pictures. All 7,392 transfers reconciled. Repeating with the 70551ed VA driver reduced reattachments from 7,389 to 60 but gave 11.825 ms versus 11.851 ms over 85 shared seconds. The p95 rose slightly. For pictures with a positive queue interval the primary median also rose. Do not restore the extra references. Both unmatched runs loaded the verified modules with Wayland DMA-BUF, hardware HEVC and no reported CPU transfer or fallback. The recordings changed in 33 of 102 and 37 of 98 samples. Both disks were reclaimed. The sub-10 ms target and controller-to-display measurement remain open.
+
+The corrected-clock guest trace found 43 matching compositor polls, with a median of 1.833 ms before the guest scheduler wake and 0.034 ms from wake to return. The nearest DMA fence signal preceded wake by 0.002 ms, but its identity was not recorded. The probe measured 12.246 ms median and 25.482 ms p95 over 2,009 timings in seconds 30–90. All 6,424 transfers reconciled. Both loaded modules matched and 44 of 88 samples changed. The guard reclaimed the disk. Keep the untraced control.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
