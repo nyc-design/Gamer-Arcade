@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T05:08:49Z'
+updated_date: '2026-12-21T05:47:35Z'
 labels:
   - release
 dependencies: []
@@ -76,6 +76,8 @@ Honor the existing HEVC request to omit stuffing from compressed output. Check t
 For a shared-image Vulkan submission with one legacy guest batch, submit the existing GPU wait, original batch and trailing signal as ordered records in one driver call. Preserve every guest field, failure propagation, the final fence and the general path. Check first write, reuse, unrelated work, multiple batches, Submit2 and failure before timing the isolated renderer.
 
 Try one bounded Windows work item for the existing opt-in early conversion. Retain the source, revalidate the release under the video lock, skip stale work, keep the VA fence check, and drain work at shutdown. Compare producer to VA time and capture to send against the timed inline control.
+
+Separate guest synchronization, GPU completion and the VA request on new pictures. Use the evidence to reduce the dominant delay without shortening any required wait or dropping the fallback.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -166,6 +168,8 @@ At 004a5ee both signals shared the early submission. Windows host capture to sen
 At 34dc0d7 the paced Windows stream measured 12.06 ms median and 24.72 ms p95 from capture to send over 2,038 timed pictures in seconds 30–90. The median time outside queue and encode dropped from 1.21 to 0.18 ms. The whole run timed 6,705 of 6,736 pictures. All 6,736 transfers reconciled without CPU fallback. The recording had 46 changes in 93 samples. An offline replay of 004a5ee shortened 5,735 of 7,300 samples and preserved all 360 decoded frame hashes checked. The session was unmatched. The disk guard passed. The grouped submit trial at 72c394b tests the single Zink batch specifically with early conversion and no stuffing, unlike the older general 3c8eb1d trial.
 
 The median advantage of 72c394b reversed across 34 shared seconds with only QEMU in nearby samples. At 745988d the renderer recipe, tests and logic review match 34dc0d7 again. Windows CI passed without publication. All 6,852 transfers in the separate 34dc0d7 timing run reconciled. For 1,432 new pictures using early conversion in renderer seconds 30–90, the median from Vulkan submission to VA conversion request was 3.399 ms. The median from hardware acceptance to output notification was 6.079 ms. The verified early path still performs D3D submission on the Venus thread before it can process new commands.
+
+The b449cfb worker raised capture-to-send p95 from 24.68 to 32.77 ms over seconds 30–90. The tail also worsened across shared QEMU-only seconds. All 6,681 transfers reconciled and the disk guard reclaimed the disk. b2762f5 restores inline conversion. The current Mesa replay passed protocol checks including sanitizers, ten trace tests, the wake regression and the 67-patch lock.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
