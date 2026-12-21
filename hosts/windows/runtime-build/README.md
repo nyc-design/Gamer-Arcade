@@ -74,6 +74,14 @@ reported byte count for a recognized trailing type 38 unit. The compiled
 feedback test checks malformed tails and requests that keep padding. Remove
 this patch when hardware output already respects that request.
 
+The Windows `0031` trial attaches a completion fence to the last video release
+instead of submitting an empty batch after conversion starts. Set
+`GAMER_FENCE_VIDEO=1` with `GAMER_EARLY_VIDEO=1`. A later submission on the
+same queue disqualifies the fence. The worker still waits before notifying
+the guest. `test-queue-fence.py` checks ownership and fallback. Remove the
+trial if capture latency does not improve or the renderer already submits
+the fence with the producer work.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run

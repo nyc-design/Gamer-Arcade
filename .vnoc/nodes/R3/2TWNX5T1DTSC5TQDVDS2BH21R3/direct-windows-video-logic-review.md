@@ -31,9 +31,9 @@ The December 20 Windows trial showed that the C runtime rejects a manual-reset e
 
 The user approved preparing a Windows frame trace on December 20, 2026. The checks below cover the trace logic, not a latency result.
 
-- [x] Count shared image imports, attachments and type requests in the [Windows renderer]. Keep the counts with the capture source instead of inferring imports from texture reuse.
-- [x] Use the Windows performance counter for [producer submissions] and [direct video events]. Save the capture identity before releasing the pending slot and pass the identity to the [encoder job]. Record output collection, polling and feedback independently of texture retirement.
-- [x] In [check_frames()], keep the lifetime checks and match the [timing report] by frame ID. Require complete, ordered measurements for timed submissions. Do not treat a host observation as a GPU timestamp or subtract guest timestamps from the Windows clock.
+- [ ] Count shared image imports, attachments and type requests in the [Windows renderer]. Keep the counts with the capture source instead of inferring imports from texture reuse.
+- [ ] Use the Windows performance counter for [producer submissions] and [direct video events]. Save the capture identity before releasing the pending slot and pass the identity to the [encoder job]. Record output collection, polling and feedback independently of texture retirement.
+- [ ] In [check_frames()], keep the lifetime checks and match the [timing report] by frame ID. Require complete, ordered measurements for timed submissions. Do not treat a host observation as a GPU timestamp or subtract guest timestamps from the Windows clock.
 
 ### Windows conversion check, December 20, 2026
 
@@ -89,12 +89,22 @@ The user approved skipping redundant GPU conversion for unchanged pictures while
 
 ### Windows HEVC output without bit stuffing, December 21, 2026
 
-- [x] Read the [picture request] before queuing input. Keep the guest's choice on the matching job so concurrent submissions cannot change earlier output.
-- [x] In both feedback paths, report the [coded picture size] without a final, verified HEVC filler unit only when the guest disabled stuffing. Preserve unrecognized output and every other byte. Check [filler cases] and compare decoded pictures.
+- [ ] Read the [picture request] before queuing input. Keep the guest's choice on the matching job so concurrent submissions cannot change earlier output.
+- [ ] In both feedback paths, report the [coded picture size] without a final, verified HEVC filler unit only when the guest disabled stuffing. Preserve unrecognized output and every other byte. Check [filler cases] and compare decoded pictures.
 
 [picture request]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0030-honor-hevc-no-stuffing.patch#L8
 [coded picture size]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0030-honor-hevc-no-stuffing.patch#L39
 [filler cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L121
+
+### Windows release fence trial, December 21, 2026
+
+- [ ] On an eligible [release submission], attach one internal Vulkan fence without replacing a guest fence. Keep the GPU waits, shared timeline signals and conversion unchanged.
+- [ ] Under the queue mutex, [transfer the fence] to the next guest completion request only if the release is still the last submission. Otherwise submit the usual empty batch. Let the same worker wait for completion and retire the guest request.
+- [ ] Keep a superseded fence until it signals or the device is drained. Check [queue fence cases] for intervening commands, unavailable fences and failed releases.
+
+[release submission]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-fence-video-release.patch#L182
+[transfer the fence]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-fence-video-release.patch#L59
+[queue fence cases]: ../../../../hosts/windows/runtime-build/test-queue-fence.py#L61
 
 ### Guest capture buffer reuse
 

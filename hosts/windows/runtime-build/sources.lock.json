@@ -287,6 +287,10 @@
       {
         "file": "patches/virglrenderer/0030-honor-hevc-no-stuffing.patch",
         "sha256": "6ebb315b077e062235aff724cc1bd598fd63d8f839273fb811b257d92a34a1ec"
+      },
+      {
+        "file": "patches/virglrenderer/0031-fence-video-release.patch",
+        "sha256": "5ddbf2e2eba733670008b01ebb88dafcbe32b59595edd04b8d264ffdb2f0ca9d"
       }
     ]
   }

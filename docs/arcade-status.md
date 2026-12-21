@@ -92,6 +92,14 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows compositor completion, 2026-12-21
+
+A private guest trace on `34dc0d7` measured 112 DMA-BUF exports by the capture thread in four seconds. All 112 fences were immediately readable. Export through poll took 16.5 microseconds at the median. The implicit wait must stay in place for pending writes. A second trace included the compositor. In 62 windows matched by guest timestamps, the compositor submission thread spent a median 2.62 ms in poll before capture delivery. That interval includes guest scheduling and does not measure GPU execution alone.
+
+The first trace attempt returned only a length. The next two runs used smaller result records. All three verified both modules and reconciled the transfers without a reported CPU path or event fallback. The recordings changed in 46 of 90, 44 of 92 and 45 of 88 samples. The guard reclaimed all three disks. The compositor trace measured 12.57 ms median and 27.33 ms p95 from host capture to send across 1,946 timed pictures in seconds 30–90. It was unmatched.
+
+With `VN_PERF=no_timeline_sync` on the compositor, Mesa kept the device timeline and exported sync files but omitted its separate guest timeline sync objects. Capture to send measured 10.54 ms median and 19.48 ms p95 over 2,179 pictures in the same window. The probe timed 7,668 of 7,697 pictures. There were no mismatches, CPU transfers reported or event fallbacks. Both modules matched, all transfers reconciled and 32 of 106 decoded samples changed. The guard reclaimed the disk. Only five compositor trace windows matched, so the shorter wait cannot be attributed to one syscall.
+
 ## Windows inline conversion timing, 2026-12-21
 
 The [no-stuffing renderer](#windows-hevc-padding-2026-12-21) at `34dc0d7` recorded a complete Windows performance counter trace for all 6,852 transfers. Of 5,703 conversions, 5,325 used early work. Across 1,432 new producer releases that used early work in seconds 30–90 of the renderer trace, the median from Vulkan submission to VA request was 3.399 ms. The median from hardware input acceptance to output notification was 6.079 ms. The median from Vulkan submission to coded feedback was 11.084 ms. The first interval includes D3D submission on the Vulkan thread. The trace alone cannot attribute the whole wait to that call.
