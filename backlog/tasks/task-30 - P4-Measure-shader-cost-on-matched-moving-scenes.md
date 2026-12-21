@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-30-vulkan-pacing'
 created_date: '2026-12-19T01:12:28Z'
-updated_date: '2026-12-21T02:38:53Z'
+updated_date: '2026-12-21T03:06:40Z'
 labels:
   - performance
 dependencies: []
@@ -13,6 +13,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L104
   - https://github.com/nyc-design/Gamer-Arcade/pull/94
   - https://github.com/nyc-design/Gamer-Arcade/pull/95
+  - https://github.com/nyc-design/Gamer-Arcade/pull/96
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -68,10 +69,12 @@ The M4 private scheduling control restored 99.83% speed, 29.92 FPS and 2.25 ms m
 December 21, 2026 UTC. Verified the earlier M4 guard exited zero, reclaimed the disk and left no VM or test listeners. The refreshed build completed. The exact arm64 package recipe at be9e748 produced Aquamarine 0.16.0-2.1. Commit 80730b8 handles the Arch ARM .xz archive and preserves libdisplay-info.so.3 alongside .so.4 for the pinned Mesa Vulkan drivers. Verified that version 4 alone broke Venus. Both original and refreshed library combinations passed installation and loader checks on disposable copies of g10 and g11, with all 38 files, Hyprland version and actual graphics libraries as gamer. The 14 image tests, shell syntax, patch application, diff and V-NOC checks passed. Mac free. No timing on battery. Remaining: full assembled image build, packaged FIFO and gameplay regression on authorized idle AC, and amd64 execution. No claim of input-to-display parity. No PR opened.
 
 December 21, 2026. The authorized Docker restart preserved memory allocation. Redis and the installed Arcade agent reconnected. Verified the complete packaged arm64 library in a fresh M4 guest, not a method override. At 80730b8 the stock 60 Hz FIFO regression passed at 59.94 FPS. One warm unshaded Vulkan minute at 1920×1280 with VSync and the 100% limit gave 99.83% speed, 29.92 FPS and median/p95 reported frame work of 1.84/2.11 ms. All 60 readings and both movement pairs passed. No VM stalls. The application needed cancellation, the save matched, and shutdown and guard cleanup passed. The Mac is free. Pushed evidence in 414919a. No new VM, display stream or benchmarks without approval. This is not a full disk build, amd64 test, or latency measurement. Criterion 2 remains open for equivalent responsiveness. Awaiting PR authorization.
+
+December 21, 2026. PR #96 merged at 53a6e2d. Verified that origin/main contains 414919a and has the same tree. The shared image recipe now patches Aquamarine deadlines and retains libdisplay-info.so.3 for Mesa. The changes cover image/Dockerfile, docs/research/patches/aquamarine/0001-headless-frame-deadline.patch, scripts/research/guest-bench/headless-pace.sh, AGENTS.md and docs/arcade-status.md. GitHub reported no checks or review threads. The packaged M4 run was unshaded. Do not apply its result to earlier shader timings. Criterion 2 still needs matched responsiveness on both APIs. TASK-32 tracks input-to-display latency. No new host work is authorized.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #95 fixes the reproduced Mac allocator abort. All 18 matched normal-speed samples verified visible input response and compared shader throughput. See docs/arcade-status.md at da666f2 for individual results. Vulkan was below the game target even with no layer. This comparison does not measure maximum throughput or prove equivalent input latency.
+PR #95 fixed the reproduced Mac allocator abort. The 18 matched normal-speed samples in docs/arcade-status.md compare shader throughput and show movement, not latency. PR #96 fixed the guest refresh clock. The packaged arm64 library delivered 59.94 FPS at 60 Hz and 99.83% game speed with unshaded Vulkan and VSync enabled. No assembled disk build, amd64 execution or streamed latency measurement was performed for PR #96. TASK-30 remains in progress for matched responsiveness.
 <!-- SECTION:FINAL_SUMMARY:END -->
