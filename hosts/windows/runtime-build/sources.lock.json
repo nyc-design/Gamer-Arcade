@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "name": "winq-emu-alpha10-source-r30",
+  "name": "winq-emu-alpha10-source-r31",
   "sourceDateEpoch": 1777269494,
   "qemu": {
     "repository": "https://github.com/cmspam/winq-emu-qemu.git",
@@ -157,6 +157,10 @@
       {
         "file": "patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch",
         "sha256": "335a1d1723605286b038ff06283efa89fce5df08b1029bdbd4bee107c698e398"
+      },
+      {
+        "file": "patches/qemu/0038-notify-the-gpu-queue-through-whpx.patch",
+        "sha256": "b59de5341e0d70209d4982c18a341a9c3e357ac0ac9ead09c2ecd163cf2e1e49"
       }
     ]
   },

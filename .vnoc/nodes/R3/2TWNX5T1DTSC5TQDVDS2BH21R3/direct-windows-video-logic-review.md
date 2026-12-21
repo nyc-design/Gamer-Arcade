@@ -100,6 +100,17 @@ The user approved skipping redundant GPU conversion for unchanged pictures while
 
 The [release fence comparison](../../../../docs/arcade-status.md#windows-release-fence-comparison-2026-12-21) found no sustained latency benefit from transferring a Vulkan fence between submissions. Keep the independent guest completion request and the existing worker wait.
 
+### Windows GPU submission notification trial, December 21, 2026
+
+These checks cover the isolated trial, not approval to enable the path in production.
+
+- [ ] Enable [WHPX notifications] only when explicitly requested and both Windows operations are available. Match only the control queue of the virtio GPU. Leave other devices on their usual paths.
+- [ ] Route the guest's two-byte write to the existing QEMU queue event. Keep the software handler if registration fails. Only the ordinary renderer and fence checks can finish a frame.
+- [ ] [Remove the port] before QEMU releases its event. Do not allow a stale mapping to consume writes to a reassigned address.
+
+[WHPX notifications]: ../../../../hosts/windows/runtime-build/patches/qemu/0038-notify-the-gpu-queue-through-whpx.patch#L16
+[Remove the port]: ../../../../hosts/windows/runtime-build/patches/qemu/0038-notify-the-gpu-queue-through-whpx.patch#L59
+
 ### Guest capture buffer reuse
 
 The December 20, 2026 [Windows comparison](../../../../docs/arcade-status.md#windows-guest-capture-buffer-reuse-2026-12-20) rejected retaining extra encoder references. The guest must still recognize a buffer that is already live.

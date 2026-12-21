@@ -108,6 +108,17 @@ QEMU RENDERER` against the patched sources. Remove both patches when the
 pinned Windows stack wakes the main loop for all three completions and
 preserves fallback polling and teardown safety.
 
+The isolated `0038` trial targets delays when the guest tells QEMU `2ce303cf`
+about new GPU commands. The pinned WHPX backend emulates the notification
+write even with `ioeventfd=on`. With that device option and the trial-only
+`GAMER_GPU_DOORBELL=1`, Windows can signal the same control queue event
+without that guest exit. QEMU still processes commands and fences on the main
+thread. The software path remains available if registration fails. A failed
+removal stops the VM because a stale port could intercept unrelated writes.
+Run `test-gpu-doorbell.py QEMU` to exercise selection and teardown. Remove
+this trial if gameplay latency does not improve or if WHPX gains equivalent
+queue notifications. Neither option is enabled by the launcher.
+
 Patch `0022` fixes the Windows device registry in virglrenderer `e80354b8`.
 The ninth live Vulkan device lost the Windows handle translations. A game
 starting alongside Steam and the compositor could therefore use a different
