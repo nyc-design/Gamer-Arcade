@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T05:47:35Z'
+updated_date: '2026-12-21T06:25:27Z'
 labels:
   - release
 dependencies: []
@@ -78,6 +78,8 @@ For a shared-image Vulkan submission with one legacy guest batch, submit the exi
 Try one bounded Windows work item for the existing opt-in early conversion. Retain the source, revalidate the release under the video lock, skip stale work, keep the VA fence check, and drain work at shutdown. Compare producer to VA time and capture to send against the timed inline control.
 
 Separate guest synchronization, GPU completion and the VA request on new pictures. Use the evidence to reduce the dominant delay without shortening any required wait or dropping the fallback.
+
+Compare the compositor with Mesa’s device-only timeline path while preserving exported sync files. In the isolated renderer, test attaching a guest completion fence directly to the last Vulkan release. Transfer the fence only if no other command has been submitted on that queue. Keep the existing worker wait and ordinary empty-submit fallback.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -170,6 +172,8 @@ At 34dc0d7 the paced Windows stream measured 12.06 ms median and 24.72 ms p95 fr
 The median advantage of 72c394b reversed across 34 shared seconds with only QEMU in nearby samples. At 745988d the renderer recipe, tests and logic review match 34dc0d7 again. Windows CI passed without publication. All 6,852 transfers in the separate 34dc0d7 timing run reconciled. For 1,432 new pictures using early conversion in renderer seconds 30–90, the median from Vulkan submission to VA conversion request was 3.399 ms. The median from hardware acceptance to output notification was 6.079 ms. The verified early path still performs D3D submission on the Venus thread before it can process new commands.
 
 The b449cfb worker raised capture-to-send p95 from 24.68 to 32.77 ms over seconds 30–90. The tail also worsened across shared QEMU-only seconds. All 6,681 transfers reconciled and the disk guard reclaimed the disk. b2762f5 restores inline conversion. The current Mesa replay passed protocol checks including sanitizers, ten trace tests, the wake regression and the 67-patch lock.
+
+With 34dc0d7, the guest measured 112 immediately readable exports in four seconds. The median from export entry to the end of the poll was 16.5 microseconds. In the follow-up, the compositor submission thread spent a median 2.62 ms polling before delivery across 62 matched requests. This is not a GPU timestamp. The guest driver requests the queue fence after the producer work, so changes to the capture client wait cannot recover that interval.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
