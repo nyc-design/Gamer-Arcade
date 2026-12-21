@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T02:09:14Z'
+updated_date: '2026-12-21T02:36:03Z'
 labels:
   - release
 dependencies: []
@@ -64,6 +64,8 @@ Use the saved Windows conversion traces to target delays before Media Foundation
 Before another performance change, bound conversion completion against the normal renderer check on the Windows counter. Use a temporary opt-in observer in a private build. The observer must never retire work or wait on the streaming thread. Check held pictures separately and count inconclusive stalls. Review the observer logic before implementation and confirm an idle Windows window before testing.
 
 For a held Windows capture, skip only VideoProcessorBlt when the reserved texture was released by a non-in-place encoder and still matches the source serial, exact next shared fence value, dimensions, crop and color settings. Keep both GPU signals, the wait, the guest fence and tracked samples. Check explicit reuse events against retired textures. Compare against the retained control only after idle confirmation.
+
+Keep held-picture reuse. Test the supported Media Foundation quality versus speed midpoint on the same 2400×1504 HEVC configuration without changing bitrate or frame pacing. The hardware default was 100. Compare motion, output quality, timing and coverage with the same restored fixture. No release changes.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -142,6 +144,8 @@ Rechecked existing b5fe6cf diagnostic traces without a new stream. In seconds 30
 December 20, 2026: The temporary Windows conversion observer at fcd69d2 found 79 late fences, ten late checks and one inconclusive result in 90 long waits. Of 79 late fences, 22 read held pictures and 73 occurred in seconds 90–150. Only two long waits occurred in seconds 30–90 and both were late checks. The probe timed only 794 of 7,424 control pictures. The observed session ended early and failed its final guest encoder check, so it remains invalid. The Windows host capture-to-send control stays at 15.28 ms median / 33.63 ms p95. See docs/arcade-status.md, Windows conversion completion. The build and worker checks passed with publication skipped. At db81abb the temporary patch, lock, README and tests were restored to 2198133. Both direct-video test configurations, nine trace tests, completion wake, lock and V-NOC passed locally. The PC was released, private services stopped and invalid session preserved. Keep the publication gate. No gameplay or latency acceptance change.
 
 December 21, 2026: f192286 implements held-picture reuse in Windows renderer patch 0027. The lock, runtime README, trace checks, Logic Review, agent guidance and status page are updated. An identical held picture can avoid a GPU conversion only in its retired texture. Three compiled fixture submissions used one blit, three source waits and six signals. The ten trace cases, ordinary and sanitized direct-video checks, GPU wake, lock and V-NOC passed. CI 50711769903 built the worker and renderer without publishing. The two changed sources match the tested replay, and only the renderer DLL differs in the binary archive. The Windows PC remains released. A live trial needs idle confirmation and must verify reuse, motion, timing coverage and latency. Keep the same control and Mesa release gate.
+
+December 21: f192286 live Windows verification skipped 1,316 of 6,586 GPU conversions without extra copies or early retirement. Host capture to send was 14.94 ms median, 31.13 ms p95 for 1,940 timed pictures. QEMU-only shared seconds also improved. This is not acceptance: other GPU processes appeared, the workload is unmatched and the target is below 10 ms.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
