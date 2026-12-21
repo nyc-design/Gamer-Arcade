@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T08:09:41Z'
+updated_date: '2026-12-21T08:24:35Z'
 labels:
   - release
 dependencies: []
@@ -86,6 +86,8 @@ Compare the existing single-ring Venus configuration on the compositor against 3
 Use the verified amd64 Aquamarine build from main image 36 in the private Windows guest with the direct VA driver. Check loaded libraries and the 60 Hz headless regression before comparing gameplay. Keep the publication gate.
 
 With the corrected display clock, compare the earlier retained VA buffer variant to the ordinary driver during producer-release conversion. Prior retention tests used blocking conversion, before the producer-release path existed. Only retain a difference if both stage timing and capture-to-send improve on the matched workload.
+
+Split the remaining producer wait at guest fence signaling, scheduler wake, compositor poll return, DMA-BUF delivery and VA submission on the corrected display clock. Use the measured interval to choose a synchronization improvement without removing waits. Keep the existing control, hardware path and release gate.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
