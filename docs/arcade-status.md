@@ -92,6 +92,18 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows hardware encoder effort, 2026-12-21
+
+**Windows host capture to send measured 13.48 ms median and 30.04 ms p95** for 2,079 timed pictures in seconds 30–90 at `de4b745`. An independent repeat measured 13.42 and 35.82 ms for 1,696 pictures. Both used the [held picture control](#windows-held-picture-conversion-2026-12-21) with only the renderer DLL changed. The guest driver, save, 2400×1504 HEVC stream, 60 Hz output and normal delivery pacing stayed the same. Both sessions had other GPU activity and remain unmatched. Neither measures controller to display.
+
+[Patch `0028`](../hosts/windows/runtime-build/patches/virglrenderer/0028-balance-live-encoder-effort.patch) changed the transform's quality versus speed setting from 100 to 50. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50715709548) passed without publication. Both runs verified the loaded modules and used Wayland DMA-BUF without a reported CPU path. All 7,427 and 6,513 renderer transfers reconciled, including 1,560 and 1,293 reused conversions. The decoded stream changed in 34 of 102 and 44 of 90 samples. The disk guard reclaimed both disks.
+
+The probe timed 7,048 of 7,426 pictures and 5,048 of 6,510 on the repeat. Whole-run p95 rose from 23.35 ms in the control to 33.09 ms, then measured 24.52 ms on the repeat. The largest delays in the first run occurred in seconds 120–180. In the repeat only 135 pictures had timings in seconds 230–300. Do not infer a stable tail improvement from those samples.
+
+A separate hardware test encoded the same moving synthetic pattern for 145 frames at each setting. The transform reported the same 17,326,000 bit/s target. The streams were 15,803,482 and 15,816,767 bytes, so those short clips did not achieve the requested average rate. Against the same offline NV12 reference, average PSNR was 57.60 and 57.53 dB. Overall SSIM was 0.999619 and 0.999636. This checks decoded synthetic pictures, not gameplay quality. The video processor speed hint, the transform's display remoting and live streaming scenarios, and smaller slice requests showed no repeatable advantage. None is enabled.
+
+A disposable guest started Hyprland with `GALLIUM_THREAD=0` and verified the running process. Over 41 shared seconds with only QEMU in nearby GPU samples, capture to submit measured 2.44 ms median versus 2.43 and 2.56 ms in the two standard runs. Host capture to send measured 13.21 ms median and 35.97 ms p95 versus 13.17 and 25.08 ms, then 13.51 and 31.59 ms. All 6,896 transfers reconciled. The probe timed 6,830 of 6,884 pictures. The unmatched stream changed in 40 of 95 decoded samples. The guard reclaimed the disk. Keep the standard compositor settings.
+
 ## Windows held picture conversion, 2026-12-21
 
 The [conversion comparison](#windows-conversion-completion-2026-12-20) found 22 late fences on held pictures. [Renderer patch `0027`](../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch) skips only the GPU blit when the reserved NV12 texture still contains the requested picture. It does not wait for a busy texture, retain extra references or skip an encoder submission.

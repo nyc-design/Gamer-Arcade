@@ -1,0 +1,191 @@
+--- a/src/gamer_shared_image.h
++++ b/src/gamer_shared_image.h
+@@ -13,11 +13,12 @@
+    uint64_t adapter, value, serial;
+    bool timed;
+    LONG imports, attachments, type_requests;
+-   uint64_t producer_release;
++   uint64_t producer_release, last_video_slot;
+    LARGE_INTEGER producer_qpc;
+ };
+ 
+ extern SRWLOCK gamer_video_lock;
++void gamer_prepare_released_video(struct gamer_shared_image *source);
+ bool gamer_video_adapter(uint64_t *adapter);
+ struct gamer_shared_image *gamer_video_create_image(uint32_t width, uint32_t height, bool bgra);
+ 
+--- a/src/venus/vkr_video_submit.h
++++ b/src/venus/vkr_video_submit.h
+@@ -111,6 +111,8 @@
+             images[index]->producer_release = next[index];
+             QueryPerformanceCounter(&images[index]->producer_qpc);
+          }
++         if (images[index]->released && images[index]->last_video_slot)
++            gamer_prepare_released_video(images[index]);
+       } else {
+          images[index]->failed = true;
+       }
+--- a/src/vrend/virgl_video_win32.c
++++ b/src/vrend/virgl_video_win32.c
+@@ -666,6 +666,8 @@
+         if (SUCCEEDED(ID3D11DeviceContext_QueryInterface(
+                 g_vid.context, &IID_ID3D11Multithread, (void **)&mt)) && mt) {
+             ID3D11Multithread_SetMultithreadProtected(mt, TRUE);
++            const char *early = getenv("GAMER_EARLY_VIDEO");
++            early_video = early && !strcmp(early, "1") && ID3D11Multithread_GetMultithreadProtected(mt);
+             ID3D11Multithread_Release(mt);
+         }
+     }
+--- a/src/vrend/virgl_video_win32_direct.h
++++ b/src/vrend/virgl_video_win32_direct.h
+@@ -9,6 +9,7 @@
+     LONG busy;
+     bool accepted;
+     bool preserved;
++    bool prepared;
+     uint64_t source_serial, next_release;
+     struct gamer_video_request conversion;
+     struct gamer_video_slot *next_conversion;
+@@ -27,6 +28,9 @@
+     uint64_t generation;
+ };
+ 
++/* Borrow just the last codec slot under gamer_video_lock, never an unbounded list of producer images. */
++static struct gamer_video_slot *early_slot;
++static bool early_video;
+ static LONG64 direct_frame;
+ static bool direct_enabled;
+ static uint64_t direct_adapter;
+@@ -84,6 +88,10 @@
+ 
+ static void gamer_direct_close(void)
+ {
++    AcquireSRWLockExclusive(&gamer_video_lock);
++    early_slot = NULL;
++    early_video = false;
++    ReleaseSRWLockExclusive(&gamer_video_lock);
+     direct_enabled = false;
+     direct_adapter = 0;
+     AcquireSRWLockExclusive(&conversion_lock);
+@@ -186,6 +194,16 @@
+     }
+ }
+ 
++/* Remove the borrowed pointer before resize or teardown drops the codec's reference to slot. */
++static void gamer_drop_codec_slot(struct gamer_video_slot *slot)
++{
++    if (!slot) return;
++    AcquireSRWLockExclusive(&gamer_video_lock);
++    if (early_slot == slot) early_slot = NULL;
++    ReleaseSRWLockExclusive(&gamer_video_lock);
++    gamer_slot_release(slot);
++}
++
+ /* IMPLEMENTED: gamer_retire_direct_video */
+ /* Release slot for reuse only after both the conversion and the last consumer of generation have finished. */
+ static void
+@@ -263,7 +281,7 @@
+             continue;
+         if (slot && (slot->width != width || slot->height != height ||
+                      slot->source_width != source_width || slot->source_height != source_height)) {
+-            gamer_slot_release(slot);
++            gamer_drop_codec_slot(slot);
+             codec->direct_slots[index] = slot = NULL;
+         }
+         if (!slot) {
+@@ -337,6 +355,41 @@
+     return hr;
+ }
+ 
++/* IMPLEMENTED: gamer_prepare_released_video */
++/* Queue a conversion for source after its Vulkan release. The submitting queue holds gamer_video_lock. */
++void gamer_prepare_released_video(struct gamer_shared_image *source)
++{
++    /* Try only the last free slot already used by this allocation. Never wait for an encoder sample or allocate another texture. */
++    struct gamer_video_slot *slot = early_slot;
++    if (!slot || slot->serial != source->last_video_slot || slot->adapter != source->adapter ||
++        slot->source_width != source->width || slot->source_height != source->height ||
++        source->value >= UINT64_MAX - 2 || InterlockedCompareExchange(&slot->busy, 1, 0))
++        return;
++    source->last_video_slot = 0;
++    slot->preserved = slot->prepared = false;
++
++    /* Wait on the producer's timeline and convert directly into the retired texture. Signal the read before Vulkan can use the image again. */
++    uint64_t release = source->value;
++    HRESULT hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
++    if (SUCCEEDED(hr)) {
++        hr = gamer_blt(source, slot, &slot->conversion);
++        HRESULT signal = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
++        ID3D11DeviceContext_Flush(g_vid.context);
++
++        /* Publish only a successful blit and signal. Invalidate the source if a queued read has no completion signal. */
++        if (FAILED(signal)) {
++            source->failed = true;
++            virgl_error("video: cannot signal early conversion read\n");
++        } else {
++            source->value = release + 1;
++            slot->source_serial = source->serial;
++            slot->next_release = source->value;
++            slot->prepared = SUCCEEDED(hr);
++        }
++    }
++    InterlockedExchange(&slot->busy, 0);
++}
++
+ /* IMPLEMENTED: gamer_convert_direct_video */
+ /* Convert the released source into a free NV12 surface for target. codec and request identify the registered stream and its processing parameters. */
+ int
+@@ -371,15 +424,16 @@
+     /* Guest handles can change on reimport. The allocation serial and exact next fence value exclude intervening writes. */
+     struct gamer_video_request conversion = *request;
+     conversion.source = conversion.target = 0;
+-    bool reuse = slot->preserved && slot->source_serial == source->serial &&
+-                 slot->next_release == release &&
+-                 !memcmp(&slot->conversion, &conversion, sizeof(conversion));
+-    slot->preserved = false;
++    bool matches = slot->source_serial == source->serial && slot->next_release == release &&
++                   !memcmp(&slot->conversion, &conversion, sizeof(conversion));
++    bool reuse = slot->preserved && matches;
++    bool prepared = slot->prepared && matches;
++    slot->preserved = slot->prepared = false;
+ 
+     /* Order the GPU read after the producer signal and set progressive input, source crop, destination bounds, matrix and range explicitly. */
+     HRESULT hr = ID3D11DeviceContext4_Wait(direct_context, source->fence, release);
+     /* Write directly into the reserved NV12 texture with VideoProcessorBlt and signal the end of the source read on its shared fence. */
+-    if (SUCCEEDED(hr) && !reuse) hr = gamer_blt(source, slot, request);
++    if (SUCCEEDED(hr) && !reuse && !prepared) hr = gamer_blt(source, slot, request);
+     if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, source->fence, release + 1);
+     if (SUCCEEDED(hr)) hr = ID3D11DeviceContext4_Signal(direct_context, conversion_fence, slot->frame);
+     if (SUCCEEDED(hr)) {
+@@ -389,6 +443,10 @@
+         slot->source_serial = source->serial;
+         slot->next_release = source->value;
+         slot->conversion = conversion;
++        if (early_video) {
++            early_slot = slot;
++            source->last_video_slot = slot->serial;
++        }
+         /* This wake is advisory. Only gamer_conversion_ready can retire the conversion. */
+         HANDLE event = virgl_renderer_get_poll_event();
+         if (event && FAILED(ID3D11Fence_SetEventOnCompletion(conversion_fence, slot->frame, event)))
+@@ -403,7 +461,8 @@
+         slot->next_conversion = NULL;
+         *next_conversion = slot;
+         next_conversion = &slot->next_conversion;
+-        direct_trace(reuse ? "reuse" : "convert", slot->frame, adapter, source, release, slot->serial, "");
++        direct_trace(reuse ? "reuse" : "convert", slot->frame, adapter, source, release, slot->serial,
++                     prepared ? "producer release" : "");
+         ReleaseSRWLockExclusive(&conversion_lock);
+     } else {
+         source->failed = true;
+--- a/src/vrend/virgl_video_win32_gpu_input.h
++++ b/src/vrend/virgl_video_win32_gpu_input.h
+@@ -805,7 +805,7 @@
+ static void gamer_encoder_release(struct virgl_video_codec *codec)
+ {
+     for (unsigned index = 0; index < ARRAY_SIZE(codec->direct_slots); index++) {
+-        gamer_slot_release(codec->direct_slots[index]);
++        gamer_drop_codec_slot(codec->direct_slots[index]);
+         codec->direct_slots[index] = NULL;
+     }
+     for (unsigned index = 0; index < ARRAY_SIZE(codec->nv12_ring); index++) {

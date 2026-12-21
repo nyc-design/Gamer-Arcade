@@ -140,6 +140,8 @@ int main(void) {
     capability = windows.index('    codec->encoder_preserves_input =\n')
     decision = direct.index('    struct gamer_video_request conversion = *request;')
     accepted = direct.index('            slot->accepted = true;')
+    prepare = direct.index('void gamer_prepare_released_video(')
+    detach = direct.index('static void gamer_drop_codec_slot(')
     compile_and_run(host, r'''
 #include <assert.h>
 #include "virgl_direct_video.h"
@@ -153,25 +155,43 @@ static void configure(int status, unsigned flags) {
     struct { unsigned dwFlags; } input_info = {flags};
 ''' + windows[capability:windows.index('\ndone:', capability)] + r'''
 }
-static struct image { uint64_t serial, value; int fence; } image = {5, 7, 1};
-static struct output {
-    uint64_t frame;
+static struct gamer_shared_image {
+    uint64_t serial, value, adapter, last_video_slot;
+    unsigned width, height;
+    int fence;
+    bool failed;
+} image = {.serial=5, .value=7, .adapter=3, .width=80, .height=60, .fence=1};
+static struct gamer_video_slot {
+    uint64_t frame, serial, adapter;
+    unsigned source_width, source_height;
+    int busy;
     bool accepted;
 ''' + direct[direct.index('    bool preserved;'):direct.index('    struct gamer_video_slot *next_conversion;')] + r'''
-} output;
-static int waits, signals, blits, failure;
+} output = {.serial=9, .adapter=3, .source_width=80, .source_height=60};
+static struct gamer_video_slot *early_slot;
+static bool early_video;
+static int waits, signals, blits, failure, blit_failure, signal_failure, flushes, errors, locked;
 static int signal_fence(int fence, uint64_t value) {
-    assert(fence == (signals % 2) + 1);
+    assert(fence == ((signals - flushes) % 2) + 1);
     assert(value == (fence == 1 ? image.value + 1 : output.frame));
     signals++;
-    return 0;
+    return signal_failure;
 }
-#define ID3D11DeviceContext4_Wait(context,fence,value) (++waits, failure)
+#define FAILED(result) ((result) < 0)
+#define ID3D11DeviceContext4_Wait(context,fence,tick) (assert((tick) == image.value), ++waits, failure)
 #define ID3D11DeviceContext4_Signal(context,fence,value) signal_fence(fence,value)
-#define gamer_blt(source,slot,request) (++blits, 0)
+#define ID3D11DeviceContext_Flush(context) (++flushes)
+#define gamer_blt(source,slot,request) (++blits, blit_failure)
+#define virgl_error(...) (++errors)
+#define InterlockedCompareExchange(ptr,new,expected) (*(ptr) == (expected) ? (*(ptr) = (new), (expected)) : *(ptr))
+#define InterlockedExchange(ptr,value) (*(ptr) = (value))
+#define AcquireSRWLockExclusive(lock) (++locked)
+#define ReleaseSRWLockExclusive(lock) (--locked)
+#define gamer_slot_release(slot) assert(!locked && early_slot != (slot))
+''' + direct[prepare:direct.index('\n}', prepare) + 2] + '\n' + direct[detach:direct.index('\n}', detach) + 2] + r'''
 static int submit(struct gamer_video_request *request, bool accept) {
-    struct image *source = &image;
-    struct output *slot = &output;
+    struct gamer_shared_image *source = &image;
+    struct gamer_video_slot *slot = &output;
     struct encoder *codec = &encoder;
     int conversion_fence = 2;
     uint64_t release = source->value;
@@ -180,7 +200,7 @@ static int submit(struct gamer_video_request *request, bool accept) {
         if (accept) {
 ''' + direct[accepted:direct.index('            direct_trace("accepted"', accepted)] + r'''
         }
-        return reuse;
+        return prepared ? 2 : reuse;
     }
     return -1;
 }
@@ -213,12 +233,50 @@ int main(void) {
     failure = -1;
     assert(submit(&request, true) == -1);
     assert(waits == 13 && signals == 24 && blits == 9 && !output.preserved);
+    assert(!early_slot && !image.last_video_slot);
+    failure = 0;
+    early_video = true;
+    assert(submit(&request, true) == 0 && early_slot == &output);
+    image.value++;
+    output.busy = 1;
+    gamer_prepare_released_video(&image);
+    assert(!output.prepared && output.busy && !flushes);
+    output.busy = 0;
+    image.width++;
+    gamer_prepare_released_video(&image);
+    assert(!output.prepared && !flushes);
+    image.width--;
+    gamer_prepare_released_video(&image);
+    assert(output.prepared && !output.busy && flushes == 1 && !image.last_video_slot);
+    assert(submit(&request, true) == 2);
+    assert(waits == 16 && signals == 29 && blits == 11);
+    assert(submit(&request, true) == 1);
+    image.value++;
+    gamer_prepare_released_video(&image);
+    request.output_range = 1;
+    assert(submit(&request, true) == 0);
+    image.value++;
+    gamer_prepare_released_video(&image);
+    image.value++;
+    assert(submit(&request, true) == 0);
+    image.value++;
+    blit_failure = -1;
+    gamer_prepare_released_video(&image);
+    assert(!output.prepared && !image.failed && flushes == 4);
+    blit_failure = 0;
+    assert(submit(&request, true) == 0);
+    image.value++;
+    signal_failure = -1;
+    gamer_prepare_released_video(&image);
+    assert(!output.prepared && !output.busy && image.failed && errors == 1);
+    gamer_drop_codec_slot(&output);
+    assert(!early_slot);
 }
 ''')
     # A slot can keep its processor across frames, but each blit must bind its own capture texture.
     setup = direct[direct.index('    HRESULT hr = S_OK;', direct.index('static HRESULT gamer_blt(')):
                    direct.index('    ID3D11VideoProcessor *processor = slot->processor;')]
-    resize = direct[direct.index('        if (slot && (slot->width'):direct.index('            gamer_slot_release(slot);', direct.index('static struct gamer_video_slot *gamer_reserve_slot('))]
+    resize = direct[direct.index('        if (slot && (slot->width'):direct.index('            gamer_drop_codec_slot(slot);', direct.index('static struct gamer_video_slot *gamer_reserve_slot('))]
     compile_and_run(host, r'''
 #include <assert.h>
 #include <stddef.h>

@@ -55,6 +55,16 @@ The setting can trade compression quality for shorter waits. Check decoded
 motion and quality before release. Remove the patch if the encoder defaults
 already meet the latency target or the tradeoff harms playback.
 
+Windows trial `0029` tests whether a conversion can run while the guest
+receives the producer's completion. Only `GAMER_EARLY_VIDEO=1` on a protected
+D3D11 context enables the trial. A known source can use the last free codec
+slot once. The source timeline covers that extra read. A `convert` event
+with reason `producer release` means the VA request matched the prepared
+picture. The normal source wait, both signals and sample lifetime still apply.
+The compiled test covers busy slots, changes in dimensions, release and color,
+teardown and failure to signal. Remove the trial if it adds stalls or does not
+shorten the wait for new pictures. Do not enable it for distribution.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run
