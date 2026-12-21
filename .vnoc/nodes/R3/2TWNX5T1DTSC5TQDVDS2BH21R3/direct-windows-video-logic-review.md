@@ -98,13 +98,7 @@ The user approved skipping redundant GPU conversion for unchanged pictures while
 
 ### Windows release fence trial, December 21, 2026
 
-- [ ] On an eligible [release submission], attach one internal Vulkan fence without replacing a guest fence. Keep the GPU waits, shared timeline signals and conversion unchanged.
-- [ ] Under the queue mutex, [transfer the fence] to the next guest completion request only if the release is still the last submission. Otherwise submit the usual empty batch. Let the same worker wait for completion and retire the guest request.
-- [ ] Keep a superseded fence until it signals or the device is drained. Check [queue fence cases] for intervening commands, unavailable fences and failed releases.
-
-[release submission]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-fence-video-release.patch#L182
-[transfer the fence]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-fence-video-release.patch#L59
-[queue fence cases]: ../../../../hosts/windows/runtime-build/test-queue-fence.py#L61
+The [release fence comparison](../../../../docs/arcade-status.md#windows-release-fence-comparison-2026-12-21) found no sustained latency benefit from transferring a Vulkan fence between submissions. Keep the independent guest completion request and the existing worker wait.
 
 ### Guest capture buffer reuse
 

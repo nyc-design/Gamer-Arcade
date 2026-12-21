@@ -45,6 +45,7 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 - For Windows renderer `0027`, count `reuse` separately from `convert`. Both paths submit fences and a fresh encoder sample. Use the checker from the tested revision.
 - For Windows trial `0029`, set `GAMER_EARLY_VIDEO=1` only on the trial process. Count `convert` events with reason `producer release` to verify that the guest used early work.
 - Compare timed pictures with total pictures before using Windows latency results. A complete renderer trace can accompany sparse probe timings even on an `UNMATCHED` row.
+- Check unusually short `queue_us` windows against the renderer's producer-to-VA interval. Direct capture can substitute delivery time without recording the timestamp source. Never subtract timestamps across the two clocks.
 - For Windows completion trials, pin the paired QEMU and renderer in the private preflight. Require `renderer completion event registered` in `qemu.log` and check `virgl.log` for timer fallback before measuring.
 - After a guest service restart, reading `/proc/<pid>/environ` can fail even after systemd reports the service active. Bound readiness retries and verify both trial settings on the same active PID before measuring.
 - Pair `GAMER_DIRECT_VIDEO_TRACE=timing` with `test-direct-video.py --events FILE --timings`. The renderer's `capture` event starts conversion, not the guest's capture-to-send measurement. Check the trial row because an early probe exit can return zero and still invalidate the sample.
