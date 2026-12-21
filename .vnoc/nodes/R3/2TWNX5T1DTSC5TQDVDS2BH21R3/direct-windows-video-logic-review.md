@@ -66,14 +66,14 @@ The user approved skipping redundant GPU conversion for unchanged pictures while
 [same converted picture]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch#L49
 [source wait and both signals]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch#L58
 [input flags]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch#L25
-[trace checker]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L626
+[trace checker]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L664
 
 ### Windows encoder effort, December 21, 2026
 
 - [ ] Read the hardware transform's [quality versus speed setting] during qualification and streaming. Request 50 only for a valid integer above 50 and at most 100. Leave unavailable and faster defaults alone. Check the [default cases] and compare decoded output at the same requested bitrate before release.
 
 [quality versus speed setting]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0028-balance-live-encoder-effort.patch#L19
-[default cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L555
+[default cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L593
 
 ### Windows conversion at producer release, December 21, 2026
 
@@ -96,6 +96,16 @@ The user approved skipping redundant GPU conversion for unchanged pictures while
 [coded picture size]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0030-honor-hevc-no-stuffing.patch#L39
 [filler cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L121
 
+### Windows early conversion worker, December 21, 2026
+
+- [ ] Let the Vulkan thread [offer one picture] without waiting for D3D submission. Retain the source until the [worker] checks its exact release and the latest available codec slot under the same video lock.
+- [ ] On shutdown, [stop accepting work] and drain the worker without holding the lock. Check the [worker cases] for superseded and failed releases, duplicate offers and teardown.
+
+[offer one picture]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-dispatch-early-video-off-venus.patch#L56
+[worker]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-dispatch-early-video-off-venus.patch#L69
+[stop accepting work]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-dispatch-early-video-off-venus.patch#L18
+[worker cases]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L277
+
 ### Guest capture buffer reuse
 
 The December 20, 2026 [Windows comparison](../../../../docs/arcade-status.md#windows-guest-capture-buffer-reuse-2026-12-20) rejected retaining extra encoder references. The guest must still recognize a buffer that is already live.
@@ -113,7 +123,7 @@ The direct path covers the observable operations from capture through encoder su
 [direct video events]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L72
 [encoder job]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0026-time-direct-video.patch#L156
 [observer timing report]: https://github.com/nyc-design/Gamer-Arcade/blob/fcd69d2dbc89ecc575cdb7474e643d9167b17530/hosts/windows/runtime-build/test-direct-video.py#L560
-[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L680
+[timing report]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L718
 [gamer_direct_video_supported()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L282
 [check_protocol()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L16
 [vlVaRegisterEncodeTargets()]: ../../../../docs/research/patches/mesa/0012-direct-video-processing.patch#L150
@@ -126,7 +136,7 @@ The direct path covers the observable operations from capture through encoder su
 [gamer_submit_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L581
 [gamer_retire_direct_video()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0024-process-direct-video.patch#L367
 [vkr_video_retire()]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0023-share-video-surfaces.patch#L679
-[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L577
+[check_frames()]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L615
 [polled renderer]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch#L95
 [virtio_gpu_virgl_watch_fences()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L73
 [virtio_gpu_virgl_fence_wake()]: ../../../../hosts/windows/runtime-build/patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch#L54

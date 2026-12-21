@@ -287,6 +287,10 @@
       {
         "file": "patches/virglrenderer/0030-honor-hevc-no-stuffing.patch",
         "sha256": "6ebb315b077e062235aff724cc1bd598fd63d8f839273fb811b257d92a34a1ec"
+      },
+      {
+        "file": "patches/virglrenderer/0031-dispatch-early-video-off-venus.patch",
+        "sha256": "a30d681f9eda90e82f636683b205525b79e5ba1a5361f0649f0a7bbf344696a9"
       }
     ]
   }

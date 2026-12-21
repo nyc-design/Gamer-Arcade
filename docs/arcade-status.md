@@ -92,6 +92,12 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows inline conversion timing, 2026-12-21
+
+The [no-stuffing renderer](#windows-hevc-padding-2026-12-21) at `34dc0d7` recorded a complete Windows performance counter trace for all 6,852 transfers. Of 5,703 conversions, 5,325 used early work. Across 1,432 new producer releases that used early work in seconds 30–90 of the renderer trace, the median from Vulkan submission to VA request was 3.399 ms. The median from hardware input acceptance to output notification was 6.079 ms. The median from Vulkan submission to coded feedback was 11.084 ms. The first interval includes D3D submission on the Vulkan thread. The trace alone cannot attribute the whole wait to that call.
+
+The probe separately timed 6,288 of 6,847 pictures. The unmatched capture-to-send median was 12.10 ms and p95 was 24.68 ms over 1,992 pictures in seconds 30–90. Both graphics modules matched, with no event fallback or reported CPU path. The decoded stream changed in 45 of 94 samples. The guard reclaimed the disk.
+
 ## Windows HEVC padding, 2026-12-21
 
 **Windows host capture to send measured 12.06 ms median and 24.72 ms p95** over 2,038 timed pictures in seconds 30–90 at `34dc0d7`. The median time outside queue and encode fell from 1.21 to 0.18 ms. The same 2400×1504 HEVC stream used normal pacing, 60 Hz output, the restored game save and `GAMER_EARLY_VIDEO=1`. This was an unmatched run, not a controller-to-display test.

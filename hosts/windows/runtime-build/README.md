@@ -74,6 +74,13 @@ reported byte count for a recognized trailing type 38 unit. The compiled
 feedback test checks malformed tails and requests that keep padding. Remove
 this patch when hardware output already respects that request.
 
+The Windows `0031` worker trial keeps D3D submission off the Vulkan thread
+so the guest can receive its notification sooner. It retains one pending
+source and checks the same release under the video lock before converting.
+The compiled tests cover duplicate and stale offers, errors and shutdown.
+The trial needs the `0029` option. Remove the worker if inline conversion
+is as fast or if delayed work increases delivery stalls.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run
