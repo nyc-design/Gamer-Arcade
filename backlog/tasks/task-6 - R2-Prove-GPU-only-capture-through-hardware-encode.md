@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-21T04:25:53Z'
+updated_date: '2026-12-21T04:37:29Z'
 labels:
   - release
 dependencies: []
@@ -72,6 +72,8 @@ Test compositor submission scheduling in a disposable Windows guest. Evaluate ov
 Compare the scheduling of the hidden VM process and move the conversion-complete signal next to the early GPU read. Require a matching allocation, source value, request and newest conversion fence before using both original GPU signals. Never send input to the encoder until the guest submits the encode request and the conversion fence completes.
 
 Honor the existing HEVC request to omit stuffing from compressed output. Check the trailing filler unit strictly, keep picture and metadata bytes unchanged, and compare decoded frame hashes and the normal paced gameplay window with 004a5ee. Preserve the release gate.
+
+For a shared-image Vulkan submission with one legacy guest batch, submit the existing GPU wait, original batch and trailing signal as ordered records in one driver call. Preserve every guest field, failure propagation, the final fence and the general path. Check first write, reuse, unrelated work, multiple batches, Submit2 and failure before timing the isolated renderer.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
