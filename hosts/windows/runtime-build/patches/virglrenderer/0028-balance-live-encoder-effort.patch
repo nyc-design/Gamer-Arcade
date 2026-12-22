@@ -1,0 +1,29 @@
+--- a/src/vrend/virgl_video_win32_gpu_input.h
++++ b/src/vrend/virgl_video_win32_gpu_input.h
+@@ -3,6 +3,8 @@
+ 
+ DEFINE_GUID(gamer_CODECAPI_AVEncCommonRateControlMode,
+     0x1c0608e9, 0x370c, 0x4710, 0x8a, 0x58, 0xcb, 0x61, 0x81, 0xc4, 0x24, 0x23);
++DEFINE_GUID(gamer_CODECAPI_AVEncCommonQualityVsSpeed,
++    0x98332df8, 0x03cd, 0x476b, 0x89, 0xfa, 0x3f, 0x9e, 0x44, 0x2d, 0xec, 0x9f);
+ DEFINE_GUID(gamer_CODECAPI_AVEncMPVDefaultBPictureCount,
+     0x8d390aac, 0xdc5c, 0x4200, 0xb5, 0x7f, 0x81, 0x4d, 0x04, 0xba, 0xba, 0xb2);
+ DEFINE_GUID(gamer_CODECAPI_AVEncMPVGOPSize,
+@@ -779,6 +781,17 @@
+         gamer_codec_api_set(codec, &gamer_CODECAPI_AVEncCommonRateControlMode,
+                             eAVEncCommonRateControlMode_CBR);
+         gamer_codec_api_set(codec, &gamer_CODECAPI_AVEncMPVDefaultBPictureCount, 0);
++        /* Some hardware encoders default to maximum search effort even for live video. Leave faster defaults alone. */
++        VARIANT effort;
++        VariantInit(&effort);
++        if (SUCCEEDED(ICodecAPI_GetValue(codec->codec_api, &gamer_CODECAPI_AVEncCommonQualityVsSpeed, &effort)) &&
++            effort.vt == VT_UI4 && effort.ulVal > 50 && effort.ulVal <= 100) {
++            gamer_codec_api_set(codec, &gamer_CODECAPI_AVEncCommonQualityVsSpeed, 50);
++            if (SUCCEEDED(ICodecAPI_GetValue(codec->codec_api, &gamer_CODECAPI_AVEncCommonQualityVsSpeed, &effort)) &&
++                effort.vt == VT_UI4)
++                virgl_info("video: encoder quality versus speed %lu\n", (unsigned long)effort.ulVal);
++        }
++        VariantClear(&effort);
+         /* CODECAPI_AVLowLatencyMode has the MF_LOW_LATENCY attribute's GUID.
+          * AMD's MFT honours the mode here, not as the attribute that
+          * encoder_set_types() sets. */

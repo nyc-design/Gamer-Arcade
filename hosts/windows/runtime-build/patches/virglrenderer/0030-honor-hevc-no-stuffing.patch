@@ -1,0 +1,95 @@
+--- a/src/vrend/virgl_video_win32.c
++++ b/src/vrend/virgl_video_win32.c
+@@ -4790,10 +4790,16 @@
+             gamer_codec_api_set(codec, &gamer_CODECAPI_AVEncVideoForceKeyFrame, 1);
+     }
+ 
++    /* Media Foundation can append filler even when VA disables stuffing. Remember the request for this picture, not the next one. */
++    bool omit_hevc_filler = (codec->profile == PIPE_VIDEO_PROFILE_HEVC_MAIN ||
++                             codec->profile == PIPE_VIDEO_PROFILE_HEVC_MAIN_10) &&
++                            !desc->h265_enc.rc.fill_data_enable;
++
+     /* The worker finishes the frame; virgl_video_encode_poll() hands it back. */
+     if (codec->encode_worker)
+         return gamer_encode_queue(codec, in_sample,
+-                                  kf && codec->encoder_frame_count > 0, frame_start, frame);
++                                  kf && codec->encoder_frame_count > 0, frame_start, frame,
++                                  omit_hevc_filler);
+ 
+     /* Drop any residue from a prior call. */
+     codec->encoder_coded_size = 0;
+@@ -4833,7 +4839,8 @@
+     if (g_vid.callbacks && g_vid.callbacks->encode_completed) {
+         struct virgl_video_dma_buf dmabuf;
+         const void *bufs[1]    = { codec->encoder_coded_buf };
+-        const unsigned sizes[1] = { codec->encoder_coded_size };
++        const unsigned sizes[1] = { gamer_coded_size(codec->encoder_coded_buf,
++                                                    codec->encoder_coded_size, omit_hevc_filler) };
+ 
+         memset(&dmabuf, 0, sizeof(dmabuf));
+         dmabuf.buf = source;
+--- a/src/vrend/virgl_video_win32_gpu_input.h
++++ b/src/vrend/virgl_video_win32_gpu_input.h
+@@ -216,6 +216,26 @@
+ #define GAMER_ENCODE_JOBS     16
+ #define GAMER_ENCODE_STUCK_MS 1000
+ 
++/* IMPLEMENTED: gamer_coded_size */
++/* Return the number of bytes to send from data of length size. Set omit_hevc_filler only for HEVC pictures that disable stuffing. */
++static unsigned gamer_coded_size(const uint8_t *data, unsigned size, bool omit_hevc_filler)
++{
++    /* Preserve other formats and requests for padding. Only inspect a complete Annex B output ending in the filler stop bit. */
++
++    static const uint8_t filler[] = { 0, 0, 0, 1, 0x4c, 1 };
++    const unsigned minimum_unit = sizeof(filler) + 1;
++    if (!omit_hevc_filler || size < 2 * minimum_unit || !data ||
++        data[size - 1] != 0x80 || memcmp(data, filler, 4))
++        return size;
++
++    /* Walk back over filler bytes and require a complete layer-zero type 38 unit after the picture. Never shorten the picture itself. */
++    unsigned end = size - 1;
++    while (end >= 2 * minimum_unit && data[end - 1] == 0xff)
++        end--;
++    unsigned offset = end - sizeof(filler);
++    return memcmp(data + offset, filler, sizeof(filler)) ? size : offset;
++}
++
+ enum gamer_job_state { GAMER_JOB_QUEUED, GAMER_JOB_IN_MFT, GAMER_JOB_DONE, GAMER_JOB_FAILED };
+ 
+ struct gamer_encode_job {
+@@ -223,6 +243,7 @@
+     struct virgl_video_codec *codec;   /* NULL once the codec is destroyed */
+     IMFSample *sample;
+     bool force_key_frame;
++    bool omit_hevc_filler;
+     enum gamer_job_state state;
+     LARGE_INTEGER queued_at;           /* overwritten when the feeder takes the job */
+     uint64_t trace_frame;
+@@ -533,7 +554,8 @@
+  * 0, or releases it and returns -1. frame_start is when vrend's thread began
+  * this frame, for the timing log. Runs on vrend's thread. */
+ static int gamer_encode_queue(struct virgl_video_codec *codec, IMFSample *sample,
+-                              bool force_key_frame, LARGE_INTEGER frame_start, uint64_t frame)
++                              bool force_key_frame, LARGE_INTEGER frame_start, uint64_t frame,
++                              bool omit_hevc_filler)
+ {
+     struct gamer_encode_job *job;
+ 
+@@ -549,6 +571,7 @@
+     job->codec = codec;
+     job->sample = sample;
+     job->force_key_frame = force_key_frame;
++    job->omit_hevc_filler = omit_hevc_filler;
+     job->state = GAMER_JOB_QUEUED;
+     QueryPerformanceCounter(&job->queued_at);
+     if (g_encode_jobs.timed) {
+@@ -675,7 +698,8 @@
+ 
+         if (taken.codec && g_vid.callbacks && g_vid.callbacks->encode_completed) {
+             const void *bufs[1] = { taken.coded };
+-            const unsigned sizes[1] = { taken.coded_size };
++            const unsigned sizes[1] = { gamer_coded_size(taken.coded, taken.coded_size,
++                                                         taken.omit_hevc_filler) };
+             struct virgl_video_dma_buf dmabuf;
+             LARGE_INTEGER polled = {0};
+             if (taken.trace_frame)

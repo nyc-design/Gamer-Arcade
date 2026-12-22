@@ -10,6 +10,8 @@ RemainAfterExit=yes
 ExecStart=/usr/bin/chown gamer:gamer /var/lib/gamer
 ExecStart=/usr/bin/install -d -o gamer -g gamer /var/lib/gamer/punktfunk
 ExecStart=/usr/bin/install -d -m 700 /var/lib/gamer/tailscale
+# Only the Windows VM uses Media Foundation. The Linux endpoint shares the x86 image but runs in a container.
+ExecStart=/usr/bin/sh -c 'if [ "%a" = x86-64 ] && ! systemd-detect-virt --quiet --container; then echo PUNKTFUNK_IDD_ADAPTIVE=0 > /run/gamer-encoder.env; fi'
 
 [Install]
 WantedBy=multi-user.target

@@ -151,6 +151,299 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows alternate conversion texture, 2026-12-22
+
+**Windows host capture to send measured 11.44 ms median and 19.01 ms p95** over 1,872 timings in seconds 30–90. The [single-texture control](#windows-with-the-main-display-clock-2026-12-21) measured 11.58 and 26.35 ms. The second texture helped when Media Foundation still held the previous input. The median remains above 10 ms. Neither recording measures controller to display.
+
+At `1def25d`, renderer trial `0031` let the producer prepare a compatible free texture without waiting for the previous tracked sample. On the renderer clock, early conversions covered all 1,442 fresh releases in seconds 30–90, up from 1,384 of 1,507. In 90 cases the previous input had not retired at producer submission. All 90 used the other texture. For those overlapping inputs, median time from VA receipt to conversion completion fell from 1.876 to 0.124 ms. Median producer submission to coded feedback fell from 17.12 to 15.64 ms in that group, but rose from 10.72 to 10.91 ms across all fresh releases. Producer submission to VA receipt still took 3.26 ms at the median. Keep the alternate for private testing only.
+
+The probe timed 6,965 of 6,982 pictures with no mismatches. All 6,984 renderer transfers reconciled, including 1,392 reuses. The decoded recording changed in 38 of 96 samples. The test kept the same restored save, display libraries, guest driver, normal pacing and 2400×1504 hardware HEVC at 60 Hz. Both loaded modules matched. The guest reported Wayland DMA-BUF and no CPU path. There were no conversion rejections or completion event warnings. The storage guard reclaimed the disk.
+
+The gameplay row was unmatched. One system copy sample overlapped the primary window. Across 49 shared seconds with only QEMU in nearby GPU samples over the whole session, the median was nearly unchanged at 12.07 versus 12.06 ms. The p95 fell from 20.62 to 16.78 ms. Only 13 shared seconds qualified in the primary window.
+
+The compiled regression failed on the pinned series through `0030` and passed with `0031`. The [worker and renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50987505125) passed without publication. Only the renderer DLL changed in the verified 169-file runtime copy.
+
+A separate test enabled Zink render pass tracking (`ZINK_DEBUG=rp`) only in Hyprland. The probe exited after 35.3 seconds of warmup and sampling. The renderer rejected 53 direct conversions with `E_UNEXPECTED`. The trace reconciled 709 accepted transfers, but only one of ten decoded samples showed broad changes. Exclude the invalid run, retain the disk and leave render pass tracking at its default. The rejection does not identify which source precondition failed.
+
+## Windows native capture and encoder controls, 2026-12-22
+
+**The [gameplay control](#windows-with-the-main-display-clock-2026-12-21) remains at 11.58 ms median from host capture to send.** The native reference measured 10.10 ms from the successful capture request to the last loopback datagram. Neither result measures controller to display. The difference does not isolate virtualization overhead or establish a hardware limit.
+
+No guest or QEMU ran during the native tests. The same Windows adapter decoded 48 moving gameplay pictures into GPU textures before timing. A 2400×1504 window presented the loop at 60 Hz. Windows Graphics Capture acquired only that window. A GPU copy, D3D11 conversion to NV12 and a checked fence preceded hardware HEVC encoding through Media Foundation. The receiver verified the datagrams after each timed send. Unlike the guest, this test did not run the game live or send with Punktfunk. The Windows presentation stamps were ahead of retrieval, so timing started at the capture request.
+
+Each run lasted 96 seconds. Seconds 30–90 contained 3,535, 3,556 and 3,540 timings. Medians were 9.84, 10.10 and 10.25 ms. The corresponding inclusive p95 values were 17.29, 17.52 and 17.64 ms. All three saved clips decoded with motion. Only the test and desktop appeared in GPU samples. The short loop sent about 44 Mbit/s of coded payload despite the requested 17.326 Mbit/s. Do not use the request as measured throughput.
+
+At branch revision `74a2a4b`, separate native GPU surface tests kept the same source pictures and bypassed window capture. Enabling the transform's low-latency property and explicitly setting the mean bitrate after negotiating media types each reproduced the control's first 145 coded pictures byte for byte. Neither change materially reduced latency. Reducing encoder effort to zero saved less than 0.2 ms and reduced fidelity in the separate synthetic comparison. The combined low-latency and zero-effort test had another GPU user. A one-frame buffer request still sent about 42 Mbit/s and did not improve the median.
+
+An explicit video encoder bind on the NV12 texture appeared faster in isolation. A 96-second test alternated 48-picture blocks in both orders on one transform. Timing began after allocation and used the existing GPU pictures directly. Across 3,601 samples in seconds 30–90, the median through the final datagram differed by only 0.013 ms. Both configurations used the same conversion and completion checks. All 5,760 inputs returned their expected timestamps. The first 145 coded pictures matched the control. An earlier attempt failed to serialize its measurements and was excluded. Keep the current texture flags and encoder settings.
+
+## Windows compositor command order, 2026-12-22
+
+Disabling Zink command reordering only in Hyprland did not help. The first run had 5,024,496 kB of guest memory and the guest killed the game for lack of memory. Keep that disk and exclude the run. The second run required at least 7,300 MiB available before sizing and at least 5,540,000 kB inside the guest. It received 5,540,588 kB.
+
+With the [same display clock](#windows-with-the-main-display-clock-2026-12-21), capture to send measured 11.98 ms median and 31.95 ms p95 over 1,961 timings in seconds 30–90. The probe timed 6,850 of 6,894 pictures, all 6,895 transfers reconciled and 41 of 95 samples changed. Over 70 shared seconds with only QEMU in nearby GPU samples, the median rose from 11.72 to 12.01 ms. The guard reclaimed the second disk. Keep the default Zink configuration.
+
+On the renderer clock, 1,384 fresh releases in the control took a median 3.07 ms from producer submission to the VA request. In the slowest 5% by producer-to-feedback duration, that interval rose to 6.00 ms. The corresponding hardware acceptance-to-notification medians were 6.04 and 6.47 ms. With reordering disabled, the producer-to-VA median rose to 3.18 ms across 1,489 fresh releases. The capture client waits for the producer fence before publishing the picture. It also waits for conversion before requesting encode. Earlier GPU conversion overlaps part of the first interval, so adding the native conversion time would count work twice. The probe and renderer lack a shared picture identifier. Do not pair their slowest pictures by position or subtract their timestamps.
+
+## Windows GPU queue notification comparison, 2026-12-21
+
+**Keep the [main display clock control](#windows-with-the-main-display-clock-2026-12-21).** The guest returned from GPU submission calls sooner, but the next submission took longer to begin. The [isolated build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50766004557) at `4437a2a` passed its compiled registration and teardown tests. All 175 runtime files matched the build. QEMU registered the Windows Hypervisor Platform (WHPX) notification port, kept the renderer completion event and removed the port at shutdown. Remove trial patch `0038` and leave the launcher unchanged.
+
+A guest trace on the original runtime found 43 capture windows with a matching compositor poll and scheduler wake. The median time from poll entry to wake was 1.833 ms. From wake to poll return it was only 0.034 ms. The nearest DMA fence signal preceded wake by 0.002 ms, but the trace did not establish the fence identity. The interval before wake includes GPU work and delivery. It is not a measurement of GPU execution alone.
+
+The following unmatched runs used the same game, save, display libraries, guest driver, normal pacing, early conversion and 2400×1504 hardware HEVC at 60 Hz. The probe window covers seconds 30–90 after the first timed picture. The counts in the last three columns cover each full recording.
+
+| GPU notification path | Window timings | Host capture to send, median / p95 | Timed / total pictures | Reconciled transfers | Changed / sampled pictures |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Original with guest trace | 2,009 | 12.25 / 25.48 ms | 5,741 / 6,422 | 6,424 | 44 / 88 |
+| QEMU `ioeventfd=on` | 1,630 | 11.66 / 23.82 ms | 7,606 / 7,612 | 7,615 | 25 / 105 |
+| The same option with the WHPX port | 2,091 | 11.71 / 23.91 ms | 6,236 / 6,653 | 6,656 | 46 / 92 |
+
+The second VA submission ioctl returned in a median 447, 14.5 and 13 microseconds respectively. The gap from its return to the next submission grew from 0.476 to 1.532 and 1.937 ms. These are short guest samples, not paired pictures. Across 63 shared seconds with only QEMU observed on the GPU, the WHPX port increased median capture to send from 11.45 to 11.92 ms compared with `ioeventfd` alone. Against the untraced control over 72 shared seconds, the median changed from 11.93 to 11.96 ms. Two system copy samples overlapped the WHPX primary window.
+
+The independent renderer trace also showed no gain. For new releases that used early conversion, median producer submission to VA receipt was 3.07 ms in the untraced control and 3.14 ms with the WHPX port. Across the control's 1,384 such frames, the median from producer submission to coded feedback was 10.58 ms. Even counting only producer submission to VA receipt and encoder dequeue to output notification on each frame gave a median of 9.57 ms. That calculation excludes other required work and is not a lower bound for a different implementation. It does not measure controller response.
+
+The first private notifier mock stopped before boot because its test fixture was missing. The corrected copy verified both mock scripts and their test fixtures. All three gameplay runs verified the loaded modules, used Wayland DMA-BUF without a reported CPU path and recorded no conversion rejection or event fallback. The storage guard reclaimed all three disks.
+
+## Windows with the main display clock, 2026-12-21
+
+**Windows host capture to send measured 11.58 ms median and 26.35 ms p95** across 1,867 timed pictures in seconds 30–90. This was an unmatched gameplay test, not a controller-to-display measurement. The probe timed 7,252 of 7,391 pictures. All 7,392 renderer transfers reconciled. The recording changed in 33 of 102 samples.
+
+The task branch merged `53a6e2d` at `282ab80`. The Windows runtime sources match `34dc0d7`. The private direct-video guest used the verified amd64 Aquamarine and display library from image 36 over session WebDAV. The compositor mapped both libraries and Venus. The [60 Hz FIFO regression](../scripts/research/guest-bench/headless-pace.sh) passed at 59.48 FPS in an isolated run. That run's stream probe exited before launch. The next attempt stopped at the disk space guard. Both state disks were retained. Lossless compression of earlier padded recordings restored headroom without changing their SHA-256 digests.
+
+The successful run kept early GPU conversion, the same save, normal pacing and 2400×1504 HEVC at 60 Hz. Over 154 shared seconds with only QEMU in nearby GPU samples, the median fell from 12.27 to 11.79 ms compared with the [earlier timing control](#windows-inline-conversion-timing-2026-12-21). The p95 fell from 20.20 to 19.33 ms. These comparisons do not validate a packaged branch image.
+
+With the same clock and early conversion, the [retained-buffer driver](#windows-guest-capture-buffer-reuse-2026-12-20) at `70551ed` reduced repeated attachments from 7,389 to 60. The primary window measured 11.40 ms median and 24.22 ms p95 over 2,007 timed pictures. But across 85 shared seconds, the median changed from 11.85 to 11.83 ms and p95 rose from 17.10 to 17.35 ms. Among pictures with positive queue time in the primary window, the median rose from 11.87 to 11.98 ms. Keep the current driver without extra references. The probe timed 6,836 of 7,119 pictures. All 7,121 transfers reconciled and 37 of 98 samples changed.
+
+Both gameplay runs verified the loaded graphics modules and the VA driver. Wayland DMA-BUF reported no CPU path. Neither run rejected a conversion or fell back to timer polling. The guard reclaimed both disks.
+
+## Windows compositor completion, 2026-12-21
+
+A private guest trace on `34dc0d7` measured 112 DMA-BUF exports by the capture thread in four seconds. All 112 fences were immediately readable. Export through poll took 16.5 microseconds at the median. The implicit wait must stay in place for pending writes. A second trace included the compositor. In 62 windows matched by guest timestamps, the compositor submission thread spent a median 2.62 ms in poll before capture delivery. That interval includes guest scheduling and does not measure GPU execution alone.
+
+The first trace attempt returned only a length. The next two runs used smaller result records. All three verified both modules and reconciled the transfers without a reported CPU path or event fallback. The recordings changed in 46 of 90, 44 of 92 and 45 of 88 samples. The guard reclaimed all three disks. The compositor trace measured 12.57 ms median and 27.33 ms p95 from host capture to send across 1,946 timed pictures in seconds 30–90. It was unmatched.
+
+With `VN_PERF=no_timeline_sync` on the compositor, Mesa kept the device timeline and exported sync files but omitted its separate guest timeline sync objects. Capture to send measured 10.54 ms median and 19.48 ms p95 over 2,179 pictures in the same window. The probe timed 7,668 of 7,697 pictures. There were no mismatches, CPU transfers reported or event fallbacks. Both modules matched, all transfers reconciled and 32 of 106 decoded samples changed. The guard reclaimed the disk. Only five compositor trace windows matched, so the shorter wait cannot be attributed to one syscall.
+
+That apparent improvement did not reproduce. In seconds 40–60, 496 of 660 timed pictures had a positive queue interval below 0.5 ms. The independent renderer clock still measured median producer submission to VA request intervals of 2.75 and 2.58 ms in its corresponding ten-second windows. These are separate clocks and populations. The direct capture path can substitute delivery time for a missing or implausible presentation timestamp. The recording does not retain that choice. Do not credit the short queue interval as a faster compositor copy.
+
+The repeat without syscall tracing measured 11.74 ms median and 25.98 ms p95 across 1,970 timed pictures in seconds 30–90. One conversion was rejected. Across 38 shared seconds with only QEMU observed on the GPU, p95 increased from 20.53 ms in the control to 22.28 ms. Keep the standard timeline configuration. The stream changed in 37 of 89 samples. The guard reclaimed the disk.
+
+## Windows release fence comparison, 2026-12-21
+
+The [renderer trial](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50744049210) at `d886604` attached a Vulkan fence to the last video release instead of requesting a separate empty submission. Host capture to send measured 11.96 ms median and 24.58 ms p95 across 2,130 timed pictures in seconds 30–90. Across 166 shared seconds with only QEMU observed on the GPU, the median changed from 12.22 to 12.15 ms and p95 rose from 18.59 to 19.03 ms. The extra fence ownership logic did not justify keeping patch `0031`.
+
+A second run at the same revision set `ZINK_DEBUG=flushsync` on Hyprland. The primary window measured 11.73 ms median and 29.90 ms p95 across 1,951 pictures. Only 12 seconds of that window qualified for the paired comparison. Both the median and p95 were higher in those seconds. Keep threaded submission. The probe timed 6,633 of 6,898 pictures in the first run and 6,772 of 6,773 in the second. Both unmatched runs verified the loaded modules and registered the completion event without fallback. Neither reported a CPU transfer. Decoded pictures changed in 43 of 95 and 38 of 93 samples. The guard reclaimed both disks.
+
+## Windows inline conversion timing, 2026-12-21
+
+The [no-stuffing renderer](#windows-hevc-padding-2026-12-21) at `34dc0d7` recorded a complete Windows performance counter trace for all 6,852 transfers. Of 5,703 conversions, 5,325 used early work. Across 1,432 new producer releases that used early work in seconds 30–90 of the renderer trace, the median from Vulkan submission to VA request was 3.399 ms. The median from hardware input acceptance to output notification was 6.079 ms. The median from Vulkan submission to coded feedback was 11.084 ms. The first interval includes D3D submission on the Vulkan thread. The trace alone cannot attribute the whole wait to that call.
+
+The probe separately timed 6,288 of 6,847 pictures. The unmatched capture-to-send median was 12.10 ms and p95 was 24.68 ms over 1,992 pictures in seconds 30–90. Both graphics modules matched, with no event fallback or reported CPU path. The decoded stream changed in 45 of 94 samples. The guard reclaimed the disk.
+
+Moving conversion to a bounded worker at `b449cfb` reduced the unmatched median to 11.66 ms but raised p95 to 32.77 ms over 1,901 pictures in the same window. Across 34 shared seconds with only QEMU observed on the GPU, the median fell from 12.28 to 11.57 ms but p95 rose from 21.36 to 23.44 ms. The longer comparison over 194 shared seconds also showed a higher p95. The worker was removed because it increased delivery stalls.
+
+The worker trace reconciled 6,681 transfers. The probe timed 6,553 of 6,679 pictures. Both modules matched and neither event fallback nor a CPU path was reported. The decoded stream changed in 42 of 92 samples. The guard reclaimed the disk.
+
+## Windows HEVC padding, 2026-12-21
+
+**Windows host capture to send measured 12.06 ms median and 24.72 ms p95** over 2,038 timed pictures in seconds 30–90 at `34dc0d7`. The median time outside queue and encode fell from 1.21 to 0.18 ms. The same 2400×1504 HEVC stream used normal pacing, 60 Hz output, the restored game save and `GAMER_EARLY_VIDEO=1`. This was an unmatched run, not a controller-to-display test.
+
+The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50728431903) honors VA's request to disable stuffing by omitting a final HEVC filler unit from the reported length. An offline replay of the size rule on the [previous recording](#windows-paired-conversion-signals-2026-12-21) shortened 5,735 of 7,300 pictures. The stream went from 790,558,810 bytes to 240,468,216 bytes. Decoded frame hashes matched for the first 360 pictures. The compiled test covers retained padding, partial output, malformed bytes and feedback length. The lock, direct video checks with and without sanitizers, ten trace tests and wake regression passed.
+
+The live probe timed 6,705 of 6,736 pictures. All 6,736 transfers reconciled. Of 5,605 conversions, 5,259 used early work. The received stream changed in 46 of 93 samples. The guard reclaimed the disk.
+
+A [second renderer](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50729757732) at `72c394b` grouped a single legacy Vulkan batch with the GPU wait and signal. Unlike the [earlier general trial](#windows-capture-submission-batching-2026-12-20), this tested grouping with early conversion. The primary window measured 11.89 ms median and 26.26 ms p95 over 1,865 pictures. Across 34 shared seconds with only QEMU in nearby samples, the median and p95 were both worse than `34dc0d7` (12.10 and 27.46 ms versus 11.70 and 22.81 ms). Keep separate submissions. The probe timed 6,934 of 6,954 pictures. All 6,956 transfers reconciled. Motion changed in 39 of 96 samples. The guard reclaimed the disk. Both trials verified the loaded modules and registered the completion event without fallback. Neither build published a runtime.
+
+## Windows paired conversion signals, 2026-12-21
+
+**Windows host capture to send measured 12.42 ms median and 24.94 ms p95** over 2,072 timed pictures in seconds 30–90. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50725852517) at `004a5ee` issued both fence signals with the early GPU conversion. The 2400×1504 HEVC stream kept 60 Hz output, the same save and normal pacing. Across 30 shared seconds with only QEMU in nearby GPU samples, the median was 12.17 ms versus 12.86 ms for `38f3945`. The session was unmatched. Only seven of 1,805 pictures with positive queue time in the full primary window took less than 10 ms.
+
+The run verified both loaded modules and one native event registration without fallback. All 7,301 GPU transfers reconciled. Of 6,133 conversions, 5,606 used work prepared at producer release. Another 1,168 pictures reused a held conversion. The probe timed 7,268 of 7,300 pictures without mismatches. The decoded recording changed in 33 of 100 samples. The storage guard reclaimed the disk.
+
+The transform reported a target of 17,326,000 bit/s. About 70% of the recording consisted of HEVC filler despite the guest disabling bit stuffing. The renderer passed that padding through to the guest along with the coded picture. This observation motivated `0030`. It does not establish the latency cost of the padding.
+
+## Windows conversion at producer release, 2026-12-21
+
+The opt-in [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50722928205) at `38f3945` started the GPU blit after queuing the Vulkan signal. The guest still submitted the VA request and waited for conversion. Of 5,475 conversions, 5,066 matched a picture prepared before the VA request. Another 1,341 pictures reused retired samples' pixels. All 6,816 transfers reconciled. No source signal failed and no CPU path was reported. The probe timed 5,653 of 6,813 pictures without mismatches. The recording changed in 39 of 94 samples. The guard reclaimed the disk.
+
+**Windows host capture to send measured 13.19 ms median and 27.89 ms p95** over 2,016 pictures in seconds 30–90. Only the renderer changed from the [balanced encoder runs](#windows-hardware-encoder-effort-2026-12-21). The same 2400×1504 HEVC settings, guest, save and normal delivery pacing remained in use. Over 40 shared seconds with timings and only QEMU in nearby samples, median encode time fell to 8.61 ms from 9.31 and 9.44 ms. The median queue time rose to 2.79 ms from 2.39 and 2.55 ms. None of the 1,340 pictures with positive queue time in the candidate's QEMU-only seconds of the primary window arrived at the send endpoint within 10 ms. Repeat ticks can have zero queue time. The run was unmatched and did not measure controller to display.
+
+The same renderer ran once with Windows execution-speed throttling disabled only for the verified QEMU process. Only 251 pictures had timings in the primary window. Median and p95 rose to 32.17 and 182.38 ms. All 6,998 transfers reconciled and the stream changed in 49 of 96 samples. The guard reclaimed the disk. Uneven timing coverage prevents attributing the stall to the scheduling change. Keep the default process policy.
+
+## Windows hardware encoder effort, 2026-12-21
+
+**Windows host capture to send measured 13.48 ms median and 30.04 ms p95** for 2,079 timed pictures in seconds 30–90 at `de4b745`. An independent repeat measured 13.42 and 35.82 ms for 1,696 pictures. Both used the [held picture control](#windows-held-picture-conversion-2026-12-21) with only the renderer DLL changed. The guest driver, save, 2400×1504 HEVC stream, 60 Hz output and normal delivery pacing stayed the same. Both sessions had other GPU activity and remain unmatched. Neither measures controller to display.
+
+[Patch `0028`](../hosts/windows/runtime-build/patches/virglrenderer/0028-balance-live-encoder-effort.patch) changed the transform's quality versus speed setting from 100 to 50. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50715709548) passed without publication. Both runs verified the loaded modules and used Wayland DMA-BUF without a reported CPU path. All 7,427 and 6,513 renderer transfers reconciled, including 1,560 and 1,293 reused conversions. The decoded stream changed in 34 of 102 and 44 of 90 samples. The disk guard reclaimed both disks.
+
+The probe timed 7,048 of 7,426 pictures and 5,048 of 6,510 on the repeat. Whole-run p95 rose from 23.35 ms in the control to 33.09 ms, then measured 24.52 ms on the repeat. The largest delays in the first run occurred in seconds 120–180. In the repeat only 135 pictures had timings in seconds 230–300. Do not infer a stable tail improvement from those samples.
+
+A separate hardware test encoded the same moving synthetic pattern for 145 frames at each setting. The transform reported the same 17,326,000 bit/s target. The streams were 15,803,482 and 15,816,767 bytes, so those short clips did not achieve the requested average rate. Against the same offline NV12 reference, average PSNR was 57.60 and 57.53 dB. Overall SSIM was 0.999619 and 0.999636. This checks decoded synthetic pictures, not gameplay quality. The video processor speed hint, the transform's display remoting and live streaming scenarios, and smaller slice requests showed no repeatable advantage. None is enabled.
+
+A disposable guest started Hyprland with `GALLIUM_THREAD=0` and verified the running process. Over 41 shared seconds with only QEMU in nearby GPU samples, capture to submit measured 2.44 ms median versus 2.43 and 2.56 ms in the two standard runs. Host capture to send measured 13.21 ms median and 35.97 ms p95 versus 13.17 and 25.08 ms, then 13.51 and 31.59 ms. All 6,896 transfers reconciled. The probe timed 6,830 of 6,884 pictures. The unmatched stream changed in 40 of 95 decoded samples. The guard reclaimed the disk. Keep the standard compositor settings.
+
+## Windows held picture conversion, 2026-12-21
+
+The [conversion comparison](#windows-conversion-completion-2026-12-20) found 22 late fences on held pictures. [Renderer patch `0027`](../hosts/windows/runtime-build/patches/virglrenderer/0027-reuse-held-video-conversions.patch) skips only the GPU blit when the reserved NV12 texture still contains the requested picture. It does not wait for a busy texture, retain extra references or skip an encoder submission.
+
+The compiled regression submitted one picture and two repeats with different guest handles. It counted one blit, three GPU waits and six fence signals. Changes in source allocation, release value, crop or output range forced a new blit. The tests also covered unaccepted input, in-place processing, unavailable input flags and a failed wait. The direct video tests passed with and without sanitizers. All ten trace cases, the completion wake check and the 64-patch lock passed locally.
+
+At `f192286` the running renderer reused 1,316 of 6,586 pictures, with 5,270 GPU conversions. All sample lifetimes reconciled. The renderer registered the completion event once without warnings. The guest used direct Wayland DMA-BUF capture and VA-API with no reported CPU path. The probe timed 6,475 of 6,583 pictures without mismatches. The decoded stream changed in 44 of 91 samples. The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50711769903) passed without publication. The loaded renderer, QEMU and process-scoped driver matched the candidate. The guard reclaimed the trial disk.
+
+**Windows host capture to send measured 14.94 ms median and 31.13 ms p95** across 1,940 timed pictures in seconds 30–90. The [control](#windows-venus-control-sockets-2026-12-20) measured 15.28 and 33.63 ms. Both used the same guest driver, save, pacing and 2400×1504 HEVC stream at 60 Hz. Other GPU users appeared in both runs. Over 47 shared seconds with timings and only QEMU in nearby GPU samples, the control measured 15.38 and 32.83 ms versus 14.69 and 27.17 ms. These unmatched observations do not establish controller-to-display latency or native parity.
+
+## Windows conversion completion, 2026-12-20
+
+**Windows host capture to send remains 15.28 ms median and 33.63 ms p95** in seconds 30–90 of the [retained control](#windows-venus-control-sockets-2026-12-20). Neither diagnostic recording replaces the control or measures controller to display.
+
+At `fcd69d2`, an independent reader checked the GPU conversion fence without releasing frames. In the available 206 seconds, 90 of 5,794 renderer checks started at least 10 ms after the flush returned. The [agreed bounds](../.vnoc/nodes/R3/2TWNX5T1DTSC5TQDVDS2BH21R3/direct-windows-video-logic-review.md#windows-conversion-check-december-20-2026) classified 79 delays as late fences, ten as late renderer checks and one as inconclusive. No observations were missing, blocked, cancelled or timed out. The median lower bound on the pending fence was 15.15 ms for those 79 pictures. This includes queueing and synchronization, not just GPU execution.
+
+Of the 79 late fences, 57 followed a new write. The other 22 read a held picture whose previous read had finished at least 26 ms earlier. A new Vulkan write cannot explain those 22 delays. Of the ten late checks, seven followed a new write and three read a held picture. Both delays in seconds 30–90 from the first renderer capture were late checks. Of the 79 late fences, 73 occurred in seconds 90–150. Prioritize conversion work for the bursts, but do not attribute the control median to those bursts or to QEMU polling.
+
+Both trials verified the same loaded host modules, guest driver file hash, save, normal pacing and 2400×1504 HEVC at 60 Hz. The 169-file runtime differed from the control only in the renderer DLL. The observer-off trace reconciled 7,424 transfers but the probe timed only 794 pictures. With observation enabled, the probe exited early and the final guest encoder check failed. The row is invalid even though all 5,794 renderer transfers reconciled. Across 33 shared seconds with timing and only QEMU in nearby GPU samples, the probe timed 179 pictures off and 1,014 on. Motion differed too. The pair cannot establish the observer's performance cost.
+
+The [renderer and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50679573938) passed without publication. Local tests covered observer lifecycle, ten trace cases, sanitized and ordinary direct video, completion wake and the source lock. The storage guard reclaimed the control disk and preserved the invalid session. The private services stopped. The temporary patch and its tests were removed after the comparison.
+
+## Windows video device scheduling, 2026-12-20
+
+**The retained Windows control measured 15.28 ms median and 33.63 ms p95 from host capture to send.** Raising the video device priority at `e97fdcc` gave 16.16 ms median and 37.88 ms p95 over 1,645 timed pictures in seconds 30–90. The control had 1,830. Remove the priority change. Neither recording measures controller to display.
+
+The [renderer traces](#windows-per-frame-timing-preparation-2026-12-20) showed delays between submitting conversion and observing the conversion fence. In seconds 30–90 from the first renderer capture, rank pictures by elapsed time from `capture` to `feedback` on the Windows counter. In the slowest 98 of 1,974 pictures with the `edc9eda` VA driver, the median from `convert` to `source_done` was 12.38 ms. In the slowest 93 of 1,862 with `70551ed`, the median was 11.17 ms. Those intervals include time until the renderer checks the fence. They do not isolate GPU execution or prove scheduling caused the delay.
+
+Only the renderer DLL differed from the [control](#windows-venus-control-sockets-2026-12-20) in the 169-file runtime. The trial verified the loaded modules and read back priority +1 once on the D3D11 video device. The guest used the same memory cap, save, scoped Vulkan driver, `edc9eda` VA driver, normal pacing and 2400×1504 HEVC at 60 Hz. Guest MemTotal was 8 kB lower. The probe matched 6,484 of 6,562 pictures through 321 seconds with no mismatches.
+
+Windows recorded two system copy samples in the primary window versus four in the control. In the 43 shared seconds with timings on both sides and only QEMU in nearby GPU samples, p95 still rose from 29.89 to 34.55 ms. The whole recording also had a higher p95. Seconds 230–300 looked faster, but the recordings did not show equivalent motion. Only 26 of 90 candidate samples showed broad changes versus 47 of 87 control samples. None of the final six candidate samples met the motion threshold. Both runs reported a median of 14 new pictures per second, not a measure of game speed.
+
+One completion event registered without warnings. All 6,563 transfers reconciled with no conversion rejections or reported CPU path. The disk guard reclaimed the trial disk. The [Windows build and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50668629508) passed without publication. The local checks covered priority handling, direct video with and without sanitizers, nine trace cases, completion wake and the source lock.
+
+## Windows Venus control sockets, 2026-12-20
+
+**Windows host capture to send measured 15.28 ms median and 33.63 ms p95 with the retained renderer.** In seconds 30–90 after the first timed picture, disabling small-write buffering on the local Venus sockets changed the median by just 0.03 ms but increased p95 to 37.30 ms. Remove `0027` because the median improvement did not justify the worse tail. Neither run measures controller to display.
+
+The control used `b5fe6cf` and the candidate used `de0a6b7`. Only the renderer DLL differed in the two private copies of the `75f9522` event runtime. Both verified the loaded modules, scoped Vulkan driver, `edc9eda` VA driver, same save, 5,540,588 kB guest memory, normal pacing and 2400×1504 HEVC at 60 Hz. Per-frame renderer timing was off. The [native Winsock test](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50663161503) confirmed `TCP_NODELAY` on both endpoints. Neither run logged a socket option error.
+
+| Capture to send, median / p95 in ms | Control (timed pictures) | Candidate (timed pictures) |
+|---|---:|---:|
+| Seconds 30–90 | 15.28 / 33.63 (1,830) | 15.25 / 37.30 (1,932) |
+| Seconds 230–300 | 14.42 / 17.99 (978) | 14.38 / 17.87 (1,024) |
+| All available timings | 14.59 / 23.11 (6,152) | 14.58 / 25.53 (6,502) |
+
+Windows reported four system copy samples in the primary window for the control and three for the candidate. The 47 shared seconds with at least two GPU samples within two seconds and only QEMU in those samples favored the candidate. Restricting those seconds further to the 43 with timings from both runs gave 15.33 / 31.14 ms versus 14.80 / 29.77 ms. Across all 263 shared seconds with timings and the same GPU filter, p95 was worse again at 23.21 ms versus 22.22 ms. The results do not establish a consistent benefit or a native performance score.
+
+The probe matched 6,152 of 6,309 pictures through 320.95 seconds and 6,502 of 6,521 through 320.94 seconds, with no mismatches. The median capture-to-submit queue time was 2.717 ms versus 2.660 ms in the primary window. Both runs registered one completion event without warnings. Wayland DMA-BUF reported no CPU path. All 6,311 and 6,522 transfers reconciled without conversion rejections. The decoded streams changed 47 times in 87 samples and 46 times in 90 samples. The disk guard reclaimed both disks.
+
+## Windows guest capture buffer reuse, 2026-12-20
+
+**Windows host capture to send measured 15.57 ms median and 33.39 ms p95** over 1,558 timed pictures in seconds 30–90 without renderer timing instrumentation. The [native event control](#windows-native-completion-event-2026-12-20) was faster at both percentiles. Remove the extra encoder references from `70551ed` and keep only the independent memory type correction in [Mesa 0012](research/patches/mesa/0012-direct-video-processing.patch). Neither run measures controller to display.
+
+The private g11 build changed the VA driver to `70551ed`. The Vulkan and Gallium libraries matched the control. The driver held a GPU buffer reference in each encoder slot after successful conversion submission. It still validated each descriptor and waited for each conversion. With renderer `b5fe6cf`, repeated attachments and type requests each fell from [4,688 in 4,691 transfers](#windows-per-frame-timing-preparation-2026-12-20) to 58 in 6,524 transfers. Both traces used three sources with no additional GL imports. The shorter trace ended early, so compare counts rather than latency. The new trace measured a median of 7.478 ms from encoder dequeue to output notification. It took another 0.059 ms from polling to feedback.
+
+The separate performance run restored the `75f9522` renderer and QEMU. The scoped driver, save, 5,540,588 kB guest memory, normal pacing and 2400×1504 HEVC at 60 Hz matched the control. The candidate sampled three Windows system copies in seconds 30–90 and the control sampled two. Restricting the comparison to 43 shared seconds with at least two GPU samples within two seconds and only QEMU in those samples gave 15.085 / 31.753 ms over 1,145 pictures versus 14.906 / 28.577 ms over 1,420. The candidate's median capture-to-submit queue time was 3.047 ms in the original window.
+
+The probe received 6,503 pictures without mismatches but matched timings for only 2,328. The last timing was at 228.04 seconds. There is no comparison for seconds 230–300. The available subset measured 14.742 / 29.925 ms, but comparing that subset to the whole control would be misleading. Both new runs registered one completion event without warnings. Wayland DMA-BUF reported no CPU path. All 6,524 and 6,508 transfers reconciled without conversion rejections. The decoded streams changed 45 and 46 times in 90 samples each. The disk guard reclaimed both trial disks.
+
+A compiled test of Mesa 26.3.2 with mocked kernel calls imported one buffer through two descriptors. Before the correction, the second lookup left the memory type at zero instead of returning 2. Both lookups now return 2 with one resource query. Without slot retention the separate lifetime regression failed on the first submission. The [direct video checks](../hosts/windows/runtime-build/test-direct-video.py) now pass with and without address and undefined behavior sanitizers. They cover recycled descriptors, invalid planes and offsets, failed flushes, ring wrap and teardown. Nine trace tests and 15 image tests passed. The patch applied without fuzz to the reconstructed g11 sources and matched the edited files byte for byte.
+
+The unpublished `26.3.2-g12-r2g` recipe drops slot retention and its lifetime test. Compared with `r2e`, only the memory type lookup changed in the replayed guest sources. The lookup regression, direct video checks with and without sanitizers, nine trace tests, 15 image tests and source lock passed locally. The Windows runs used the private `r2f` combination, not a packaged `r2g` image.
+
+## Windows per-frame timing preparation, 2026-12-20
+
+At `b5fe6cf`, the [optional renderer trace](../hosts/windows/runtime-build/README.md) uses one Windows counter from Vulkan producer submission through the return of coded feedback. It counts repeated GL imports separately from renderer attachments and type requests. A second read of a held picture does not count as a new producer submission. The trace does not measure the guest's entire capture-to-send path or GPU execution time.
+
+The [Windows renderer and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50609011826) passed without publication. The archive checksums and all seven patched source files matched the local replay. Compiled tests covered the ordinary and timed trace output and the poll callback. The direct video checks passed with and without sanitizers. Nine trace tests, the completion event regression and the source lock passed. The timing checker rejected an untimed fixture when timing was required.
+
+**The [native event result](#windows-native-completion-event-2026-12-20) remains the reference.** The Windows probe exited before the requested sample finished, despite returning zero. The run was invalid for performance comparison. The recording showed seven changes in 64 samples. The disk remained after shutdown.
+
+The private `75f9522` runtime loaded the `b5fe6cf` renderer with the same scoped Vulkan driver, `edc9eda` VA driver, save, guest RAM and 2400×1504 HEVC settings. One completion event registered without fallback. Wayland DMA-BUF reported no CPU path. All 4,691 transfers reconciled without conversion rejections. The three sources had no further GL imports after first use, but the renderer counted 4,688 more attachments and 4,688 more type requests.
+
+For 3,215 new producer releases, the median from Vulkan submission to the renderer's conversion request was 3.127 ms. That interval includes guest work and scheduling. The trace does not isolate the cost of reattachment. The median from the conversion request to encode start was 2.190 ms, including the surface wait. A further 1,476 pictures reused an earlier release and were excluded from both figures.
+
+Across all transfers, the median from encoder dequeue to the output notification was 7.464 ms. Once the output was ready, the renderer polled it after a median of 0.027 ms. Polling more often would not address the larger waits before encoding. Preserve both the conversion fence and coded buffer wait.
+
+## Windows guest capture without a sampler, 2026-12-20
+
+At `e284085`, guest Mesa takes the RGB resource directly from each imported DMA-BUF. The direct video command needs the resource handle but does not sample the texture. The regression failed on `edc9eda` because the old code requested a GL sampler. The replayed patch matched the edited source and passed the regression with and without address and undefined behavior sanitizers. The test checks all 13 command words, rejects missing or staged input and verifies that a failed flush preserves the previous fence.
+
+The [Windows build and worker checks](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50599225792) passed without publication. Windows Docker Desktop rebuilt the VA driver on the same private g11 base. The new library loaded as `gamer`. The Vulkan and Gallium libraries matched the previous guest by SHA-256. The private guest used `e284085` for VA only. Neither the separate `g12-r2c` recipe nor its `g12-r2d` rollback was published.
+
+**Decision: revert the sampler change and keep the [native event runtime](#windows-native-completion-event-2026-12-20) at `75f9522`.** In seconds 30–90, host capture to send measured 14.977 ms median and 38.2659 ms p95 over 1,875 timed pictures. The control measured 15.2885 and 32.3757 ms over 1,958. The candidate sampled three Windows system copies and the control sampled two. Restricting both runs to the same 45 seconds with at least two QEMU-only GPU samples within two seconds of each second gave 15.157 and 37.5086 ms for the candidate (1,522 pictures) versus 14.984 and 26.3234 ms for the control (1,463 pictures). The median difference reversed and p95 was worse in both comparisons.
+
+Both runs verified the same loaded QEMU, renderer and scoped Vulkan driver, one completion event without fallback, restored save, 5,540,588 kB of guest RAM and 2400×1504 HEVC at 60 Hz. The candidate loaded the new VA driver. Wayland DMA-BUF reported no CPU path. All 6,505 transfers reconciled without a conversion rejection. The recording changed in 44 of 89 samples. Only 5,575 of 6,487 received pictures had timings, including 477 in seconds 230–300. These results do not establish native performance or controller-to-display latency.
+
+Three setup attempts ended before measurement and lacked package receipts. Their disks were retained. One attempt captured a permission error reading the service environment during startup. The successful runner allowed bounded retries but required both settings on the same active service PID before measurement. The guard reclaimed the successful trial disk.
+
+## Windows capture submission batching, 2026-12-20
+
+The Windows renderer at `3c8eb1d` sends the optional GPU wait, guest work and release signal in one Vulkan call instead of two or three. The guest still waits for the producer and conversion fences. The new regression failed on `75f9522` and passed on the candidate for both Vulkan submission APIs. It checked first use, reuse, unrelated submissions, a large batch and device loss. The direct video tests also passed with address and undefined behavior sanitizers. The completion event regression, six trace cases and lock check passed.
+
+The [renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50594257205) and worker checks passed without publication. Both archives matched their checksums. The submission header matched the local test input. The encrypted transfer to Windows passed authentication and SHA-256 verification. Both 169-file runtime trees matched the expected digests. Only `libvirglrenderer-1.dll` changed.
+
+**Decision: remove batching and keep the [native event](#windows-native-completion-event-2026-12-20).** In seconds 30–90, the candidate had 1,941 timed pictures. Host capture to send measured 15.232 ms median and 33.145 ms p95, against 15.2885 and 32.3757 ms without batching. Both windows sampled two Windows system copies. Restricting the comparison to the 50 shared seconds with at least two QEMU-only GPU samples within two seconds on either side gave 15.244 / 33.1461 ms for batching and 15.080 / 29.907 ms without it. The observed median difference changed direction. Neither comparison establishes an improvement.
+
+The run verified `75f9522` QEMU, the candidate DLL, the scoped driver, one native registration, the same restored save and the 5,632 MiB cap. Guest MemTotal was 5,540,580 kB, eight kB below the baseline. Normal pacing, adaptive retrieval off, the VA driver and 2400×1504 HEVC at 60 Hz matched. Wayland DMA-BUF reported no CPU path. All 6,457 transfers reconciled with zero rejections. The recording changed in 44 of 89 sampled pictures. Only 5,185 of 6,454 received pictures had timings, including just 226 in seconds 230–300. Do not use the late window for comparison. WSL was visible after shutdown. Its start time is unknown. This was not a native performance or controller-to-display test.
+
+One earlier setup action failed before measurement and had no package receipt, so its disk was retained. The successful trial waited for the running service to expose both required settings before proceeding. The guard reclaimed its disk.
+
+## Windows native completion event, 2026-12-20
+
+With the Windows event registered, `75f9522` measured **15.29 ms median and 32.38 ms p95 from host capture to send** in seconds 30–90. The timer-only median was 2.32 ms higher on the same binaries. The event reduced the observed median but did not reach the 10 ms goal. Both runs sampled Windows system copies twice during this interval. These are diagnostics, not performance acceptance or controller-to-display measurements.
+
+The [unpublished full build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50586559454) passed the native event regression and worker tests. The private runner verified all 169 runtime files against the archive, then checked the loaded QEMU, renderer and process-scoped Vulkan driver. QEMU registered one event in the first run and none with `GAMER_DISABLE_GPU_WAKE=1`. Neither run logged a fallback. The restored Eden Vulkan save, 5,540,588 kB guest MemTotal, g11 image with the `edc9eda` VA driver, 2400×1504 HEVC stream at 60 Hz, normal pacing and disabled adaptive retrieval matched.
+
+| Poll mode | Timed / received | Seconds 30–90: samples, median / p95 (ms) | Seconds 230–300: samples, median / p95 (ms) | Whole run: median / p95 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Native event | 7,277 / 7,439 | 1,958, 15.29 / 32.38 | 973, 14.50 / 18.35 | 15.67 / 31.02 |
+| Timer only | 6,444 / 6,447 | 1,888, 17.61 / 40.92 | 1,010, 17.26 / 21.09 | 17.19 / 28.42 |
+
+Use the [same clock windows and percentiles](#windows-polling-and-delivery-trials-2026-12-20) as the earlier trials. Timings cover only pictures matched to host timing messages. In seconds 230–300 only the event run had QEMU alone in all 45 GPU samples. The control also sampled system copies and WebView2. As a secondary check, select the longest shared stretch in seconds 30–300 where each second has at least two GPU samples within two seconds on either side and all name only QEMU. In that interval (70–124 s), the event measured 15.72 / 37.50 ms over 1,593 timings versus 16.99 / 36.67 ms over 1,563 for the control. Neither this interval nor the whole session shows a consistent p95 improvement.
+
+Both streams used Wayland DMA-BUF, with no reported CPU path or conversion rejections. All 7,442 and 6,451 transfers reconciled through conversion, source release, hardware acceptance and retirement. HEVC decoding showed 33 and 44 sampled changes. The median reported new-picture rates were 15 and 14 per second. The disk guard reclaimed both measured sessions. A separate control boot failed during setup before measurement and lacked a package receipt, so its disk was retained.
+
+## Windows polling and delivery trials, 2026-12-20
+
+The Windows renderer `bbcf580` avoids making a GL context current when no feedback or GL fence needs it. It reuses the adapter identity from the device probe. Neither change produced a clear latency improvement over `24e4f33`. The guest reported 5,540,588 kB of RAM on `bbcf580` versus 6,056,684 kB on `24e4f33`, so the renderer comparison is not controlled.
+
+Both `bbcf580` runs used the same guest RAM, restored Eden Vulkan save, isolated g11 guest with the `edc9eda` VA driver, loaded host modules, 2400×1504 HEVC settings and 60 Hz output. Adaptive retrieval was off. Only the second run requested `PUNKTFUNK_DELIVERY=burst`. The figures below measure capture to send on the host clock. Each interval starts at its lower bound and excludes its upper bound, relative to the first timed picture. The median uses both middle samples for even counts. The p95 uses inclusive interpolation.
+
+| Delivery | Timed / received | Seconds 30–90: samples, median / p95 (ms) | Seconds 230–300: samples, median / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| Default | 6,727 / 6,731 | 1,889, 17.53 / 33.12 | 989, 17.24 / 21.10 |
+| Burst | 6,445 / 6,450 | 1,900, 17.00 / 35.84 | 1,000, 16.45 / 20.21 |
+
+The `24e4f33` default-delivery reference had 1,932 timings at 17.28 / 37.36 ms in seconds 30–90. Windows reported system GPU copies during that window in all three runs. Exclude those windows from performance acceptance. Only QEMU appeared in the GPU samples for seconds 230–300 of the two `bbcf580` trials. A WSL process appeared after the burst trial and was gone at the next check. Its exact start time is unknown. These single observations do not prove throughput or network quality. Burst reduced delivery time on the same machine but did not consistently improve the tail. Keep normal network pacing.
+
+The [transfer checks](../hosts/windows/runtime-build/README.md) reconciled all 6,745 and 6,452 captures through hardware acceptance and retirement with zero conversion rejections. Both sessions used Wayland DMA-BUF without a reported CPU path. The two HEVC recordings decoded with 38 and 44 sampled changes. Both sessions reported a median of 14 new pictures per second across reporting intervals. Neither receiver estimate is valid for controller-to-display timing.
+
+The `bbcf580` trials used Windows QEMU `2ce303cf` without a subscription to the renderer poll descriptor. QEMU polled the renderer while processing commands and on a one-millisecond timer while work remained. The test process loaded SDL and desktop OpenGL without a visible EGL module. The timer interval does not measure the actual delay before the guest receives a completed picture.
+
+At `d066b9b`, the polled Windows renderer attempted to wake QEMU after a Vulkan timeline update, D3D11 conversion or encoder output. The existing fence checks and timer remain active. The [isolated full build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50580393985) passed the Windows wake regression, worker checks, runtime smoke tests and source verification. Publication was disabled. The local ARM64 ThreadSanitizer process stopped at startup with an unexpected memory mapping. The same worker test passed under ThreadSanitizer in CI.
+
+Both `d066b9b` trials used the timer. The attempted wake logged `cannot create completion event, using timer` and QEMU never registered a wait. A separate native Windows check created, signaled, waited on and reset a manual-reset event. Passing the event to the C runtime as a file descriptor failed with `EBADF`. The revised pair passes the borrowed Windows handle directly. The Windows regression now uses a real event rather than mocking the descriptor conversion.
+
+The timer control measured **17.40 ms median and 33.82 ms p95 from capture to send** over 1,989 pictures in seconds 30–90. A system GPU copy overlapped that interval. Only QEMU appeared in the 46 samples during seconds 230–300, with 966 pictures at 17.18 / 20.72 ms. Neither interval proves controller-to-display latency. The attempted wake also had system copies in the later interval. Do not compare these two runs as different polling modes.
+
+Both trials verified the loaded executable, renderer and process-scoped driver, restored the same save and used the same 5,632 MiB cap and normal pacing. Guest MemTotal differed by 4 kB. All 7,083 and 6,423 direct transfers reconciled with no conversion rejections. Decoded HEVC had 35 and 41 sampled changes. The control lost its two shutdown reports after a guest action failed. The fallback run verified the `edc9eda` VA driver and Wayland DMA-BUF capture with no reported CPU path. Both disks were reclaimed.
+
+## Windows direct video and encoder latency, 2026-12-19
+
+The Windows trials used a private g11 guest with the VA driver from `edc9eda`, the process-scoped Radeon Vulkan driver and the pinned Windows runtime with only the renderer replaced. The loaded modules matched the expected hashes. These are not tests of a published combined image. The Mesa package workflow built `26.3.2-g12-r2b` on both architectures from `edc9eda` without the separate g11 graphics patches.
+
+The same Eden Vulkan workload used one 2400×1504 HEVC stream at 60 Hz and unmodified Punktfunk 0.49.0. The table shows capture to send on the host clock, including startup over 322 seconds. The rightmost column uses seconds 230 through 300 from the first timed picture. Both columns give median / p95 in milliseconds. These are single observations under variable memory pressure, not matched native trials.
+
+| Renderer | Adaptive retrieval | Timed / received | Whole connection | Seconds 230–300 |
+| --- | --- | ---: | ---: | ---: |
+| `debc96a` | On | 7,489 / 7,621 | 41.98 / 89.35 | 81.48 / 99.70 |
+| `debc96a` | Off | 6,646 / 6,703 | 19.91 / 42.37 | 19.42 / 25.42 |
+| `24e4f33` | On | 6,367 / 6,380 | 17.82 / 47.74 | 17.30 / 20.62 |
+| `24e4f33` | Off | 6,327 / 6,336 | 17.11 / 27.55 | 17.27 / 20.95 |
+
+Punktfunk can defer collecting an encoded picture until the next submission. The Windows guest setting in `9368deb` disables that escalation. The live trial set the same variable through a temporary service override and verified the running process. The boot units were tested separately. The Windows renderer now reuses the processor and output view until the source or output size changes. With adaptive retrieval off, median encode time in the final window fell from 14.38 to 12.31 ms. Media Foundation took 7.63 ms on average across complete 300-frame groups.
+
+Both `24e4f33` runs reported a median of 14 new pictures per second and zero repeats per second across reporting intervals. Both decoded HEVC recordings changed in 45 sampled transitions. The [direct video checks](../hosts/windows/runtime-build/README.md) reconciled 6,342 and 6,382 captures with conversion, source release, hardware acceptance and retirement. Neither run reported a conversion rejection or CPU path. These observations do not establish the hardware driver's internal operations, unique gameplay rate or input latency.
+
+The earlier `debc96a` Vulkan cube controls reported 60 new pictures per second with either setting at 60 Hz. At 120 Hz the median fell from 67 to 65 with adaptive retrieval off. Neither setting sustained 120. Do not infer a throughput improvement. The `24e4f33` run with adaptive retrieval off reported 15.13 / 27.46 ms to the same-machine receiver. The median was less than the host time, so the clock correction cannot support that comparison. Client decode and display were not measured.
+
 ## Mac capture with padded rows, 2026-12-20
 
 The M4's native Punktfunk 0.49.0 host fitted a 2400×1504 request to 2314×1504. At that encoded size, the guest package at `faefa3d` repacked the input on the GPU even though all 6,104 NV12 submissions went directly to VideoToolbox. At 2304×1496, the same package sampled the input directly. The two runs matched the four native game checkpoints at each size. Guest clock movement exceeded 2 ms in both runs. These single runs do not establish end-to-end latency or native throughput parity.

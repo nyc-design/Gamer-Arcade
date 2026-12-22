@@ -19,6 +19,8 @@ Tasks are tracked with [Backlog.md](https://github.com/nyc-design/Gamer-Arcade/t
 
 Use the CLI or web board. Never hand-edit tasks or run `backlog init` in a code checkout. If the board is missing or port 6420 stops responding, follow the `backlog-md` skill to restore the existing branch or restart the local server. The board commits automatically. Run `git -C /workspaces/worktrees/backlog/Gamer-Arcade push -q origin backlog` after a claim, handoff, review transition or closure. Keep `backlog/` off code branches. Both branches are public. Use only mock credentials and test keys. Keep private paths, recordings, user files, credentials and session URLs out of the board, Git and PRs.
 
+Windows direct video uses virgl command 65 because Mesa reserves 64 for the GBM modifier query. Keep the duplicated D3D11 texture handle open until the GL view and memory object are deleted. Closing the handle after import crashed the 1080p control.
+
 ## Review and handoff
 
 - Verify the change on the task branch. Read `backlog instructions task-finalization` with the same `BACKLOG_CWD` prefix. Check only criteria proved by the result. Record the revision, affected inputs, outcome and remaining checks. The [evidence log](docs/arcade-status.md) holds reusable findings with substantive changes, not a parallel queue.
@@ -41,7 +43,18 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 - For separate melonDS 1.1 windows, declare `[Instance0]` before `[Instance0.Window0]` and `[Instance0.Window1]`. An implicit parent can abort during TOML serialization before any game window opens.
 - For [live session actions](docs/arcade-status.md#live-session-actions-and-restart-2026-12-20), answer a quit prompt only with an explicit player shortcut. Decode two uploaded replays through the last frame. A successful save once produced just two frames.
 - For crash recovery, test a child that aborts under a wrapper that exits zero. The agent runs each signed launch in its own systemd service. Do not attribute unrelated journal reports to the game.
+- For Windows renderer `0027`, count `reuse` separately from `convert`. Both paths submit fences and a fresh encoder sample. Use the checker from the tested revision.
+- For Windows trials `0029` and `0031`, set `GAMER_EARLY_VIDEO=1` only on the trial process. Count `convert` events with reason `producer release`. To check the [alternate texture](docs/arcade-status.md#windows-alternate-conversion-texture-2026-12-22), compare `producer_qpc` with the previous input's `retired` timestamp, not its coded feedback.
+- Compare timed pictures with total pictures before using Windows latency results. A complete renderer trace can accompany sparse probe timings even on an `UNMATCHED` row.
+- For the [native Windows reference](docs/arcade-status.md#windows-native-capture-and-encoder-controls-2026-12-22), time the successful capture request. Presentation stamps can be in the future. Keep direct GPU surface tests separate from window capture.
+- Check unusually short `queue_us` windows against the renderer's producer-to-VA interval. Direct capture can substitute delivery time without recording the timestamp source. Never subtract timestamps across the two clocks.
+- Compare GPU submission time through the following wait. A [faster guest ioctl](docs/arcade-status.md#windows-gpu-queue-notification-comparison-2026-12-21) can move the delay into the next poll without advancing the frame.
+- For Windows completion trials, pin the paired QEMU and renderer in the private preflight. Require `renderer completion event registered` in `qemu.log` and check `virgl.log` for timer fallback before measuring.
+- After a guest service restart, reading `/proc/<pid>/environ` can fail even after systemd reports the service active. Bound readiness retries and verify both trial settings on the same active PID before measuring.
+- Pair `GAMER_DIRECT_VIDEO_TRACE=timing` with `test-direct-video.py --events FILE --timings`. The renderer's `capture` event starts conversion, not the guest's capture-to-send measurement. Check the trial row because an early probe exit can return zero and still invalidate the sample.
+- Check the number of matched host timings in each comparison window. A full recording with zero mismatches can still have no late timing samples.
 - Keep matrix output separate from VM state. Use the [trial storage checks](docs/test-matrix.md#host-and-guest-checks) even in private drivers. Never delete a reused disk at shutdown.
+- Leave room above the Windows space threshold for the guest to boot. The runner checks free space again before game launch, after the new disk has grown.
 - Build arm64 on the Mac and amd64 on Windows with Docker Desktop when authorized. Reserve CI for published images. Create rootfs symlinks in `image/Dockerfile`, not Git. Kernel patches rebuild only `virtio-gpu`. For Mesa patch changes, bump `MESA_BUILD` in the same commit and run `Gamer guest Mesa packages` before the image build. Never overwrite release assets.
 - For headless pacing changes, run `sh scripts/research/guest-bench/headless-pace.sh 60` as root in an idle guest. Keep VSync enabled for gameplay because uncapped rendering can hide a slow display clock.
 - When refreshing Mesa, check the library versions that the 32-bit and 64-bit Vulkan drivers load. Remove the `build-display-info3` stage only when none still needs `libdisplay-info.so.3`.

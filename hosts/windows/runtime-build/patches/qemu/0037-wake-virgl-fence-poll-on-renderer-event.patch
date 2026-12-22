@@ -1,0 +1,148 @@
+diff --git a/hw/display/virtio-gpu-gl.c b/hw/display/virtio-gpu-gl.c
+index 2b7a41c..79b5cca 100644
+--- a/hw/display/virtio-gpu-gl.c
++++ b/hw/display/virtio-gpu-gl.c
+@@ -99,6 +99,9 @@ static void virtio_gpu_gl_reset(VirtIODevice *vdev)
+      * thread, and when the renderer is unblocked.
+      */
+     if (gl->renderer_state == RS_INITED) {
++#ifdef CONFIG_WIN32
++        virtio_gpu_virgl_unwatch_fences(gl);
++#endif
+         virtio_gpu_virgl_reset_scanout(g);
+         gl->renderer_state = RS_RESET;
+     }
+@@ -177,6 +180,9 @@ static void virtio_gpu_gl_device_unrealize(DeviceState *qdev)
+     VirtIOGPU *g = VIRTIO_GPU(qdev);
+     VirtIOGPUGL *gl = VIRTIO_GPU_GL(qdev);
+ 
++#ifdef CONFIG_WIN32
++    virtio_gpu_virgl_unwatch_fences(gl);
++#endif
+     if (gl->renderer_state >= RS_INITED) {
+ #if VIRGL_VERSION_MAJOR >= 1
+         qemu_bh_delete(gl->cmdq_resume_bh);
+@@ -190,6 +196,7 @@ static void virtio_gpu_gl_device_unrealize(DeviceState *qdev)
+             timer_free(gl->print_stats);
+         }
+         timer_free(gl->fence_poll);
++        gl->fence_poll = NULL;
+         virgl_renderer_cleanup(NULL);
+     }
+ 
+diff --git a/hw/display/virtio-gpu-virgl.c b/hw/display/virtio-gpu-virgl.c
+index 8d75cd1..03c21a1 100644
+--- a/hw/display/virtio-gpu-virgl.c
++++ b/hw/display/virtio-gpu-virgl.c
+@@ -14,6 +14,9 @@
+ #include "qemu/osdep.h"
+ #include "qemu/error-report.h"
+ #include "qemu/iov.h"
++#ifdef CONFIG_WIN32
++#include "qemu/main-loop.h"
++#endif
+ #include "trace.h"
+ #include "hw/virtio/virtio.h"
+ #include "hw/virtio/virtio-gpu.h"
+@@ -1393,6 +1396,61 @@ static void virtio_gpu_print_stats(void *opaque)
+     timer_mod(gl->print_stats, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 1000);
+ }
+ 
++#ifdef CONFIG_WIN32
++/* IMPLEMENTED: virtio_gpu_virgl_fence_wake */
++/* Schedule the existing fence poll for the Windows GPU device in opaque. */
++static void virtio_gpu_virgl_fence_wake(void *opaque)
++{
++    VirtIOGPUGL *gl = opaque;
++
++    /* Clear the manual event before checking queues so a later completion stays visible. */
++    if (!ResetEvent(gl->fence_event)) {
++        virtio_gpu_virgl_unwatch_fences(gl);
++        warn_report("virtio-gpu: cannot reset renderer event, using timer");
++        return;
++    }
++
++    /* Advance the virtual timer without retiring fences or running GL inside the wait callback. */
++    if (gl->renderer_state == RS_INITED) {
++        timer_mod(gl->fence_poll, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL));
++    }
++}
++
++/* IMPLEMENTED: virtio_gpu_virgl_watch_fences */
++/* Subscribe gl to the renderer event unless flags select threaded callbacks. */
++static void virtio_gpu_virgl_watch_fences(VirtIOGPUGL *gl, uint32_t flags)
++{
++    HANDLE event;
++
++    /* Only borrow the native event from the polled renderer. A missing event leaves the timer in charge. */
++    if (gl->fence_event || (flags & (VIRGL_RENDERER_THREAD_SYNC |
++                                    VIRGL_RENDERER_ASYNC_FENCE_CB))) {
++        return;
++    }
++    event = virgl_renderer_get_poll_event();
++    if (!event) {
++        return;
++    }
++
++    /* Keep the handle only after registration succeeds so reset never removes another listener. */
++    if (qemu_add_wait_object(event, virtio_gpu_virgl_fence_wake, gl) != 0) {
++        warn_report("virtio-gpu: cannot watch renderer event, using timer");
++        return;
++    }
++    gl->fence_event = event;
++    info_report("virtio-gpu: renderer completion event registered");
++}
++
++/* Stop observing gl before reset or renderer cleanup. The renderer owns the handle. */
++void virtio_gpu_virgl_unwatch_fences(VirtIOGPUGL *gl)
++{
++    if (gl->fence_event) {
++        qemu_del_wait_object(gl->fence_event, virtio_gpu_virgl_fence_wake, gl);
++        gl->fence_event = NULL;
++    }
++}
++#endif
++
+ static void virtio_gpu_fence_poll(void *opaque)
+ {
+     VirtIOGPU *g = opaque;
+@@ -1507,8 +1565,13 @@ static int virtio_gpu_virgl_init(VirtIOGPU *g)
+         return ret;
+     }
+ 
+-    gl->fence_poll = timer_new_ms(QEMU_CLOCK_VIRTUAL,
+-                                  virtio_gpu_fence_poll, g);
++    if (!gl->fence_poll) {
++        gl->fence_poll = timer_new_ms(QEMU_CLOCK_VIRTUAL,
++                                      virtio_gpu_fence_poll, g);
++    }
++#ifdef CONFIG_WIN32
++    virtio_gpu_virgl_watch_fences(gl, flags);
++#endif
+ 
+     if (virtio_gpu_stats_enabled(g->parent_obj.conf)) {
+         gl->print_stats = timer_new_ms(QEMU_CLOCK_VIRTUAL,
+diff --git a/include/hw/virtio/virtio-gpu.h b/include/hw/virtio/virtio-gpu.h
+index f69fc19..a70dd8a 100644
+--- a/include/hw/virtio/virtio-gpu.h
++++ b/include/hw/virtio/virtio-gpu.h
+@@ -257,6 +257,9 @@ struct VirtIOGPUGL {
+     RenderState renderer_state;
+ 
+     QEMUTimer *fence_poll;
++#ifdef CONFIG_WIN32
++    HANDLE fence_event;
++#endif
+     QEMUTimer *print_stats;
+ 
+     QEMUBH *cmdq_resume_bh;
+@@ -392,6 +395,9 @@ void virtio_gpu_disable_scanout(VirtIOGPU *g, int scanout_id);
+ void virtio_gpu_virgl_process_cmd(VirtIOGPU *g,
+                                   struct virtio_gpu_ctrl_command *cmd);
+ void virtio_gpu_virgl_fence_poll(VirtIOGPU *g);
++#ifdef CONFIG_WIN32
++void virtio_gpu_virgl_unwatch_fences(VirtIOGPUGL *gl);
++#endif
+ void virtio_gpu_virgl_reset_scanout(VirtIOGPU *g);
+ GArray *virtio_gpu_virgl_get_capsets(VirtIOGPU *g);
+ void virtio_gpu_virgl_reset_async_fences(VirtIOGPU *g);

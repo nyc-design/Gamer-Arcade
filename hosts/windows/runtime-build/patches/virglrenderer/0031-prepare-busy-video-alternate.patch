@@ -1,0 +1,97 @@
+--- a/src/vrend/virgl_video_win32_direct.h
++++ b/src/vrend/virgl_video_win32_direct.h
+@@ -28,8 +28,8 @@
+     uint64_t generation;
+ };
+ 
+-/* Borrow just the last codec slot under gamer_video_lock, never an unbounded list of producer images. */
+-static struct gamer_video_slot *early_slot;
++/* The codec owns both slots. Clear borrowed pointers under gamer_video_lock before releasing storage. */
++static struct gamer_video_slot *early_slot, *early_alternate;
+ static bool early_video;
+ static LONG64 direct_frame;
+ static bool direct_enabled;
+@@ -89,7 +89,7 @@
+ static void gamer_direct_close(void)
+ {
+     AcquireSRWLockExclusive(&gamer_video_lock);
+-    early_slot = NULL;
++    early_slot = early_alternate = NULL;
+     early_video = false;
+     ReleaseSRWLockExclusive(&gamer_video_lock);
+     direct_enabled = false;
+@@ -199,7 +199,8 @@
+ {
+     if (!slot) return;
+     AcquireSRWLockExclusive(&gamer_video_lock);
+-    if (early_slot == slot) early_slot = NULL;
++    if (early_slot == slot) early_slot = early_alternate = NULL;
++    if (early_alternate == slot) early_alternate = NULL;
+     ReleaseSRWLockExclusive(&gamer_video_lock);
+     gamer_slot_release(slot);
+ }
+@@ -359,12 +360,23 @@
+ /* Queue a conversion for source after its Vulkan release. The submitting queue holds gamer_video_lock. */
+ void gamer_prepare_released_video(struct gamer_shared_image *source)
+ {
+-    /* Try only the last free slot already used by this allocation. Never wait for an encoder sample or allocate another texture. */
++    /* Validate the source against the last conversion. If the encoder still owns that texture, try the compatible alternate without waiting. */
+     struct gamer_video_slot *slot = early_slot;
+-    if (!slot || slot->serial != source->last_video_slot || slot->adapter != source->adapter ||
++    if (!slot || !source->last_video_slot || slot->adapter != source->adapter ||
++        (slot->serial != source->last_video_slot &&
++         (!early_alternate || early_alternate->serial != source->last_video_slot)) ||
+         slot->source_width != source->width || slot->source_height != source->height ||
+-        source->value >= UINT64_MAX - 2 || InterlockedCompareExchange(&slot->busy, 1, 0))
++        source->value >= UINT64_MAX - 2)
+         return;
++    if (InterlockedCompareExchange(&slot->busy, 1, 0)) {
++        slot = early_alternate;
++        if (!slot || slot->width != early_slot->width || slot->height != early_slot->height ||
++            slot->source_width != source->width || slot->source_height != source->height ||
++            InterlockedCompareExchange(&slot->busy, 1, 0))
++            return;
++        slot->adapter = early_slot->adapter;
++        slot->conversion = early_slot->conversion;
++    }
+     source->last_video_slot = 0;
+     slot->preserved = false;
+     slot->prepared_release = 0;
+@@ -412,10 +424,28 @@
+         return E_INVALIDARG;
+ 
+     /* Require the matching adapter, a fresh producer release and an unoccupied output slot instead of rotating blindly through textures. */
++    /* Prefer the newest prepared alternate before reserving a slot. The normal release and color checks still govern adoption. */
++    if (early_video && codec->direct_slots[1]) {
++        AcquireSRWLockExclusive(&gamer_video_lock);
++        struct gamer_video_slot *second = codec->direct_slots[1];
++        if (second->prepared_release && second->frame == (uint64_t)direct_frame &&
++            second->source_serial == source->serial && second->next_release == source->value) {
++            codec->direct_slots[1] = codec->direct_slots[0];
++            codec->direct_slots[0] = second;
++        }
++        ReleaseSRWLockExclusive(&gamer_video_lock);
++    }
+     struct gamer_video_slot *slot = gamer_reserve_slot(codec, request->width, request->height,
+                                                        source->width, source->height);
+     if (!slot)
+         return MF_E_NOTACCEPTING;
++    /* On the first reservation, try to warm one alternate on the VA thread. Allocation failure leaves the original path available. */
++    if (early_video && slot == codec->direct_slots[0] && slot->generation == 1 && !codec->direct_slots[1]) {
++        struct gamer_video_slot *alternate = gamer_reserve_slot(codec, request->width, request->height,
++                                                                source->width, source->height);
++        if (alternate)
++            InterlockedExchange(&alternate->busy, 0);
++    }
+     AcquireSRWLockExclusive(&gamer_video_lock);
+     if (!source->released || source->failed || source->value >= UINT64_MAX - 1) {
+         ReleaseSRWLockExclusive(&gamer_video_lock);
+@@ -458,6 +488,8 @@
+         slot->conversion = conversion;
+         if (early_video) {
+             early_slot = slot;
++            early_alternate = slot == codec->direct_slots[0] ? codec->direct_slots[1] :
++                              slot == codec->direct_slots[1] ? codec->direct_slots[0] : NULL;
+             source->last_video_slot = slot->serial;
+         }
+         /* This wake is advisory. Only gamer_conversion_ready can retire the conversion. */

@@ -153,6 +153,10 @@
       {
         "file": "patches/qemu/0036-reclaim-discarded-sparse-file-ranges.patch",
         "sha256": "2d32845bd8725dfce2cfb83dd074850a809b2c7c04cf9f25476701afa68a1268"
+      },
+      {
+        "file": "patches/qemu/0037-wake-virgl-fence-poll-on-renderer-event.patch",
+        "sha256": "335a1d1723605286b038ff06283efa89fce5df08b1029bdbd4bee107c698e398"
       }
     ]
   },
@@ -251,6 +255,42 @@
       {
         "file": "patches/virglrenderer/0022-track-every-live-win32-device.patch",
         "sha256": "01f22f596cfdeddaa338ea68dd3746eb1f3ea4c468bacaac4e53a45e0708cafb"
+      },
+      {
+        "file": "patches/virglrenderer/0023-share-video-surfaces.patch",
+        "sha256": "fd9cc178f55ae80ee3d0f4164a8bb1ba1483873eb516df84825d11c14ebca76f"
+      },
+      {
+        "file": "patches/virglrenderer/0024-process-direct-video.patch",
+        "sha256": "4db5e7148e2c7128e0535dff268bc3e20e7f812fbb879755e51c7253cfb799e0"
+      },
+      {
+        "file": "patches/virglrenderer/0025-wake-qemu-on-gpu-completion.patch",
+        "sha256": "530e7c9eb04aa96fc7ea54ec2b6cbbd95eb82600780aa4b5722541aff530ab77"
+      },
+      {
+        "file": "patches/virglrenderer/0026-time-direct-video.patch",
+        "sha256": "b322455cf489390c455a9872922fdf412fabecf4f74ce4bd54bd60cd2df2e37d"
+      },
+      {
+        "file": "patches/virglrenderer/0027-reuse-held-video-conversions.patch",
+        "sha256": "ac4b0dfab7c9805b6a3a7e7718a94ef028145bcc1c38c7c83331ffd3ca7277af"
+      },
+      {
+        "file": "patches/virglrenderer/0028-balance-live-encoder-effort.patch",
+        "sha256": "06928c6508d44e041549965510cf6ad797f78f0d51bb068eefc6b60f2cdf6e3e"
+      },
+      {
+        "file": "patches/virglrenderer/0029-overlap-video-with-guest-notification.patch",
+        "sha256": "520e27fd954aade4bd03995c68f53ec38de9e7e35d6386bef6ddfc3d9ae385f1"
+      },
+      {
+        "file": "patches/virglrenderer/0030-honor-hevc-no-stuffing.patch",
+        "sha256": "6ebb315b077e062235aff724cc1bd598fd63d8f839273fb811b257d92a34a1ec"
+      },
+      {
+        "file": "patches/virglrenderer/0031-prepare-busy-video-alternate.patch",
+        "sha256": "f8b070cbad30b394c3c6ebf2ae3914f73f78efaa28812e5e8f4fed5bdad36738"
       }
     ]
   }

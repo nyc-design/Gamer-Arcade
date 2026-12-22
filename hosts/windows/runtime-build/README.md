@@ -21,6 +21,102 @@ runtime-build/build.sh runtime-output
 
 Run `python runtime-build/verify.py runtime-output` and the disposable disk checks before changing the [Gamer manifest](../../../docs/release-manifest.md).
 
+Windows renderer patches `0023` and `0024` pair with guest Mesa patch `0012`.
+The pinned renderer cannot pass the compositor's capture allocation to the
+video processor. The old encoder copied both GL planes and drew another
+full frame before submission. Those transfers cost players GPU time on every
+frame. `0023` shares the texture and producer fence across Vulkan devices on
+the same adapter. `0024` converts directly into the NV12 texture submitted
+to the hardware encoder. It rejects missing inputs instead of copying pixels.
+
+Run `test-direct-video.py RENDERER MESA` on the two patched source trees.
+Use `--events FILE` with the JSON lines after the `direct-video ` prefix
+from a complete `GAMER_DIRECT_VIDEO_TRACE=1` session. The trace checks
+application-visible operations through hardware submission, not work inside
+the driver. `test-direct-video-traces.py` tests rejected transfers and reuse.
+Remove both patches and the guest command when the pinned stack supports
+shared producer synchronization and direct encoder input without extra copies.
+
+Windows renderer patch `0027` avoids converting a held picture again when the
+reserved NV12 texture still contains the same pixels. This saves GPU work on
+repeated pictures, including recovery keyframes. Reuse requires an encoder
+that does not process its input in place, a retired sample, the same source
+allocation, the exact next fence value and identical conversion settings.
+A `reuse` event replaces `convert` for that picture. Both paths still wait
+and signal the GPU fences and submit a new tracked sample. Remove `0027`
+when the pinned stack reuses unchanged conversions itself or the paired
+playback check shows that the optimization hurts delivery.
+
+Windows renderer patch `0028` requests the midpoint of Media Foundation's
+quality versus speed control when the transform defaults to greater effort.
+The same choice applies during hardware qualification and streaming. The
+bitrate, geometry, synchronization and per-picture hardware path stay the same.
+The setting can trade compression quality for shorter waits. Check decoded
+motion and quality before release. Remove the patch if the encoder defaults
+already meet the latency target or the tradeoff harms playback.
+
+Windows trial `0029` tests whether a conversion can run while the guest
+receives the producer's completion. Only `GAMER_EARLY_VIDEO=1` on a protected
+D3D11 context enables the trial. A known source can use the last free codec
+slot once. The GPU waits for the producer, converts the image and signals
+both the source read and the conversion fence in one submission. A `convert`
+event with reason `producer release` means the VA request matched that
+picture and its fence was still the newest. A miss uses a new submission.
+The guest still waits for conversion and the encoder gets a tracked sample.
+The compiled test covers busy slots, changes in dimensions, release and color,
+teardown and failure to signal. Remove the trial if it adds stalls or does not
+shorten the wait for new pictures. Do not enable it for distribution.
+
+Windows renderer patch `0030` honors VA's request to disable HEVC bit stuffing.
+Media Foundation can still append filler to a picture. Sending that padding
+costs bandwidth and can delay the last packet. The renderer shortens only the
+reported byte count for a recognized trailing type 38 unit. The compiled
+feedback test checks malformed tails and requests that keep padding. Remove
+this patch when hardware output already respects that request.
+
+Windows trial `0031` lets `0029` use a second codec texture while Media
+Foundation holds the first. In the control, fresh pictures that missed early
+conversion took about 6.6 ms longer from producer release to encoder feedback
+at the median. The compiled test in `test-direct-video.py` checks contention,
+allocation failure, alternating textures, color changes and teardown. Only
+`GAMER_EARLY_VIDEO=1` enables the trial. Do not distribute it. Remove `0031`
+if the extra texture fails to improve delivery or the renderer can already
+prepare the next picture while the encoder owns the previous input.
+
+Renderer patch `0026` distinguishes repeated imports from delays returning
+converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
+for one asynchronous stream. Extract the same `direct-video ` lines and run
+`test-direct-video.py RENDERER MESA --events FILE --timings`. The checker
+requires one feedback record per accepted frame, even if the encoder released
+its texture earlier. The counters show how often the renderer attached, typed
+or imported a shared image again after its first observed use. They do not
+measure guest handle lookups. Remove `0026` when the pinned stack can correlate
+producer submissions, resource reuse and encoder feedback by frame itself.
+
+The timestamps use the Windows performance counter. `producer_qpc` marks a
+submitted Vulkan release, not GPU completion. `capture` marks the renderer
+starting conversion, not Punktfunk capture. `source_done` marks the first
+observation of the conversion fence. A held picture has no new producer
+interval. `dequeued` to `accepted` overlaps `dequeued` to `output_event`
+because input and output run on different threads. `polled` to `feedback`
+includes preparing the GL context and writing the coded result. These intervals
+include tracing overhead. Do not add the medians, compare raw ticks with the
+guest clock or report these intervals as capture-to-send latency.
+
+On Windows without threaded fence callbacks, a finished frame can wait for
+QEMU's next timer tick at each stage. Renderer patch `0025` signals a shared
+Windows event after Vulkan timeline updates, D3D11 conversion and encoder
+output. QEMU patch `0037` uses that event to run the existing poll sooner.
+Keep QEMU and the renderer together because the Windows executable imports
+`virgl_renderer_get_poll_event` from the paired DLL. A Windows event handle
+cannot be passed through `_open_osfhandle` on the tested runtime.
+The event never authorizes frame reuse. The normal fence checks and periodic
+timer remain in place. Set `GAMER_DISABLE_GPU_WAKE=1` before starting QEMU
+for a timer-only comparison with the same binaries. Run `test-gpu-wake.py
+QEMU RENDERER` against the patched sources. Remove both patches when the
+pinned Windows stack wakes the main loop for all three completions and
+preserves fallback polling and teardown safety.
+
 Patch `0022` fixes the Windows device registry in virglrenderer `e80354b8`.
 The ninth live Vulkan device lost the Windows handle translations. A game
 starting alongside Steam and the compositor could therefore use a different
