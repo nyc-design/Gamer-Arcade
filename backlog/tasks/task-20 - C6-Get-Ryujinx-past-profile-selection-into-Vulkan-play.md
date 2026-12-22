@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-20-ryujinx-gameplay'
 created_date: '2026-12-19T01:12:19Z'
-updated_date: '2026-12-22T07:08:19Z'
+updated_date: '2026-12-22T07:09:29Z'
 labels:
   - compatibility
 dependencies: []
@@ -41,3 +41,16 @@ Use the pinned Ryujinx 1.4.0 packages with isolated profiles and the same Pokém
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Open. Ryujinx acknowledged both presets on Mac but not on Windows.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-20-ryujinx-gameplay
+created: 2026-12-22T07:09:29Z
+
+---
+
+May I use the Mac after the Windows run for the matched Ryujinx gameplay and shader checks? Mac Development is not visible in this chat.
+
+---
+<!-- COMMENTS:END -->
