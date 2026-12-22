@@ -102,6 +102,16 @@ The [release fence comparison](../../../../docs/arcade-status.md#windows-release
 
 The [WHPX comparison](../../../../docs/arcade-status.md#windows-gpu-queue-notification-comparison-2026-12-21) at `4437a2a` shortened submission calls without shortening delivery. Keep the renderer completion event but do not add a second notification port for guest submissions.
 
+### Windows busy input trial, December 22, 2026
+
+- [ ] During [VA reservation], try to warm one additional codec slot only for the opt-in trial. Continue with the original slot if allocation fails.
+- [ ] At [producer release], try the compatible alternate only if the primary is busy. Claim the destination before changing its metadata. Reuse the primary conversion settings and keep both fence signals.
+- [ ] Prefer the matching alternate on the next VA request. Keep the source, release, latest fence, dimensions and color checks. Forget borrowed slots on resize and teardown. Exercise contention and stale work in the [compiled regression].
+
+[VA reservation]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-prepare-busy-video-alternate.patch#L65
+[producer release]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-prepare-busy-video-alternate.patch#L38
+[compiled regression]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L327
+
 ### Windows native comparison, December 22, 2026
 
 The [native comparison](../../../../docs/arcade-status.md#windows-native-capture-and-encoder-controls-2026-12-22) did not reproduce the apparent benefit of an explicit encoder texture bind when allocation was outside the timed interval. The renderer already reuses slots. Compare the same input pictures on one transform before changing the allocation flags. Neither native test assigns a probe timestamp to a renderer frame.

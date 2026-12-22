@@ -74,6 +74,15 @@ reported byte count for a recognized trailing type 38 unit. The compiled
 feedback test checks malformed tails and requests that keep padding. Remove
 this patch when hardware output already respects that request.
 
+Windows trial `0031` lets `0029` use a second codec texture while Media
+Foundation holds the first. In the control, fresh pictures that missed early
+conversion took about 6.6 ms longer from producer release to encoder feedback
+at the median. The compiled test in `test-direct-video.py` checks contention,
+allocation failure, alternating textures, color changes and teardown. Only
+`GAMER_EARLY_VIDEO=1` enables the trial. Do not distribute it. Remove `0031`
+if the extra texture fails to improve delivery or the renderer can already
+prepare the next picture while the encoder owns the previous input.
+
 Renderer patch `0026` distinguishes repeated imports from delays returning
 converted or encoded frames to the guest. Set `GAMER_DIRECT_VIDEO_TRACE=timing`
 for one asynchronous stream. Extract the same `direct-video ` lines and run

@@ -155,6 +155,8 @@ int main(void) {
     windows = (host / 'vrend/virgl_video_win32.c').read_text()
     capability = windows.index('    codec->encoder_preserves_input =\n')
     decision = direct.index('    struct gamer_video_request conversion = *request;')
+    reservation = direct.index('    /* Require the matching adapter,')
+    reserved = direct.index('    AcquireSRWLockExclusive(&gamer_video_lock);\n    if (!source->released', reservation)
     accepted = direct.index('            slot->accepted = true;')
     prepare = direct.index('void gamer_prepare_released_video(')
     detach = direct.index('static void gamer_drop_codec_slot(')
@@ -165,7 +167,7 @@ int main(void) {
 #define SUCCEEDED(result) ((result) >= 0)
 #define MFT_INPUT_STREAM_PROCESSES_IN_PLACE 0x800
 #define IMFTransform_GetInputStreamInfo(transform, stream, info) status
-static struct encoder { bool encoder_preserves_input; } encoder;
+static struct encoder { bool encoder_preserves_input; struct gamer_video_slot *direct_slots[2]; } encoder;
 static void configure(int status, unsigned flags) {
     struct encoder *codec = &encoder;
     struct { unsigned dwFlags; } input_info = {flags};
@@ -178,20 +180,36 @@ static struct gamer_shared_image {
     bool failed;
 } image = {.serial=5, .value=7, .adapter=3, .width=80, .height=60, .fence=1};
 static struct gamer_video_slot {
-    uint64_t frame, serial, adapter;
-    unsigned source_width, source_height;
+    uint64_t frame, serial, adapter, generation;
+    unsigned width, height, source_width, source_height;
     int busy;
     bool accepted;
 ''' + direct[direct.index('    bool preserved;'):direct.index('    struct gamer_video_slot *next_conversion;')] + r'''
-} output = {.serial=9, .adapter=3, .source_width=80, .source_height=60};
-static struct gamer_video_slot *early_slot;
+} output = {.serial=9, .adapter=3, .width=80, .height=60, .source_width=80, .source_height=60}, alternate;
+static struct gamer_video_slot *early_slot, *early_alternate;
+static bool allow_alternate;
+#define MF_E_NOTACCEPTING -2
+static struct gamer_video_slot *gamer_reserve_slot(struct encoder *codec, unsigned width, unsigned height,
+                                                   unsigned source_width, unsigned source_height) {
+    if (!codec->direct_slots[1] && allow_alternate && output.busy)
+        codec->direct_slots[1] = &alternate;
+    for (unsigned index = 0; index < 2; index++) {
+        struct gamer_video_slot *slot = codec->direct_slots[index];
+        if (slot && !slot->busy) {
+            slot->busy = 1;
+            slot->generation++;
+            return slot;
+        }
+    }
+    return NULL;
+}
 static bool early_video;
 static uint64_t direct_frame, last_wait;
 static int conversion_fence = 2, expected_fence, failed_fence;
 static int waits, signals, blits, failure, blit_failure, flushes, errors, locked;
 static int signal_fence(int fence, uint64_t value) {
     assert(fence == expected_fence++);
-    assert(value == (fence == 1 ? image.value + 1 : output.frame));
+    assert(value == (fence == 1 ? image.value + 1 : direct_frame));
     signals++;
     return fence == failed_fence ? -1 : 0;
 }
@@ -208,23 +226,27 @@ static int signal_fence(int fence, uint64_t value) {
 #define InterlockedExchange(ptr,value) (*(ptr) = (value))
 #define AcquireSRWLockExclusive(lock) (++locked)
 #define ReleaseSRWLockExclusive(lock) (--locked)
-#define gamer_slot_release(slot) assert(!locked && early_slot != (slot))
+#define gamer_slot_release(slot) assert(!locked && early_slot != (slot) && early_alternate != (slot))
 ''' + direct[prepare:direct.index('\n}', prepare) + 2] + '\n' + direct[detach:direct.index('\n}', detach) + 2] + r'''
 static int submit(struct gamer_video_request *request, bool accept) {
     struct gamer_shared_image *source = &image;
-    struct gamer_video_slot *slot = &output;
     struct encoder *codec = &encoder;
+''' + direct[reservation:reserved] + r'''
+    assert(!locked);
     uint64_t release = source->value;
 ''' + direct[decision:direct.index('        /* This wake is advisory.', decision)] + r'''
         if (accept) {
 ''' + direct[accepted:direct.index('            direct_trace("accepted"', accepted)] + r'''
         }
+        slot->busy = 0;
         return prepared ? 2 : reuse;
     }
+    slot->busy = 0;
     return -1;
 }
 int main(void) {
     struct gamer_video_request request = {1, 3, 4, 5, 0, 0, 80, 60, 80, 60, 1, 2, 1};
+    encoder.direct_slots[0] = &output;
     configure(0, 0);
     assert(submit(&request, true) == 0);
     request.source++;
@@ -255,7 +277,8 @@ int main(void) {
     assert(!early_slot && !image.last_video_slot);
     failure = 0;
     early_video = true;
-    assert(submit(&request, true) == 0 && early_slot == &output);
+    output.generation = 0;
+    assert(submit(&request, true) == 0 && early_slot == &output && !early_alternate);
     image.value++;
     output.busy = 1;
     gamer_prepare_released_video(&image);
@@ -300,6 +323,45 @@ int main(void) {
     assert(!output.prepared_release && !output.busy && image.failed && errors == 1);
     gamer_drop_codec_slot(&output);
     assert(!early_slot);
+
+    // A new codec can prepare a second output without changing the first sample.
+    failed_fence = 0;
+    image.failed = false;
+    image.value++;
+    output.generation = 0;
+    alternate = (struct gamer_video_slot){.serial=10, .width=80, .height=60, .source_width=80, .source_height=60};
+    allow_alternate = true;
+    assert(submit(&request, true) == 0 && early_alternate == &alternate && !alternate.busy);
+    output.busy = 1;
+    uint64_t retained = output.frame;
+    int previous_blits = blits;
+    image.value++;
+    alternate.busy = 1;
+    gamer_prepare_released_video(&image);
+    assert(blits == previous_blits && alternate.busy && output.busy);
+    alternate.busy = 0;
+    alternate.width++;
+    gamer_prepare_released_video(&image);
+    assert(blits == previous_blits && !alternate.busy);
+    alternate.width--;
+    gamer_prepare_released_video(&image);
+    assert(blits == previous_blits + 1 && alternate.prepared_release && !alternate.busy);
+    assert(output.busy && output.frame == retained && output.preserved);
+    output.busy = 0;
+    assert(submit(&request, true) == 2 && early_slot == &alternate && blits == previous_blits + 1);
+    assert(submit(&request, true) == 1);
+    alternate.busy = 1;
+    image.value++;
+    gamer_prepare_released_video(&image);
+    assert(output.prepared_release && !output.preserved && alternate.busy);
+    request.output_range = 2;
+    assert(submit(&request, false) == 0 && blits == previous_blits + 3);
+    alternate.busy = 0;
+    assert(submit(&request, true) == 0 && !locked);
+    gamer_drop_codec_slot(&alternate);
+    assert(!early_alternate && early_slot == &output);
+    gamer_drop_codec_slot(&output);
+    assert(!early_slot && !early_alternate);
 }
 ''')
     # A slot can keep its processor across frames, but each blit must bind its own capture texture.
