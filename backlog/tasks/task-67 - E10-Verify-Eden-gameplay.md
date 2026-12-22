@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-19T05:04:12Z'
+updated_date: '2026-12-22T07:08:20Z'
 labels:
   - workload
 dependencies:
@@ -36,6 +36,8 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 
 <!-- SECTION:PLAN:BEGIN -->
 Run the Windows portion of E10 using the official pinned 3726c5790d build. Retain the original station save. Use the newly passing desktop graphics path and verify loaded libraries and hardware gates before playing. Check actual station motion and controls in the guest and decoded stream, a real save and an independent session reload. Reuse the existing Vulkan baseline. Do not resume Mac or private compiler work. The user chose Vulkan for now; the dual-API criterion stays open.
+
+The user resumed Windows Eden after TASK-4. Check the pinned official build with the verified first-draw and Layer fixes. Distinguish Windows OpenGL from the Mac exception. Reuse matching TASK-6 Vulkan evidence and test only missing gameplay, save and fresh reload checks. Retain original saves. No cold build, shader rewrite or unsupported installer.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
