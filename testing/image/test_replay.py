@@ -17,7 +17,7 @@ REPLAY = Path(__file__).resolve().parents[2] / 'image/rootfs/usr/lib/gamer/gamer
 class ReplayTests(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.listing = self.folder / 'completed.ffconcat'
+        self.listing = self.folder / 'completed.txt'
         self.replay = runpy.run_path(str(REPLAY))
 
     def test_failed_join_never_publishes_an_incomplete_clip(self):
@@ -25,7 +25,10 @@ class ReplayTests(unittest.TestCase):
         with patch('subprocess.run', return_value=subprocess.CompletedProcess([], 1)) as join:
             self.assertIsNone(self.replay['save'](self.listing, self.folder))
         command = join.call_args.args[0]
-        self.assertEqual(command[command.index('-i') + 1], str(self.listing))
+        self.assertEqual(command[command.index('-i') + 1], 'concatf:completed.txt')
+        self.assertEqual(join.call_args.kwargs['cwd'], self.listing.parent)
+        self.assertEqual(command[command.index('-protocol_whitelist') + 1], 'file,concatf')
+        self.assertNotIn('concat', command)
         self.assertEqual(command[command.index('-c') + 1], 'copy')
         self.assertIn('-xerror', command)
         self.assertFalse(list(self.folder.glob('replay-*.mp4')))
@@ -66,3 +69,5 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(segment[segment.index('-c') + 1], 'copy')
         self.assertEqual(segment[segment.index('-segment_list') + 1], str(self.listing))
         self.assertEqual(segment[segment.index('-segment_list_size') + 1], '4')
+        self.assertEqual(segment[segment.index('-segment_list_type') + 1], 'flat')
+        self.assertEqual(segment[segment.index('-segment_format_options') + 1], 'mpegts_flags=+initial_discontinuity')
