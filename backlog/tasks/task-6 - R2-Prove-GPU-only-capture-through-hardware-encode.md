@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T03:39:13Z'
+updated_date: '2026-12-22T03:53:01Z'
 labels:
   - release
 dependencies: []
@@ -206,6 +206,8 @@ Draft PR 85 at 4437a2a adds the opt-in Windows control queue port in QEMU patch 
 December 21: WHPX notification trial bg at 4437a2a verified all 175 files and the loaded QEMU and renderer. The port registered and closed. The second VA submission took just 13 microseconds but the next gap grew to 1.937 ms. Capture to send was 11.71 ms median and 23.91 ms p95 across 2,091 timings in seconds 30–90. On the 72 shared QEMU-only seconds the median was 11.96 ms versus 11.93 ms on bb. All 6,656 transfers reconciled. The guard reclaimed the disk and the private Redis process stopped. Commit 74a2a4b removed the added port, restoring the validated 67 patches. The control remains 11.58 ms. The same-frame producer-to-VA and encoder intervals together already consumed a median 9.57 ms. Shortening submission calls alone cannot remove the following wait. Keep all fences, the release gate and the draft.
 
 December 21: PR check 50776564563 passed worker and build at 74a2a4b and skipped publish. Main 53a6e2d is an ancestor. Hyprland v0.57.2 uses a simple render target for monitor capture (ScreenshareFrame.cpp, beginCopy), not the additional workspace work buffer. Zink imports the exported semaphore into the DMA-BUF. The Venus path in vn_GetSemaphoreFdKHR can block in vn_wsi_sync_wait before the import. The guest trace is consistent with this sequence but does not prove the call stack. In 43 bd windows the median from compositor poll return to the client export was 448 microseconds and to the first VA submission was 821 microseconds. Only eight windows reached 1,580 microseconds to that submission. Moving the wait to the client would preserve the GPU dependency. Do not force implicit fencing or patch the wait based on these samples. Target work queued ahead of the capture draw instead. A test must advance frame readiness and not just change timestamp selection.
+
+Windows trial bh verified the loaded modules and compositor-only Zink submission order, but received 5,024,496 kB instead of the control’s 5,540,580 kB. The guest OOM counter incremented and its serial log named Eden as the killed process. The game ended during sampling. Reject the timing as INVALID and preserve the disk. The private bi harness additionally checks host memory before sizing and rejects a smaller guest before gameplay. The normal launcher cap and reserve are unchanged.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
