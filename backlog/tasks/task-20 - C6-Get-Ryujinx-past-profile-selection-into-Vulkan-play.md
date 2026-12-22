@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-20-ryujinx-gameplay'
 created_date: '2026-12-19T01:12:19Z'
-updated_date: '2026-12-22T07:47:20Z'
+updated_date: '2026-12-22T08:08:10Z'
 labels:
   - compatibility
 dependencies: []
@@ -42,6 +42,8 @@ Use the pinned Ryujinx 1.4.0 packages with isolated profiles and the same Pokém
 Imported from c658f10: Open. Ryujinx acknowledged both presets on Mac but not on Windows.
 
 December 22, 2026. Windows tested the pinned 1.4.0 x64 AppImage on 3284c98 with the existing g11 and 52fe127 hardware candidate. A fresh profile reached the game language selector without an emulator account prompt. Two guest Z presses advanced to character selection. Loading was still visible 36 seconds after window creation. The game appeared by 87 seconds. The older 53-second result does not distinguish a slow launch from a profile blocker. The hardware stream used DMA-BUF and VA-API with no reported fallback or journal fault. This does not establish gameplay, a selected device or shader placement. No production change yet.
+
+Windows now reaches the matched station and walks to the Talk prompt on Ryujinx 1.4.0 Vulkan. At 3284c98 on g11 and 52fe127 the game created both account and device storage. With the app stopped, the clean account slot accepted the manual game save from TASK-67. On relaunch the Vulkan layer tinted the upper half of the 2400 by 1350 game within the 2400 by 1504 output. The 1:1 alternating-row means changed from 121.01/120.85 without the shader to 90.46/120.62 with scanlines. After walking they were 89.07/118.62, then 119.04/118.82 when disabled. The application mapped the expected Venus and Gallium libraries. Hardware first draw passed. DMA-BUF and one VA-API open, no reported fallback or guest faults. The VM stopped cleanly. No driver change or profile fabrication. The matched Mac check remains outstanding.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
