@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T04:37:33Z'
+updated_date: '2026-12-22T04:45:00Z'
 labels:
   - release
 dependencies: []
@@ -96,6 +96,8 @@ In the isolated Windows event-loop trial only, connect the existing virtio GPU c
 Use the existing Windows display control and change only the compositor command scheduling for trial bh. Test whether keeping Zink work in submission order avoids queueing an extra command stream before the capture draw. Do not change the game, the capture client, any synchronization contract, Media Foundation, or the pacing and resolution. Verify the loaded components and compare host timing, fresh releases and delivery tails before retaining any change.
 
 Run a native benchmark on the same Windows PC without the image, as requested. Verify the GPU, resolution, HEVC settings and timing endpoints. Prefer an existing native loopback path if it can run without changing drivers or capturing private desktop content. Otherwise measure hardware capture work, GPU-only conversion, Media Foundation and local send together from a controlled GPU source. Compare equivalent stages on one clock per run, and explicitly separate a hardware baseline from attribution of any VM overhead.
+
+Use the native gameplay replay to compare the transform’s effective low-latency setting and encoder effort at fixed resolution, pacing, hardware and requested bitrate. Check the negotiated rate, delivered bytes, decoded quality and frame timings before selecting any live candidate. Preserve all GPU waits, the normal stream and publication gate.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
