@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-35-storage-accounting'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-22T10:05:30Z'
+updated_date: '2026-12-22T10:06:01Z'
 labels:
   - storage
 dependencies: []
@@ -47,4 +47,6 @@ Imported from c658f10: Partial. `21-storage2` reclaimed a 16 MiB range on Window
 The approved prevention changes are on task-35-storage-accounting at e6a9783. Code revision 8430183 updates testing/host_storage.py, testing/matrix, testing/session and testing/storage. The workflow and results are in AGENTS.md, docs/test-matrix.md, image/README.md and docs/arcade-status.md. Failed runs now retain the disk and mock data. Recovery compares all bytes before atomic replacement. Docker cleanup requires explicit opt-in and reports actual free space separately from capacity and memory. Linux returned 16,760,832 bytes on a disposable disk with identical logical content. All 128 local tests passed along with V-NOC and diff checks. Docker preview was empty and a failed wrapped command returned 7. No live cleanup or guest boots were run. Still needed: native host checks of locks, replacement, memory and actual free space across repeated boots on additional filesystems. Check real identity, cached packages and pending writes there. No new hardware use, Docker restart, paid work or PR without authorization. The branch is pushed and waiting for PR approval.
 
 The user approved opening and merging PR #99. The PR covers the safeguards, not the additional host verification criteria.
+
+PR #99 merged at 7e51e01 and was verified on origin/main. GitHub reported no applicable checks or review threads. The 128 local tests and Linux recovery result apply to this merge. The additional native host and filesystem checks remain outstanding. Resume from origin/main, not the merged feature worktree.
 <!-- SECTION:NOTES:END -->
