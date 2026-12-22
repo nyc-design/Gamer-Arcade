@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-22T07:09:29Z'
+updated_date: '2026-12-22T07:53:52Z'
 labels:
   - workload
 dependencies:
@@ -54,6 +54,8 @@ December 19, 2026, Windows at f5e1df0: The Eden matrix check reported two ready 
 The user put Windows testing on hold for low storage. No new VM was started. The Windows volume has 15.83 GiB free. The project build tree contains 95 guest data images allocating 194.15 GiB and 40.33 GiB of HEVC captures. No artifacts were removed. Resume only after space is recovered and both memory and storage checks pass.
 
 TASK-46 recovered 134.51 GiB on Windows. The last reading was 150.23 GiB free and 7,211 MiB RAM available. The original station save still matches. At b404d21 the Windows Eden inventory reported two ready and none blocked. No guest ran. Repeat the live host checks immediately before gameplay and use the guarded driver with fresh state. Previous disposable Eden data disks are gone, but recordings and exported saves remain intact. The Mac remains off limits.
+
+December 22, 2026. Windows Vulkan passed manual save and fresh reload on pinned 3726c5790d with 3284c98 procedures, g11 guest, 52fe127 renderer and a process-local Vulkan implementation. The player walked down the platform and made a new 3,093,124-byte in-game save. The transferred digest changed and matched on export and restore. A fresh boot and random profile returned to the new position and the player walked farther to a Talk prompt. Decoded HEVC showed movement and the save confirmation in the first session. Both sessions passed first draw, loaded module and Venus checks. Each had one VA-API open, DMA-BUF capture and no reported fallback or journal faults. No new VM disk. These were guest keyboard checks, not performance tests. Windows OpenGL remains required. No production change.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
