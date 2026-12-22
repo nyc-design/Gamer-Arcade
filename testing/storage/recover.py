@@ -1,0 +1,197 @@
+"""Recover allocation from one explicitly selected, offline test disk."""
+
+import argparse
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host_storage import MIN_FREE, allocated, measure
+
+
+def check_state(state):
+    """Require an offline test identity in state. Pending commands are not permission to discard data."""
+    if not (state.name.startswith(('gamer-agent-', 'storage-test-')) or state.name == 'matrix-state' or '.trial' in state.parts):
+        raise RuntimeError('Expected a test state directory, not installed arcade state.')
+    snapshots = state / 'vm/snapshots'
+    if state.is_symlink() or os.path.lexists(state / 'environment.json') or (snapshots.exists() and any(snapshots.iterdir())):
+        raise RuntimeError('Stop the trial and resolve snapshots before recovery.')
+    enrollment = state / 'enrolment.json'
+    if not enrollment.exists() and state.name.startswith('storage-test-'):
+        parameters = json.loads((state / 'parameters.json').read_text())
+        if parameters.get('data_disk_gb') == 8 and parameters.get('local_stream_only') is True:
+            return
+    identity = json.loads(enrollment.read_text())
+    config = json.loads((state / 'config.json').read_text())
+    key = (Path(__file__).resolve().parents[1] / 'keys/test-1.pub').read_text().strip()
+    if (not re.fullmatch(r'http://127\.0\.0\.1:\d+', identity['backend']) or
+            not identity['arcade_id'] or config.get('test_keys') != {'test-1': key}):
+        raise RuntimeError('Expected a local mock trial with the repository test key.')
+
+
+def windows_open(path, flags):
+    """Open path for reading with only delete sharing so a live writer prevents replacement."""
+    import ctypes
+    import msvcrt
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    handle = kernel.CreateFileW(path, 0x80000000, 4, None, 3, 0, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+
+
+def fingerprint(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise RuntimeError('Expected a regular disk without hard links.')
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def mac_holders(disk):
+    # A VM can hold the file without taking the advisory lock.
+    result = subprocess.run(['lsof', '-Fpf', str(disk)], capture_output=True, text=True, timeout=10)
+    holders = result.stdout.splitlines()
+    if result.returncode or result.stderr or len(holders) != 2 or holders[0] != f'p{os.getpid()}':
+        raise RuntimeError('Cannot confirm exclusive access to the test disk.')
+
+
+@contextmanager
+def linux_lease_signals():
+    # An opener breaking our lease must abort recovery, not terminate Python with a staging file left behind.
+    if sys.platform != 'linux':
+        yield
+        return
+
+    def interrupted(signum, frame):
+        raise RuntimeError('Another process requested access to the trial disk.')
+
+    previous = signal.signal(signal.SIGIO, interrupted)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGIO, previous)
+
+
+@contextmanager
+def exclusive(disk):
+    """Hold disk open through replacement and reject active or changing files."""
+    identity = fingerprint(disk)
+    with linux_lease_signals(), open(disk, 'rb' if os.name == 'nt' else 'r+b', opener=windows_open if os.name == 'nt' else None) as source:
+        if os.name != 'nt':
+            import fcntl
+            fcntl.flock(source, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if sys.platform == 'linux':
+                fcntl.fcntl(source, fcntl.F_SETLEASE, fcntl.F_WRLCK)
+            elif sys.platform == 'darwin':
+                mac_holders(disk)
+            else:
+                raise RuntimeError('Cannot verify disk ownership on this host.')
+        if fingerprint(disk) != identity or not os.path.samestat(os.fstat(source.fileno()), disk.lstat()):
+            raise RuntimeError('The trial disk changed while opening.')
+        yield source
+
+
+def finish_trial(state, arcade):
+    """Release a fresh, successfully flushed and stopped test disk. Pass arcade=None for the unenrolled storage fixture."""
+    disk = state / 'data.img'
+    if not disk.exists():
+        return
+    check_state(state)
+    if any((state / folder).exists() and any((state / folder).iterdir()) for folder in ('commands', 'sessions')):
+        raise RuntimeError('Trial has commands or sessions. Keeping the disk.')
+    if arcade is None:
+        if not state.name.startswith('storage-test-') or (state / 'enrolment.json').exists():
+            raise RuntimeError('Not a fresh storage fixture.')
+    else:
+        if not state.name.startswith(('gamer-agent-', 'storage-test-')) or json.loads((state / 'enrolment.json').read_text())['arcade_id'] != arcade:
+            raise RuntimeError('Unexpected trial identity.')
+        backup = state / 'identity-backup'
+        backup.mkdir(mode=0o700)
+        for name in ('enrolment.json', 'config.json'):
+            shutil.copy2(state / name, backup / name)
+            if (backup / name).read_bytes() != (state / name).read_bytes():
+                raise RuntimeError('Could not verify the test identity backup.')
+    with measure(state, 'fresh disk cleanup', disk, cleanup=True), exclusive(disk):
+        check_state(state)
+        disk.unlink()
+
+
+def sparse_copy(source, candidate):
+    """Write source into candidate without allocating aligned zero ranges."""
+    if os.name == 'nt':
+        subprocess.run(['fsutil', 'sparse', 'setflag', candidate], check=True)
+    zero_chunk = bytes(2**20)
+    zero_block = bytes(16384)
+    with candidate.open('r+b') as target:
+        while chunk := source.read(len(zero_chunk)):
+            if source.tell() % (128 * 2**20) == 0 and shutil.disk_usage(candidate.parent).free < MIN_FREE:
+                raise RuntimeError('Recovery reached the 32 GiB reserve. Keeping the original.')
+            if chunk == zero_chunk[:len(chunk)]:
+                target.seek(len(chunk), os.SEEK_CUR)
+                continue
+            for offset in range(0, len(chunk), len(zero_block)):
+                block = chunk[offset:offset + len(zero_block)]
+                if block != zero_block[:len(block)]:
+                    target.write(block)
+                else:
+                    target.seek(len(block), os.SEEK_CUR)
+        target.truncate(source.tell())
+        target.flush()
+        os.fsync(target.fileno())
+
+
+def compare(source, candidate):
+    source.seek(0)
+    with candidate.open('rb') as copy:
+        while chunk := source.read(2**20):
+            if copy.read(len(chunk)) != chunk:
+                raise RuntimeError('Sparse copy differs from the original.')
+        if copy.read(1):
+            raise RuntimeError('Sparse copy has extra bytes.')
+
+
+# IMPLEMENTED: compact
+def compact(state):
+    """Compact the offline test disk in state without changing any logical bytes."""
+    # Refuse unknown identities, live state, snapshots and shared files before staging anything.
+    state = state.parent.resolve(strict=True) / state.name
+    check_state(state)
+    disk = state / 'data.img'
+    original = fingerprint(disk)
+    size = allocated(disk)
+    if shutil.disk_usage(state).free < MIN_FREE + size:
+        raise RuntimeError('Recovery needs room for a copy above the 32 GiB reserve.')
+    with measure(state, 'offline recovery', disk, cleanup=True), exclusive(disk) as source:
+        # Stage a private sparse file beside the original so replacement cannot cross volumes.
+        with tempfile.TemporaryDirectory(dir=state, prefix='.recover-') as folder:
+            candidate = Path(folder) / 'data.img'
+            candidate.touch(mode=0o600)
+            sparse_copy(source, candidate)
+            shutil.copystat(disk, candidate)
+            if allocated(candidate) >= size:
+                raise RuntimeError('Sparse copy does not reduce allocation. Kept the original.')
+            # Compare all logical bytes and recheck both files before committing a smaller allocation.
+            staged = fingerprint(candidate)
+            compare(source, candidate)
+            check_state(state)
+            if sys.platform == 'darwin':
+                mac_holders(disk)
+            if fingerprint(disk) != original or fingerprint(candidate) != staged:
+                raise RuntimeError('A disk changed during recovery. Refusing replacement.')
+            # Release the old allocation before measuring the host. Remove only our staging file on failure.
+            os.replace(candidate, disk)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('state', type=Path)
+    compact(parser.parse_args().state.absolute())

@@ -35,6 +35,31 @@ class MatrixTests(unittest.TestCase):
                 run.connect(None, {})
             start.assert_not_called()
 
+    def test_storage_report_runs_after_failed_shutdown(self):
+        with tempfile.TemporaryDirectory() as folder, patch('sys.stderr', new_callable=io.StringIO) as log:
+            state = Path(folder)
+
+            def fail_shutdown():
+                (state / 'data.img').write_bytes(b'pending')
+                raise run.InvalidRun('shutdown')
+
+            def connect(stack, environment):
+                stack.callback(fail_shutdown)
+
+            with (patch.object(run, 'BUILD', state), patch.object(run, 'ROOT', state),
+                  patch.object(run, 'STATE', state), patch.object(run, 'connect', connect),
+                  patch.object(run, 'PROBE', Path(__file__)),
+                  patch.object(run, 'preflight', return_value=([], {'cemu': ({}, [])})),
+                  patch.object(run, 'storage_ready', return_value=True), patch.object(run, 'report'),
+                  patch.object(run, 'run_case', side_effect=run.InvalidRun('sample')),
+                  patch.object(sys, 'argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'cemu']),
+                  self.assertRaisesRegex(run.InvalidRun, 'shutdown')):
+                run.main()
+            records = [json.loads(line) for line in log.getvalue().splitlines()]
+            self.assertTrue(any(row['storage'].startswith('guest ') and 'after' in row for row in records))
+            self.assertEqual(records[-1]['storage'], 'matrix')
+            self.assertGreater(records[-1]['allocation_delta_bytes'], 0)
+
     def test_space_lost_between_samples_blocks_the_next_guest_case(self):
         with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
               patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'PROBE', Path(__file__)),
