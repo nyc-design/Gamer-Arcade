@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T06:26:52Z'
+updated_date: '2026-12-22T06:39:15Z'
 labels:
   - release
 dependencies: []
@@ -230,6 +230,8 @@ December 22: the same-PC direct GPU replay ruled out quick encoder changes. With
 December 22: draft PR 85 at 6e570d1 includes main 53a6e2d. Updated docs/arcade-status.md, AGENTS.md and the direct video logic note. The Windows runtime worker and build passed run 50980588560, publication skipped. V-NOC and diff checks passed. On 1,384 fresh renderer releases, producer submission to VA took 3.07 ms median and 6.00 ms within the slowest 5% by time to feedback. Hardware input acceptance to notification took 6.04 and 6.47 ms respectively. The probe records no shared renderer identifier and reconstructed send times are not always ordered, so matching pictures by position cannot prove where the delay occurred. Keep the 11.58 ms guest control. No trial services remain. The sub-10 ms and single-clock controller-to-display gates remain open.
 
 At 1def25d the compiled alternate regression failed against 0030 and passed after 0031 on the pinned renderer. Run 50987505125 passed without publication. The protected second texture eliminated early conversion misses in the renderer window (123 of 1,507 to zero of 1,442). The unmatched capture-to-send window measured 11.4445 ms median and 19.0144 ms p95 over 1,872 timings. One system copy sample overlapped. All 6,984 transfers reconciled and 38 of 96 decoded samples changed. Keep the alternate for the private tail comparison, not distribution. The guard reclaimed the trial disk.
+
+The separate compositor render pass tracking run was invalid. The probe exited zero after 35.3 s and the renderer rejected 53 conversions. Keep the disk and the default render pass setting. All 709 accepted transfers reconciled but only 1 of 10 decoded samples changed. No latency claim. See the alternate texture section at 9049c53.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
