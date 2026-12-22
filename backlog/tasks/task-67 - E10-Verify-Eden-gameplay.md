@@ -1,11 +1,11 @@
 ---
 id: TASK-67
 title: 'E10: Verify Eden gameplay'
-status: In Review
+status: Done
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-22T09:07:35Z'
+updated_date: '2026-12-22T09:08:12Z'
 labels:
   - workload
 dependencies:
@@ -69,6 +69,8 @@ December 22, 2026. Windows Vulkan passed manual save and fresh reload on pinned 
 December 22, 2026. Windows OpenGL is still blocked. With the same new save and matched hardware, the default GLSL path was black before and after the forward input. In a separate clean profile Eden logged OpenGL_SPIRV with asynchronous GPU emulation disabled. The Talk prompt responded at the expected location, but the station was replaced by vertical bands. Both trials passed the first-draw test and mapped the expected guest GLX, Gallium and Venus hashes. Both used Zink and a hardware stream with no journal fault. The ten source commits from the pin to 8bc5628 do not change GL shader generation or specialization. The Mac exception does not cover Windows. No custom shader changes or unapproved builds. Windows is released with no trial processes, listeners, snapshots or pending commands.
 
 The December 22 user decision supersedes the earlier Windows OpenGL requirement. At 3c4927f the new Mac and Windows regression passed after failing on the original runner. All 51 matrix tests, V-NOC and diff checks passed locally. The procedure digest is unchanged.
+
+PR #98 merged on December 22, 2026. Verified merge eb0992c on origin/main and confirmed the five changed files match tested revision 3c4927f.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
