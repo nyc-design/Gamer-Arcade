@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T03:53:01Z'
+updated_date: '2026-12-22T04:04:59Z'
 labels:
   - release
 dependencies: []
@@ -208,6 +208,8 @@ December 21: WHPX notification trial bg at 4437a2a verified all 175 files and th
 December 21: PR check 50776564563 passed worker and build at 74a2a4b and skipped publish. Main 53a6e2d is an ancestor. Hyprland v0.57.2 uses a simple render target for monitor capture (ScreenshareFrame.cpp, beginCopy), not the additional workspace work buffer. Zink imports the exported semaphore into the DMA-BUF. The Venus path in vn_GetSemaphoreFdKHR can block in vn_wsi_sync_wait before the import. The guest trace is consistent with this sequence but does not prove the call stack. In 43 bd windows the median from compositor poll return to the client export was 448 microseconds and to the first VA submission was 821 microseconds. Only eight windows reached 1,580 microseconds to that submission. Moving the wait to the client would preserve the GPU dependency. Do not force implicit fencing or patch the wait based on these samples. Target work queued ahead of the capture draw instead. A test must advance frame readiness and not just change timestamp selection.
 
 Windows trial bh verified the loaded modules and compositor-only Zink submission order, but received 5,024,496 kB instead of the control’s 5,540,580 kB. The guest OOM counter incremented and its serial log named Eden as the killed process. The game ended during sampling. Reject the timing as INVALID and preserve the disk. The private bi harness additionally checks host memory before sizing and rejects a smaller guest before gameplay. The normal launcher cap and reserve are unchanged.
+
+December 22 UTC: Reject compositor-only ZINK_DEBUG=noreorder. Trial bi verified Hyprland, the 53a6e2d display libraries, 5,540,588 kB guest memory, both loaded graphics modules, the private VA driver and the restored save. On the same 34dc0d7 renderer with normal 2400×1504 HEVC at 60 Hz, 1,961 timings in seconds 30–90 gave 11.98 ms median and 31.95 ms p95. One system copy sample overlapped. Across 70 shared seconds with only QEMU observed, median rose from 11.72 to 12.01 ms. For 1,489 new pictures with early conversion, producer submission to VA receipt rose to 3.18 ms from 3.07 ms and producer to coded feedback rose to 10.80 ms from 10.58 ms. 6,850 of 6,894 pictures timed. Every one of 6,895 transfers reconciled. No CPU path, conversion rejection, event fallback or mismatched timing was reported. 41 of 95 decoded samples changed. The guard reclaimed bi. The private Redis instance stopped. Keep the 11.58 ms control at 74a2a4b. Do not repeat the scheduling trial. No sub-10 ms result or single-clock controller-to-display result is established. PR 85 stays in draft with the release gate.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
