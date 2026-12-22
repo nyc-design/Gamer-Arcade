@@ -1,10 +1,11 @@
 ---
 id: TASK-49
 title: 'A11: Verify automatic controller assignment and feedback'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-49-controller-feedback'
 created_date: '2026-12-19T01:12:44Z'
-updated_date: '2026-12-19T01:12:45Z'
+updated_date: '2026-12-22T03:47:07Z'
 labels:
   - session
 dependencies: []
