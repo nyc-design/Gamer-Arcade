@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T05:59:32Z'
+updated_date: '2026-12-22T06:26:52Z'
 labels:
   - release
 dependencies: []
@@ -102,6 +102,8 @@ Use the native gameplay replay to compare the transform’s effective low-latenc
 Use only retained traces first. Identify each complete guest VA transaction by import, three GPU submissions, conversion wait and coded-output wait. Match the guest probe by same-clock containment, not log order. Test uniqueness of renderer candidates by elapsed-time bounds over complete bursts. Reject ambiguous matches, gaps or reordered submissions. Only change software if the results identify a removable wait without bypassing a fence.
 
 In the control, 116 of 123 fresh misses of early conversion arrived before retirement of the preceding input on the same slot. Test one compatible alternate from the existing codec pool only in the isolated early-video trial. Claim atomically and never wait on or overwrite a busy texture. Keep all checks, signals, sampler retirement and the normal conversion fallback. Require compiled failure and ownership regressions, then compare missed releases and player-visible latency on the unchanged guest when storage admission permits.
+
+Test existing Zink render pass tracking only on the compositor with the alternate slot. The compositor submission thread waits for the exported GPU fence before attaching it to the DMA-BUF. Reduce the rendering work before the signal without altering any synchronization. Compare producer-to-VA and capture-to-send, verify both modules, clock and decoded motion, and reject the setting without a consistent improvement.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -226,6 +228,8 @@ December 22: Ran the requested native control on the same Windows Radeon without
 December 22: the same-PC direct GPU replay ruled out quick encoder changes. With balanced effort, a verified low-latency Boolean and a separate explicit 17,326,000 bit/s setting each produced the control’s exact 145-picture clip. Neither shortened the path materially. Effort zero also saved less than 0.2 ms and reduced synthetic fidelity. The combined zero-effort and low-latency run had another GPU user. A one-frame rate-control buffer still sent about 42 Mbit/s and did not reduce the median. Keep current settings. An explicit video-encoder texture bind initially appeared faster, but the matched 96 s replay showed just 0.013 ms difference across 3,601 pictures with allocation excluded. All 5,760 inputs returned, with the same 145-picture clip hash. Discard the earlier pairing whose timing serializer failed. No control was rerun in a guest and no production setting changed.
 
 December 22: draft PR 85 at 6e570d1 includes main 53a6e2d. Updated docs/arcade-status.md, AGENTS.md and the direct video logic note. The Windows runtime worker and build passed run 50980588560, publication skipped. V-NOC and diff checks passed. On 1,384 fresh renderer releases, producer submission to VA took 3.07 ms median and 6.00 ms within the slowest 5% by time to feedback. Hardware input acceptance to notification took 6.04 and 6.47 ms respectively. The probe records no shared renderer identifier and reconstructed send times are not always ordered, so matching pictures by position cannot prove where the delay occurred. Keep the 11.58 ms guest control. No trial services remain. The sub-10 ms and single-clock controller-to-display gates remain open.
+
+At 1def25d the compiled alternate regression failed against 0030 and passed after 0031 on the pinned renderer. Run 50987505125 passed without publication. The protected second texture eliminated early conversion misses in the renderer window (123 of 1,507 to zero of 1,442). The unmatched capture-to-send window measured 11.4445 ms median and 19.0144 ms p95 over 1,872 timings. One system copy sample overlapped. All 6,984 transfers reconciled and 38 of 96 decoded samples changed. Keep the alternate for the private tail comparison, not distribution. The guard reclaimed the trial disk.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
