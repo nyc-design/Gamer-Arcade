@@ -1,10 +1,11 @@
 ---
 id: TASK-47
 title: 'A9: Verify recorder stability and streamed rumble'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-49-controller-feedback'
 created_date: '2026-12-19T01:12:42Z'
-updated_date: '2026-12-19T01:12:43Z'
+updated_date: '2026-12-22T03:47:07Z'
 labels:
   - session
 dependencies: []
