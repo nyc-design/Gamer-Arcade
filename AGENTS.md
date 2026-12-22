@@ -46,6 +46,7 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 - For Windows renderer `0027`, count `reuse` separately from `convert`. Both paths submit fences and a fresh encoder sample. Use the checker from the tested revision.
 - For Windows trial `0029`, set `GAMER_EARLY_VIDEO=1` only on the trial process. Count `convert` events with reason `producer release` to verify that the guest used early work.
 - Compare timed pictures with total pictures before using Windows latency results. A complete renderer trace can accompany sparse probe timings even on an `UNMATCHED` row.
+- For the [native Windows reference](docs/arcade-status.md#windows-native-capture-and-encoder-controls-2026-12-22), time the successful capture request. Presentation stamps can be in the future. Keep direct GPU surface tests separate from window capture.
 - Check unusually short `queue_us` windows against the renderer's producer-to-VA interval. Direct capture can substitute delivery time without recording the timestamp source. Never subtract timestamps across the two clocks.
 - Compare GPU submission time through the following wait. A [faster guest ioctl](docs/arcade-status.md#windows-gpu-queue-notification-comparison-2026-12-21) can move the delay into the next poll without advancing the frame.
 - For Windows completion trials, pin the paired QEMU and renderer in the private preflight. Require `renderer completion event registered` in `qemu.log` and check `virgl.log` for timer fallback before measuring.

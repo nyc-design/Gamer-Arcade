@@ -102,6 +102,10 @@ The [release fence comparison](../../../../docs/arcade-status.md#windows-release
 
 The [WHPX comparison](../../../../docs/arcade-status.md#windows-gpu-queue-notification-comparison-2026-12-21) at `4437a2a` shortened submission calls without shortening delivery. Keep the renderer completion event but do not add a second notification port for guest submissions.
 
+### Windows native comparison, December 22, 2026
+
+The [native comparison](../../../../docs/arcade-status.md#windows-native-capture-and-encoder-controls-2026-12-22) did not reproduce the apparent benefit of an explicit encoder texture bind when allocation was outside the timed interval. The renderer already reuses slots. Compare the same input pictures on one transform before changing the allocation flags. Neither native test assigns a probe timestamp to a renderer frame.
+
 ### Guest capture buffer reuse
 
 The December 20, 2026 [Windows comparison](../../../../docs/arcade-status.md#windows-guest-capture-buffer-reuse-2026-12-20) rejected retaining extra encoder references. The guest must still recognize a buffer that is already live.
