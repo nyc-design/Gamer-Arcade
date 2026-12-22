@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-49-controller-feedback'
 created_date: '2026-12-19T01:12:42Z'
-updated_date: '2026-12-22T04:12:34Z'
+updated_date: '2026-12-22T07:17:16Z'
 labels:
   - session
 dependencies: []
@@ -41,4 +41,6 @@ Reuse TASK-49 controller verification and existing native-size recorder evidence
 Imported from c658f10: Partial. Pad checks and short recorder checks passed.
 
 December 22, 2026. The TASK-49 branch at 1fbb6f7 covers recovery of rumble effects on a new source, including retry and erase in a device-mocked test. This does not demonstrate reception by a real client. Still required: verify the built images, observe client feedback and check open file counts for the native-size recorder and Punktfunk over a sustained guest stream. The M4 preflight found no test Redis. No live stream was started.
+
+December 22, 2026. Branch task-49-controller-feedback at 00b4487 includes the gamer-replay fix and testing/image/test_replay.py at dd55319. A real audio timestamp regression prevented saving. Keeping the original segment clock and marking packet-counter restarts restored signed replay saves. Two native 2400x1504 clips with non-silent AAC decoded through the end on VideoToolbox. Earlier post-reconnect clips were silent, so sound continuity is unproved. Xbox and DualSense probes received rumble, including a repeated Xbox effect after reconnect. In a 206-second sample the recorder held 29–30 descriptors. A separate 660-second guest stream with a game relaunch had 62 samples over 594 seconds plus an end check. Punktfunk held 120–122 descriptors. The recorder stepped from 30 to 56 and stayed there, including 32 DMA buffers. Sync files stayed at seven and render nodes at eight. Do not mark stability complete. Check for accumulation over repeated game launches and verify the built image rather than temporary mounted files. See docs/arcade-status.md for evidence and input revisions. The Mac is released. No PR yet.
 <!-- SECTION:NOTES:END -->
