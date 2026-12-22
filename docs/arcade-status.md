@@ -4,6 +4,12 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Host storage accounting, 2026-12-22
+
+**TASK-35.** On Linux, `8430183` reduced a disposable disk from 16,781,312 to 20,480 allocated bytes. Host free space increased by 16,760,832 bytes. The contents matched byte for byte after replacement. The [recovery tests](../testing/storage/test_host_storage.py) also covered refusal of open disks, failed replacement, pending commands and identity preservation. The storage (54), matrix (52), image (15) and controller broker (7) suites passed.
+
+The [local build wrapper](../image/README.md#building) reported Linux daemon memory and preserved a wrapped failure code of 7. The Docker retention preview found no eligible artifacts. Selection and the Mac footprint parser used fixtures. No Docker artifacts were removed. The [trial storage checks](test-matrix.md#trial-storage-and-recovery) still need repeated boots on additional machines and filesystems. The new Mac and Windows host paths have not been run natively.
+
 ## Eden station gameplay, 2026-12-22
 
 **E10 and C1.** The official Eden `3726c5790d` GCC build restored a Pokémon Legends Z-A station save in a fresh profile on Vulkan on both the M4 Mac and Windows desktop. On the Mac, the player resumed from an autosave and walked to dialogue. On Windows, the player walked down the platform and made a manual save. The changed save matched its exported digest after restoration on a new boot. The player then walked from the saved position to the Talk prompt.
