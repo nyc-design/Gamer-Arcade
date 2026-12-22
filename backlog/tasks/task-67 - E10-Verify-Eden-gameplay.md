@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-22T07:53:52Z'
+updated_date: '2026-12-22T08:21:00Z'
 labels:
   - workload
 dependencies:
@@ -56,6 +56,8 @@ The user put Windows testing on hold for low storage. No new VM was started. The
 TASK-46 recovered 134.51 GiB on Windows. The last reading was 150.23 GiB free and 7,211 MiB RAM available. The original station save still matches. At b404d21 the Windows Eden inventory reported two ready and none blocked. No guest ran. Repeat the live host checks immediately before gameplay and use the guarded driver with fresh state. Previous disposable Eden data disks are gone, but recordings and exported saves remain intact. The Mac remains off limits.
 
 December 22, 2026. Windows Vulkan passed manual save and fresh reload on pinned 3726c5790d with 3284c98 procedures, g11 guest, 52fe127 renderer and a process-local Vulkan implementation. The player walked down the platform and made a new 3,093,124-byte in-game save. The transferred digest changed and matched on export and restore. A fresh boot and random profile returned to the new position and the player walked farther to a Talk prompt. Decoded HEVC showed movement and the save confirmation in the first session. Both sessions passed first draw, loaded module and Venus checks. Each had one VA-API open, DMA-BUF capture and no reported fallback or journal faults. No new VM disk. These were guest keyboard checks, not performance tests. Windows OpenGL remains required. No production change.
+
+December 22, 2026. Windows OpenGL is still blocked. With the same new save and matched hardware, the default GLSL path was black before and after the forward input. In a separate clean profile Eden logged OpenGL_SPIRV with asynchronous GPU emulation disabled. The Talk prompt responded at the expected location, but the station was replaced by vertical bands. Both trials passed the first-draw test and mapped the expected guest GLX, Gallium and Venus hashes. Both used Zink and a hardware stream with no journal fault. The ten source commits from the pin to 8bc5628 do not change GL shader generation or specialization. The Mac exception does not cover Windows. No custom shader changes or unapproved builds. Windows is released with no trial processes, listeners, snapshots or pending commands.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
