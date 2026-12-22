@@ -17,6 +17,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import evdev
@@ -94,6 +95,24 @@ def main():
         for node in [event, *joysticks]:
             hidden = subprocess.run(["sudo", "-u", "gamer", "test", "-r", node]).returncode == 1
             check("udev hides the source before the broker starts", node.exists() and hidden, str(node))
+    if client_pad:
+        for path in evdev.list_devices():
+            with closing(evdev.InputDevice(path)) as device:
+                if not device.name.startswith("Punktfunk DualSense "):
+                    continue
+                event = Path(path)
+                if ecodes.BTN_GAMEPAD not in device.capabilities().get(ecodes.EV_KEY, []):
+                    visible = subprocess.run(["sudo", "-u", "gamer", "test", "-r", event]).returncode == 0
+                    check("the separate DualSense inputs remain readable", visible, device.name)
+                    continue
+                parent = (Path("/sys/class/input") / event.name / "device").resolve()
+                raw = list((parent.parent.parent / "hidraw").glob("hidraw*"))
+                check("the DualSense has a raw HID interface", bool(raw))
+                nodes = [event, *(event.parent / child.name for child in parent.glob("js[0-9]*")),
+                         *(Path("/dev") / child.name for child in raw)]
+                for node in nodes:
+                    hidden = subprocess.run(["sudo", "-u", "gamer", "test", "-r", node]).returncode == 1
+                    check("udev hides the DualSense source before the broker starts", node.exists() and hidden, str(node))
     with UInput({ecodes.EV_KEY: [ecodes.BTN_TRIGGER]}, name="Test non-gamepad") as other:
         subprocess.run(["udevadm", "settle", "--timeout=5"], check=True)
         visible = subprocess.run(["sudo", "-u", "gamer", "test", "-r", other.device.path]).returncode == 0

@@ -3,3 +3,11 @@
 ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", DEVPATH=="/devices/virtual/input/input*/*", \
     ATTRS{modalias}=="input:*[k,]130,*", ATTRS{phys}!="gamer-pad-broker", \
     MODE:="0600", GROUP:="root", TAG-="uaccess"
+
+# SDL can open the streamed DualSense through hidraw instead of the broker. Leave its separate
+# touchpad and motion inputs readable. Other UHID devices can include physical Bluetooth pads.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*|js*", DEVPATH=="/devices/virtual/misc/uhid/*/input/input*/*", \
+    ATTR{device/modalias}=="input:*[k,]130,*", ATTRS{uevent}=="*HID_NAME=Punktfunk DualSense *", \
+    MODE:="0600", GROUP:="root", TAG-="uaccess"
+ACTION!="remove", SUBSYSTEM=="hidraw", DEVPATH=="/devices/virtual/misc/uhid/*/hidraw/*", \
+    ATTRS{uevent}=="*HID_NAME=Punktfunk DualSense *", MODE:="0600", GROUP:="root", TAG-="uaccess"
