@@ -1,11 +1,11 @@
 ---
 id: TASK-6
 title: 'R2: Prove GPU-only capture through hardware encode'
-status: In Progress
+status: In Review
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T06:39:15Z'
+updated_date: '2026-12-22T06:57:03Z'
 labels:
   - release
 dependencies: []
@@ -27,9 +27,9 @@ Moving HEVC alone does not exclude a CPU upload between the application and the 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Verify hardware rendering and vendor-neutral hardware encoding with moving content.
-- [ ] #2 Confirm GPU-backed transfers, no CPU frame upload or software fallback, no AMF and unmodified Punktfunk.
-- [ ] #3 Reject unsupported configurations with a reason.
+- [x] #1 Verify hardware rendering and vendor-neutral hardware encoding with moving content.
+- [x] #2 Confirm GPU-backed transfers, no CPU frame upload or software fallback, no AMF and unmodified Punktfunk.
+- [x] #3 Reject unsupported configurations with a reason.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -232,6 +232,8 @@ December 22: draft PR 85 at 6e570d1 includes main 53a6e2d. Updated docs/arcade-s
 At 1def25d the compiled alternate regression failed against 0030 and passed after 0031 on the pinned renderer. Run 50987505125 passed without publication. The protected second texture eliminated early conversion misses in the renderer window (123 of 1,507 to zero of 1,442). The unmatched capture-to-send window measured 11.4445 ms median and 19.0144 ms p95 over 1,872 timings. One system copy sample overlapped. All 6,984 transfers reconciled and 38 of 96 decoded samples changed. Keep the alternate for the private tail comparison, not distribution. The guard reclaimed the trial disk.
 
 The separate compositor render pass tracking run was invalid. The probe exited zero after 35.3 s and the renderer rejected 53 conversions. Keep the disk and the default render pass setting. All 709 accepted transfers reconciled but only 1 of 10 decoded samples changed. No latency claim. See the alternate texture section at 9049c53.
+
+On December 22, 2026 the user accepted the Windows result and ended latency tuning. Do not resume the sub-10 ms work or controller-to-display testing under TASK-6. The Windows PC is released. The separate restriction on merging PR #85 or dispatching release workflows remains in effect.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -246,3 +248,9 @@ May I use the TASK-4 g11 Mesa patches together with 0012 in an isolated Windows 
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The user accepted the Windows GPU-only capture proof at 11.44 ms median from host capture to send. On 1def25d, Eden Vulkan gameplay used Wayland DMA-BUF, GPU conversion and Media Foundation hardware HEVC with unmodified Punktfunk and no AMF or CPU frame upload. All 6,984 transfers reconciled and 38 of 96 decoded samples changed. The compiled tests rejected unsupported conversions and malformed requests. The separate unsupported render pass trial logged conversion rejections rather than falling back. It was excluded from latency results. The gameplay result was unmatched and did not measure controller-to-display latency. PR #85 at 9049c53 remains unpublished and unmerged. Both CI jobs passed with publication skipped.
+<!-- SECTION:FINAL_SUMMARY:END -->
