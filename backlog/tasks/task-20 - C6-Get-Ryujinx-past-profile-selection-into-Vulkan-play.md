@@ -1,11 +1,11 @@
 ---
 id: TASK-20
 title: 'C6: Get Ryujinx past profile selection into Vulkan play'
-status: In Progress
+status: In Review
 assignee:
   - '@task-20-ryujinx-gameplay'
 created_date: '2026-12-19T01:12:19Z'
-updated_date: '2026-12-22T10:26:46Z'
+updated_date: '2026-12-22T10:29:03Z'
 labels:
   - compatibility
 dependencies: []
@@ -27,7 +27,7 @@ The Windows profile currently prevents a like-for-like scene comparison with the
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Get past profile selection on Windows.
-- [ ] #2 Verify actual Vulkan gameplay and both presets against the same scene on Mac.
+- [x] #2 Verify actual Vulkan gameplay and both presets against the same scene on Mac.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -48,6 +48,8 @@ Windows now reaches the matched station and walks to the Talk prompt on Ryujinx 
 The user granted Mac access for the matched station, movement and shader comparison. Reuse the Windows evidence. Test the Mac with an isolated profile and verify guest disk cleanup.
 
 December 22, 2026. Mac at 7e51e01 used the official 1.4.0 ARM64 AppImage, 21-scanline1 procedures, a local g11 image and the tested Vulkan layer. Ryujinx selected Venus on Apple M4. The game created account and device storage. Only the empty account slot received a verified copy of the Mac station autosave while Ryujinx was stopped. Walking in Lumiose Station reached the same Talk prompt as on Windows. The starting saves differ, so this is a matched scene, not a frame-identical replay. At 2400 by 1504 the game occupied rows 77 through 1426. Tint covered only rows 77 through 751. At the prompt, alternating row means were 116.00/115.84 with shaders off, 87.29/116.19 with scanlines and 115.99/115.84 off again. The initial launch could not open an SDL3 audio device, switched to Dummy and aborted. The Talk sequence used SDL3 with a process-local PulseAudio selection. Removing that selection and relaunching the same profile also passed movement and both presets with active PipeWire audio. This was a guest-output test, not streaming, performance or save portability certification.
+
+A second fresh profile using default SDL3 with no driver override reached the game language selector on Apple M4 after the guest audio service was ready. The default restored profile also mapped the expected Venus, Mesa and Vulkan shader libraries. The original save hash is unchanged. The guest shut down normally and the storage guard reclaimed its disk. No pending commands, snapshots, trial listeners or VM remain. Final host free space was 105.92 GB. Mac released. The first cold audio failure has not been proven fixed. The runner allowance measures time to a window, not time to gameplay, so changing it would not resolve that failure.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -62,3 +64,9 @@ May I use the Mac after the Windows run for the matched Ryujinx gameplay and sha
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Both TASK-20 gameplay criteria passed on the official Ryujinx 1.4.0 packages. Windows reached the game without an emulator profile prompt. Windows and Mac both reached the Lumiose Station Talk prompt on Vulkan. The guest pictures verified upper-half tint, alternating scanlines, movement and return to the unshaded scene. The first Mac audio initialization failed once. Later default launches worked without a permanent override. No repository change or evidence-only PR was needed. Performance and TASK-68 remain separate.
+<!-- SECTION:FINAL_SUMMARY:END -->
