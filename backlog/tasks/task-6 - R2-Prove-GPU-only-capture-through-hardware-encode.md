@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T04:04:59Z'
+updated_date: '2026-12-22T04:07:16Z'
 labels:
   - release
 dependencies: []
@@ -210,6 +210,8 @@ December 21: PR check 50776564563 passed worker and build at 74a2a4b and skipped
 Windows trial bh verified the loaded modules and compositor-only Zink submission order, but received 5,024,496 kB instead of the control’s 5,540,580 kB. The guest OOM counter incremented and its serial log named Eden as the killed process. The game ended during sampling. Reject the timing as INVALID and preserve the disk. The private bi harness additionally checks host memory before sizing and rejects a smaller guest before gameplay. The normal launcher cap and reserve are unchanged.
 
 December 22 UTC: Reject compositor-only ZINK_DEBUG=noreorder. Trial bi verified Hyprland, the 53a6e2d display libraries, 5,540,588 kB guest memory, both loaded graphics modules, the private VA driver and the restored save. On the same 34dc0d7 renderer with normal 2400×1504 HEVC at 60 Hz, 1,961 timings in seconds 30–90 gave 11.98 ms median and 31.95 ms p95. One system copy sample overlapped. Across 70 shared seconds with only QEMU observed, median rose from 11.72 to 12.01 ms. For 1,489 new pictures with early conversion, producer submission to VA receipt rose to 3.18 ms from 3.07 ms and producer to coded feedback rose to 10.80 ms from 10.58 ms. 6,850 of 6,894 pictures timed. Every one of 6,895 transfers reconciled. No CPU path, conversion rejection, event fallback or mismatched timing was reported. 41 of 95 decoded samples changed. The guard reclaimed bi. The private Redis instance stopped. Keep the 11.58 ms control at 74a2a4b. Do not repeat the scheduling trial. No sub-10 ms result or single-clock controller-to-display result is established. PR 85 stays in draft with the release gate.
+
+December 22: An offline comparison of the existing 145-picture 2400×1504 HEVC synthetic recordings used the same eight source images in order. The balanced setting reproduced 57.53 dB PSNR and 0.999636 SSIM. The fastest setting gave 54.38 dB and 0.999054, despite slightly more coded bytes. This is not evidence of a gameplay latency benefit or a perceptual quality threshold. No encoder setting was changed. Do not silently trade image quality for a lower timing.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
