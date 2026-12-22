@@ -1,8 +1,20 @@
-# Arcade evidence log · 2026-12-21
+# Arcade evidence log · 2026-12-22
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Streamed controllers and replays, 2026-12-22
+
+The M4 ran the `57ff2d7` guest with the `daaec07` runtime and stock Punktfunk 0.49.0 clients over loopback. The guest used hash-checked files mounted over the installed versions, not a rebuilt image. These were functional checks, not latency measurements.
+
+The broker at `1fbb6f7` passed 21 uinput checks and 24 with a streamed Xbox pad. The same game-side effect produced identical low and high rumble values on two successive connections without another upload by the game. mGBA opened the broker pad. Directional input, a live A-to-Start remap and the reset matched the existing gameplay pictures. Two simultaneous clients had separate Xbox and DualSense pads. Changing from Xbox to DualSense did not switch the running game to the new pad.
+
+With a DualSense connected first, mGBA opened `hidraw` instead of the broker. Restricting the streamed source and relaunching made mGBA open the broker instead. A fresh guest with the `2c579db` rule passed `udevadm verify` and all 31 connected-pad checks. The client received rumble. Separate motion and touch events were observed, but game-level analog control and two-player assignment remain unverified.
+
+The previous replay join failed on backwards audio timestamps. With `dd55319`, two signed saves from a 30-second buffer produced 2400×1504 HEVC clips with 1,201 and 1,087 frames. VideoToolbox decoded both through the end with FFmpeg's `-xerror`. The AAC tracks averaged −19.7 and −20.0 dB. Four earlier clips after client changes decoded but contained silence. The cause of the silence was not isolated.
+
+In a 206-second sample the recorder held 29–30 open files. A separate 660-second stream included game stops and relaunches. Across 62 samples over 594 seconds, Punktfunk held 120–122 files and the recorder rose from 30 to 56, then stayed at 56. At 56, 32 descriptors were DMA buffers. The recorder kept seven sync files and eight render nodes. The same recorder and host still held 56 and 121 files respectively near disconnect. This does not establish a leak or a stable upper bound across repeated launches.
 
 ## Headless package compatibility, 2026-12-21
 

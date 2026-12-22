@@ -48,7 +48,9 @@ RetroArch read the broker's pad in the Mac guest. The broker uses the Linux inpu
 
 Disconnecting centers that pad's sticks and releases its triggers, directional pad and buttons. A live axis change reads the current stick position without waiting for movement. A game can request a previously uploaded rumble effect again after reconnect. Reconnecting alone does not play the effect.
 
-Punktfunk 0.49.0 has a separate DualSense HID path. The broker handles gamepad button and axis events, not the separate motion sensor or touchpad devices. The broker cannot remap gyro or touchpad gestures. Neither raw HID access by a particular game nor feedback on a physical DualSense follows from an Xbox pad test. Two simultaneous streamed clients and DualSense still need live verification.
+Punktfunk 0.49.0 creates a virtual DualSense through Linux UHID. The gamepad has no `uniq` value. The [udev rule](../image/rootfs/etc/udev/rules.d/71-gamer-pad-broker.rules) hides its gamepad and raw HID interfaces from games so SDL cannot bypass the broker. This also means games cannot use that raw interface for DualSense-specific features. The motion sensor and touchpad still produce events on separate devices. The broker does not remap gyro or touch gestures.
+
+In the [M4 guest checks](arcade-status.md#streamed-controllers-and-replays-2026-12-22), simultaneous Xbox and DualSense clients had separate pads. Both clients received rumble packets. This does not establish physical vibration, two-player gameplay or automatic reassignment when the player changes controller models mid-game.
 
 ## Screenshots and the replay buffer
 
@@ -67,7 +69,7 @@ Each run is 36 to 40 seconds with the recorder on for about 20 of them, so a num
 
 **wf-recorder is the choice.** At the stream's own size it does not move the median. Its 95th percentile was at or above the top of the range without a recorder in every run, so there is probably a cost of a few milliseconds on the slowest frames; these short runs cannot say how large. wl-screenrec costs about 5 ms at the median at this size, whatever its settings, and matches wf-recorder only when it shrinks the picture. Why the two differ was not found.
 
-wf-recorder has no replay buffer of its own, so `gamer-replay` builds one. wf-recorder writes hardware HEVC packets into a Matroska pipe. FFmpeg copies the packets into a ring of roughly two-second files in memory. On a save, the recorder waits for the current segment to close and joins the completed files from FFmpeg's list without re-encoding. The clip duration depends on keyframe spacing. Recording continues during the save. In the original test, two saves 2 seconds apart gave files of 16.9 and 18.6 seconds, both 2400x1504 HEVC with AAC sound. Thirty seconds at this size is about 27 MB of memory.
+wf-recorder has no replay buffer of its own, so `gamer-replay` builds one. wf-recorder writes hardware HEVC packets into a Matroska pipe. FFmpeg copies the packets into a ring of roughly two-second files in memory. On a save, the recorder waits for the current segment to close. FFmpeg reads the completed files as one stream with `concatf` and copies the packets without re-encoding. The segments share a clock. Estimating a new start time for each segment could move audio timestamps backwards and abort the save. The clip duration depends on keyframe spacing. Recording continues during the save. In the original test, two saves 2 seconds apart gave files of 16.9 and 18.6 seconds, both 2400x1504 HEVC with AAC sound. Thirty seconds at this size is about 27 MB of memory.
 
 **wl-screenrec** has a replay buffer built in and was the first choice for that reason, with the picture shrunk to hide its cost. It was dropped on 2026-12-14 when the user asked for recording at the stream's own size.
 
