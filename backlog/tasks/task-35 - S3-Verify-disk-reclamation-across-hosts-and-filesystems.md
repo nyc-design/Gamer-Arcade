@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-35-storage-accounting'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-22T09:45:15Z'
+updated_date: '2026-12-22T10:02:43Z'
 labels:
   - storage
 dependencies: []
@@ -42,4 +42,6 @@ Implement the five approved safeguards in shared host test tooling. Measure host
 Imported from c658f10: Partial. `21-storage2` reclaimed a 16 MiB range on Windows and about 128 MiB per clean shutdown on both hosts.
 
 [Private trial cleanup](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#private-trial-storage-2026-12-18) reclaimed 65.71 GiB across 38 test identities. The installed agent was unaffected.
+
+The approved prevention changes are on task-35-storage-accounting at e6a9783. Code revision 8430183 updates testing/host_storage.py, testing/matrix, testing/session and testing/storage. The workflow and results are in AGENTS.md, docs/test-matrix.md, image/README.md and docs/arcade-status.md. Failed runs now retain the disk and mock data. Recovery compares all bytes before atomic replacement. Docker cleanup requires explicit opt-in and reports actual free space separately from capacity and memory. Linux returned 16,760,832 bytes on a disposable disk with identical logical content. All 128 local tests passed along with V-NOC and diff checks. Docker preview was empty and a failed wrapped command returned 7. No live cleanup or guest boots were run. Still needed: native host checks of locks, replacement, memory and actual free space across repeated boots on additional filesystems. Check real identity, cached packages and pending writes there. No new hardware use, Docker restart, paid work or PR without authorization. The branch is pushed and waiting for PR approval.
 <!-- SECTION:NOTES:END -->
