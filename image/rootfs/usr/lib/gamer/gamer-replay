@@ -39,8 +39,10 @@ def save(listing, saved):
     # The open segment can end halfway through an HEVC packet even when ffmpeg accepts the join.
     target = saved / f"replay-{time.strftime('%Y%m%d-%H%M%S')}.mp4"
     partial = saved / ".partial.mp4"
-    joined = subprocess.run(["ffmpeg", "-loglevel", "error", "-xerror", "-y", "-f", "concat", "-i", str(listing),
-                             "-c", "copy", "-tag:v", "hvc1", str(partial)])
+    # The segments share one clock. The concat demuxer estimates durations and can move audio backwards.
+    joined = subprocess.run(["ffmpeg", "-loglevel", "error", "-xerror", "-y", "-protocol_whitelist", "file,concatf",
+                             "-i", f"concatf:{listing.name}", "-c", "copy", "-tag:v", "hvc1", str(partial.absolute())],
+                            cwd=listing.parent)
     if joined.returncode != 0 or not partial.exists():
         return None
     partial.rename(target)  # a reader of the folder never sees a half-written file
@@ -57,7 +59,7 @@ def main():
     saved.mkdir(parents=True, exist_ok=True)
     ring.mkdir(parents=True, exist_ok=True)
 
-    listing = ring / "completed.ffconcat"
+    listing = ring / "completed.txt"
     segment_count = (arguments.seconds + SEGMENT_SECONDS - 1) // SEGMENT_SECONDS
     save_requested = None
 
@@ -95,7 +97,9 @@ def main():
         writer = subprocess.Popen(
             ["ffmpeg", "-loglevel", "error", "-i", "pipe:0", "-c", "copy", "-f", "segment",
              "-segment_time", str(SEGMENT_SECONDS), "-segment_wrap", str(segment_count + 3),
-             "-segment_list", str(listing), "-segment_list_type", "ffconcat", "-segment_list_size", str(segment_count),
+             # Each TS file restarts its packet counters even though the timestamps continue.
+             "-segment_format_options", "mpegts_flags=+initial_discontinuity",
+             "-segment_list", str(listing), "-segment_list_type", "flat", "-segment_list_size", str(segment_count),
              str(ring / "%03d.ts")],
             stdin=recorder.stdout)
         recorder.stdout.close()
