@@ -1,10 +1,11 @@
 ---
 id: TASK-20
 title: 'C6: Get Ryujinx past profile selection into Vulkan play'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-20-ryujinx-gameplay'
 created_date: '2026-12-19T01:12:19Z'
-updated_date: '2026-12-19T01:12:19Z'
+updated_date: '2026-12-22T07:08:19Z'
 labels:
   - compatibility
 dependencies: []
@@ -28,6 +29,12 @@ The Windows profile currently prevents a like-for-like scene comparison with the
 - [ ] #1 Get past profile selection on Windows.
 - [ ] #2 Verify actual Vulkan gameplay and both presets against the same scene on Mac.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Use the pinned Ryujinx 1.4.0 packages with isolated profiles and the same Pokémon Legends Z-A scene on both hosts. Verify profile selection and actual Vulkan gameplay on Windows, then compare movement, tint, scanlines and shader-off pictures at matched settings on the Mac. Use the normal controls and package configuration. Preserve saves and private inputs. Confirm storage, memory and hardware admission before starting each session. Keep TASK-68 separate until the prerequisite is complete.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
