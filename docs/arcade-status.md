@@ -151,6 +151,20 @@ With a 1 GiB retention limit, the active emulator and game used 2,233,011,171 by
 
 Local generated-procedure tests also exercised changed hashes, concurrent session references, low disk space, invalid upload replies and interrupted environment publication. The publication tests use simulated processes. They do not prove active-file sharing or snapshot reclamation on a Windows host.
 
+## Windows alternate conversion texture, 2026-12-22
+
+**Windows host capture to send measured 11.44 ms median and 19.01 ms p95** over 1,872 timings in seconds 30–90. The [single-texture control](#windows-with-the-main-display-clock-2026-12-21) measured 11.58 and 26.35 ms. The second texture helped when Media Foundation still held the previous input. The median remains above 10 ms. Neither recording measures controller to display.
+
+At `1def25d`, renderer trial `0031` let the producer prepare a compatible free texture without waiting for the previous tracked sample. On the renderer clock, early conversions covered all 1,442 fresh releases in seconds 30–90, up from 1,384 of 1,507. In 90 cases the previous input had not retired at producer submission. All 90 used the other texture. For those overlapping inputs, median time from VA receipt to conversion completion fell from 1.876 to 0.124 ms. Median producer submission to coded feedback fell from 17.12 to 15.64 ms in that group, but rose from 10.72 to 10.91 ms across all fresh releases. Producer submission to VA receipt still took 3.26 ms at the median. Keep the alternate for private testing only.
+
+The probe timed 6,965 of 6,982 pictures with no mismatches. All 6,984 renderer transfers reconciled, including 1,392 reuses. The decoded recording changed in 38 of 96 samples. The test kept the same restored save, display libraries, guest driver, normal pacing and 2400×1504 hardware HEVC at 60 Hz. Both loaded modules matched. The guest reported Wayland DMA-BUF and no CPU path. There were no conversion rejections or completion event warnings. The storage guard reclaimed the disk.
+
+The gameplay row was unmatched. One system copy sample overlapped the primary window. Across 49 shared seconds with only QEMU in nearby GPU samples over the whole session, the median was nearly unchanged at 12.07 versus 12.06 ms. The p95 fell from 20.62 to 16.78 ms. Only 13 shared seconds qualified in the primary window.
+
+The compiled regression failed on the pinned series through `0030` and passed with `0031`. The [worker and renderer build](https://github.com/nyc-design/Gamer-Arcade/actions/runs/50987505125) passed without publication. Only the renderer DLL changed in the verified 169-file runtime copy.
+
+A separate test enabled Zink render pass tracking (`ZINK_DEBUG=rp`) only in Hyprland. The probe exited after 35.3 seconds of warmup and sampling. The renderer rejected 53 direct conversions with `E_UNEXPECTED`. The trace reconciled 709 accepted transfers, but only one of ten decoded samples showed broad changes. Exclude the invalid run, retain the disk and leave render pass tracking at its default. The rejection does not identify which source precondition failed.
+
 ## Windows native capture and encoder controls, 2026-12-22
 
 **The [gameplay control](#windows-with-the-main-display-clock-2026-12-21) remains at 11.58 ms median from host capture to send.** The native reference measured 10.10 ms from the successful capture request to the last loopback datagram. Neither result measures controller to display. The difference does not isolate virtualization overhead or establish a hardware limit.

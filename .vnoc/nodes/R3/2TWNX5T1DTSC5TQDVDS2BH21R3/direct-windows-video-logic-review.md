@@ -108,6 +108,8 @@ The [WHPX comparison](../../../../docs/arcade-status.md#windows-gpu-queue-notifi
 - [ ] At [producer release], try the compatible alternate only if the primary is busy. Claim the destination before changing its metadata. Reuse the primary conversion settings and keep both fence signals.
 - [ ] Prefer the matching alternate on the next VA request. Keep the source, release, latest fence, dimensions and color checks. Forget borrowed slots on resize and teardown. Exercise contention and stale work in the [compiled regression].
 
+The [alternate texture trial](../../../../docs/arcade-status.md#windows-alternate-conversion-texture-2026-12-22) at `1def25d` covered all 90 overlapping inputs in the renderer window. The tracked sample owns the texture until retirement. A feedback event alone cannot authorize a new write.
+
 [VA reservation]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-prepare-busy-video-alternate.patch#L65
 [producer release]: ../../../../hosts/windows/runtime-build/patches/virglrenderer/0031-prepare-busy-video-alternate.patch#L38
 [compiled regression]: ../../../../hosts/windows/runtime-build/test-direct-video.py#L327
