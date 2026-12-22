@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T05:28:44Z'
+updated_date: '2026-12-22T05:51:12Z'
 labels:
   - release
 dependencies: []
@@ -98,6 +98,8 @@ Use the existing Windows display control and change only the compositor command 
 Run a native benchmark on the same Windows PC without the image, as requested. Verify the GPU, resolution, HEVC settings and timing endpoints. Prefer an existing native loopback path if it can run without changing drivers or capturing private desktop content. Otherwise measure hardware capture work, GPU-only conversion, Media Foundation and local send together from a controlled GPU source. Compare equivalent stages on one clock per run, and explicitly separate a hardware baseline from attribution of any VM overhead.
 
 Use the native gameplay replay to compare the transform’s effective low-latency setting and encoder effort at fixed resolution, pacing, hardware and requested bitrate. Check the negotiated rate, delivered bytes, decoded quality and frame timings before selecting any live candidate. Preserve all GPU waits, the normal stream and publication gate.
+
+Use only retained traces first. Identify each complete guest VA transaction by import, three GPU submissions, conversion wait and coded-output wait. Match the guest probe by same-clock containment, not log order. Test uniqueness of renderer candidates by elapsed-time bounds over complete bursts. Reject ambiguous matches, gaps or reordered submissions. Only change software if the results identify a removable wait without bypassing a fence.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
