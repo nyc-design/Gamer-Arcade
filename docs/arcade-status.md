@@ -4,6 +4,14 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Eden station gameplay, 2026-12-22
+
+**E10 and C1.** The official Eden `3726c5790d` GCC build restored a Pokémon Legends Z-A station save in a fresh profile on Vulkan on both the M4 Mac and Windows desktop. On the Mac, the player resumed from an autosave and walked to dialogue. On Windows, the player walked down the platform and made a manual save. The changed save matched its exported digest after restoration on a new boot. The player then walked from the saved position to the Talk prompt.
+
+The Windows run used `3284c98`, `21-scanline1`, the local g11 image and renderer `52fe127` with a process-local Vulkan implementation. Both Vulkan sessions passed the first-draw and loaded-library checks. Each used DMA-BUF capture and one VA-API encoder without reported fallback or journal faults. Decoded HEVC showed movement and the save confirmation. These keyboard trials did not measure performance or streamed controller input.
+
+The official OpenGL build showed the same failures on both hosts. GLSL produced a black station. SPIR-V showed vertical bands even though the Talk prompt responded on Windows. The December 22 gameplay exception extends the Mac decision to Windows only. OpenGL did not pass. Recheck the exception when the Eden pin changes.
+
 ## Streamed controllers and replays, 2026-12-22
 
 The M4 ran the `57ff2d7` guest with the `daaec07` runtime and stock Punktfunk 0.49.0 clients over loopback. The guest used hash-checked files mounted over the installed versions, not a rebuilt image. These were functional checks, not latency measurements.

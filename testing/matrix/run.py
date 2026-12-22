@@ -980,6 +980,12 @@ def main():
             case = dict(data, candidate=CANDIDATE, date_utc=datetime.now(timezone.utc).date().isoformat(), host_id=host,
                         host_os=platform.system(), host_arch=platform.machine(), lane=selected)
             name = case['fixture_id']
+            # E10 accepts Vulkan only on these hosts. Keep the failed OpenGL path visible without launching it.
+            if selected == 'gamer' and (MAC or WINDOWS) and name == 'eden' and case['requested_api'] == 'opengl':
+                case.update(status='BLOCKED', notes='E10: Eden 3726c5790d renders a black or banded station on OpenGL', seconds=0)
+                report(case, output)
+                readiness['blocked'] += 1
+                continue
             errors = []
             if selected == 'native':
                 if name != 'dolphin' or case['mode'] != 'local' or case['preset'] != 'plain':

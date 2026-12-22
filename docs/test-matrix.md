@@ -153,7 +153,7 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E07 | DeSmuME | Use the same DS scene and check both screens. |
 | E08 | Azahar | Check both 3DS screens during movement. |
 | E09 | Citra | Use the same 3DS scene. Do not count Azahar as Citra. |
-| E10 | Eden | Use the SHA-256 pinned `3726c5790d` standard GCC AppImage for each guest architecture. Play Pokémon Legends Z-A, save and resume in a fresh session. Keep v0.2.1 measurements separate. Use official releases only. Do not start a cold build, rewrite shaders or bypass hardware admission. See C1 and G2 separately. |
+| E10 | Eden | Use the SHA-256 pinned `3726c5790d` standard GCC AppImage for each guest architecture. Play Pokémon Legends Z-A, save and resume in a fresh session. On Mac and Windows, require Vulkan for gameplay. The runner records [OpenGL as blocked](arcade-status.md#eden-station-gameplay-2026-12-22) without launching it or failing the run for that exclusion alone. Keep v0.2.1 measurements separate. Use official releases only. Do not start a cold build, rewrite shaders or bypass hardware admission. See C1 and G2 separately. |
 | E11 | Ryubing / Ryujinx | Use the same Switch scene. Track each available build separately. |
 | E12 | DuckStation | Play a PS1 scene with visible motion. |
 | E13 | PCSX2 / ARMSX2 | Use the same PS2 save. Separate the x86-64 and arm64 implementations. |

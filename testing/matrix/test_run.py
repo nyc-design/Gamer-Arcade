@@ -39,10 +39,10 @@ class MatrixTests(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
               patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'PROBE', Path(__file__)),
               patch.object(run, 'STATE', Path(directory) / 'state'), patch.object(run, 'connect'),
-              patch.object(run, 'preflight', return_value=([], {'eden': ({}, [])})),
+              patch.object(run, 'preflight', return_value=([], {'cemu': ({}, [])})),
               patch.object(run, 'storage_ready', side_effect=[True, False]), patch.object(run, 'run_case') as launch,
               patch.object(run, 'report') as report, patch('sys.stdout', new_callable=io.StringIO),
-              patch.object(sys, 'argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'eden'])):
+              patch.object(sys, 'argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'cemu'])):
             launch.side_effect = lambda case, session: case.update(status='PASS')
             self.assertEqual(run.main(), 1)
             launch.assert_called_once()
@@ -325,14 +325,38 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(list(run.select_cases('fast', run.FAST, {(first['pair_id'], 1)})), cases[1:])
         self.assertEqual({case['requested_api'] for case in cases if case['fixture_id'] == 'eden'}, {'vulkan'})
 
+    def test_eden_opengl_exception_is_limited_to_mac_and_windows(self):
+        for mac, windows in ((True, False), (False, True), (False, False)):
+            with (self.subTest(mac=mac, windows=windows), tempfile.TemporaryDirectory() as directory,
+                  patch.object(run, 'MAC', mac), patch.object(run, 'WINDOWS', windows),
+                  patch.object(run, 'BUILD', Path(directory)), patch.object(run, 'ROOT', Path(directory)),
+                  patch.object(run, 'PROBE', Path(__file__)), patch.object(run, 'STATE', Path(directory) / 'state'),
+                  patch.object(run, 'preflight', return_value=([], {'eden': ({}, [])})),
+                  patch.object(run, 'connect'), patch.object(run, 'storage_ready', return_value=True),
+                  patch.object(run, 'run_case') as launch, patch('sys.stdout', new_callable=io.StringIO),
+                  patch.object(sys, 'argv', ['run.py', 'check', '--lane', 'gamer', '--only', 'eden'])):
+                self.assertEqual(run.main(), 0)
+                with next(Path(directory).rglob('*.csv')).open() as stream:
+                    rows = {row['requested_api']: row for row in csv.DictReader(stream)}
+                self.assertEqual(rows['vulkan']['status'], 'UNMATCHED')
+                self.assertEqual(rows['opengl']['status'], 'BLOCKED' if mac or windows else 'UNMATCHED')
+                if mac or windows:
+                    self.assertIn('E10', rows['opengl']['notes'])
+                launch.assert_not_called()
+                sys.argv[1] = 'full'
+                launch.side_effect = lambda case, session: case.update(status='PASS', notes='mock launch')
+                self.assertEqual(run.main(), 1)  # Missing presets still block the shaded Vulkan samples.
+                self.assertEqual([call.args[0]['requested_api'] for call in launch.call_args_list],
+                                 ['vulkan'] if mac or windows else ['vulkan', 'opengl'])
+
     def test_scanline_requires_the_staged_preset_and_shader(self):
         with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'BUILD', Path(directory)),
               patch.object(run, 'ROOT', Path(directory)), patch.object(run, 'PROBE', Path(__file__)),
-              patch.object(run, 'preflight', return_value=([], {'eden': ({}, [])})),
+              patch.object(run, 'preflight', return_value=([], {'cemu': ({}, [])})),
               patch.object(run, 'connect'), patch.object(run, 'storage_ready', return_value=True),
               patch.object(run, 'STATE', Path(directory) / 'state'), patch.object(run, 'run_case') as launch,
               patch('sys.stdout', new_callable=io.StringIO),
-              patch('sys.argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'eden'])):
+              patch('sys.argv', ['run.py', 'full', '--lane', 'gamer', '--only', 'cemu'])):
             folder = run.ROOT / 'presets'
             folder.mkdir()
             for asset in (run.SOURCE / 'shader-common/presets').glob('gamer-scanline.*'):
