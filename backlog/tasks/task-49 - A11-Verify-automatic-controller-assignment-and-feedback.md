@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-49-controller-feedback'
 created_date: '2026-12-19T01:12:44Z'
-updated_date: '2026-12-22T03:47:07Z'
+updated_date: '2026-12-22T03:48:25Z'
 labels:
   - session
 dependencies: []
@@ -29,6 +29,12 @@ Correct broker events do not guarantee that the application opened the intended 
 - [ ] #1 Verify automatic assignment, analog movement, remapping, rumble, multiple clients and DualSense.
 - [ ] #2 Record gyro and touchpad limitations explicitly.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Inspect the shared broker and existing client controls. Reproduce and repair stuck analog state and lost feedback on reconnect. Test two same-model sources, held controls, live remapping, reconnect and rumble in the M4 guest. Distinguish game response from broker events and virtual pads from hardware. Verify the supported DualSense, motion and touch paths without changing Punktfunk.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
