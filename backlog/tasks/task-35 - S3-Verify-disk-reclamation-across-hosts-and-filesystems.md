@@ -1,10 +1,11 @@
 ---
 id: TASK-35
 title: 'S3: Verify disk reclamation across hosts and filesystems'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-35-storage-accounting'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-19T01:12:32Z'
+updated_date: '2026-12-22T09:43:27Z'
 labels:
   - storage
 dependencies: []
