@@ -59,7 +59,9 @@ def write_mapping(broker, mapping):
 def make_source():
     return UInput({ecodes.EV_KEY: [ecodes.BTN_SOUTH, ecodes.BTN_EAST, ecodes.BTN_MODE, ecodes.BTN_TR],
                    ecodes.EV_ABS: [(axis, evdev.AbsInfo(0, -32768, 32767, 0, 0, 0))
-                                   for axis in (ecodes.ABS_X, ecodes.ABS_Y)]},
+                                   for axis in (ecodes.ABS_X, ecodes.ABS_Y)] + [
+                                       (ecodes.ABS_Z, evdev.AbsInfo(0, 0, 255, 0, 0, 0)),
+                                       (ecodes.ABS_HAT0X, evdev.AbsInfo(0, -1, 1, 0, 0, 0))]},
                   name="Test source pad", vendor=0x045E, product=0x028E)
 
 
@@ -146,21 +148,46 @@ def main():
         check("the modifier alone reaches the game as a press",
               events == [(ecodes.BTN_MODE, 1), (ecodes.BTN_MODE, 0)], str(events))
 
-        source.write(ecodes.EV_KEY, ecodes.BTN_TR, 1)
+        source.write(ecodes.EV_ABS, ecodes.ABS_X, 16000)
+        source.write(ecodes.EV_ABS, ecodes.ABS_Z, 192)
+        source.write(ecodes.EV_ABS, ecodes.ABS_HAT0X, -1)
         source.syn()
         time.sleep(0.1)
-        source.close()
-        events = [event[1:3] for event in collect([test_pad], 1.0)]
+        check("a partial stick and trigger press reach the game",
+              test_pad.absinfo(ecodes.ABS_X).value == 16000 and test_pad.absinfo(ecodes.ABS_Z).value == 192)
+        write_mapping(broker, {"axes": {"ABS_X": "ABS_Y", "ABS_Y": "ABS_X"}})
+        check("a held stick moves to its new axis without another input event",
+              test_pad.absinfo(ecodes.ABS_X).value == 0 and test_pad.absinfo(ecodes.ABS_Y).value == 16000)
+        with make_source() as second:
+            time.sleep(1.2)
+            peer = next(device for device in broker_devices()
+                        if device.name == test_pad.name and device.path != test_pad.path)
+            second.write(ecodes.EV_ABS, ecodes.ABS_X, -12000)
+            second.syn()
+            source.write(ecodes.EV_KEY, ecodes.BTN_TR, 1)
+            source.syn()
+            time.sleep(0.1)
+            check("identical pads have independent analog input",
+                  test_pad.absinfo(ecodes.ABS_Y).value == 16000 and peer.absinfo(ecodes.ABS_Y).value == -12000)
+            source.close()
+            events = [event[1:3] for event in collect([test_pad], 1.0)]
+            check("disconnect centers only the departing pad",
+                  all(test_pad.absinfo(axis).value == 0 for axis in
+                      (ecodes.ABS_X, ecodes.ABS_Y, ecodes.ABS_Z, ecodes.ABS_HAT0X))
+                  and peer.absinfo(ecodes.ABS_Y).value == -12000)
+            peer.close()
         check("a held button is released when the source goes away", events[-1:] == [(ecodes.BTN_TR, 0)], str(events))
         source = make_source()
         time.sleep(1.2)
         press(source, ecodes.BTN_TR)
         events = [event[1:3] for event in collect([test_pad], 0.3)]
         check("a source that comes back feeds the same pad", (ecodes.BTN_TR, 1) in events)
-        check("no second pad was made", len([d for d in broker_devices() if d.name == "Test source pad"]) == 1)
+        check("reconnecting does not create a third pad", len([d for d in broker_devices() if d.name == "Test source pad"]) == 2)
 
         if client_pad:
-            client = next((device for device in broker_devices() if "X-Box" in device.name), None)
+            write_mapping(broker, {"buttons": {"BTN_SOUTH": "BTN_EAST", "BTN_EAST": "KEY_F5"}})
+            client = next((device for device in broker_devices() if device.name != test_pad.name
+                           and ecodes.BTN_GAMEPAD in device.capabilities().get(ecodes.EV_KEY, [])), None)
             check("the broker presents a pad for the client's pad", client is not None)
             if client:
                 codes = {event[1] for event in collect([client, keyboard], 4)}

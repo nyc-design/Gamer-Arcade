@@ -63,14 +63,22 @@ class Mapping:
 class Pad:
     """One pad a game sees, and the Punktfunk pad that currently feeds it (source, or None)."""
 
-    def __init__(self, source):
+    def __init__(self, source, identity):
         self.output = UInput.from_device(
             source, filtered_types=(ecodes.EV_SYN,), name=source.name, phys=BROKER_MARK,
             vendor=source.info.vendor, product=source.info.product,
             version=source.info.version, bustype=source.info.bustype, max_effects=16)
         self.source = None
-        self.identity = (source.name, source.info.vendor, source.info.product)
-        self.pressed = set()          # (is_key, code) the broker is holding down for the game
+        self.identity = identity
+        self.pressed = {}  # Each source button owns its target until release.
+        self.neutral = {}
+        for axis, info in source.capabilities().get(ecodes.EV_ABS, []):
+            # Unsigned sticks rest at the midpoint. Triggers rest at the minimum.
+            if axis in (ecodes.ABS_X, ecodes.ABS_Y, ecodes.ABS_RX, ecodes.ABS_RY):
+                self.neutral[axis] = (info.min + info.max + 1) // 2
+            else:
+                self.neutral[axis] = max(0, info.min)
+        self.rumble = {}  # The game keeps its effects when the source disappears.
         self.effect_ids = {}          # the game's rumble effect id -> the id on the source pad
         self.modifier_held = False
         self.modifier_used = False
@@ -100,26 +108,35 @@ class Broker:
         except (ValueError, AttributeError, TypeError) as error:
             print(f"keeping the previous mapping; {self.config_path} is not usable: {error}", flush=True)
             return
-        # Let go of everything first: a button held across the change would otherwise stay down
-        # under its old meaning.
+        self.mapping = mapping
         for pad in self.pads:
             self.release_all(pad)
-        self.mapping = mapping
+            self.sync_axes(pad)
         print(f"mapping loaded: {len(mapping.buttons)} buttons, {len(mapping.axes)} axes, "
               f"{len(mapping.hotkeys)} hotkeys", flush=True)
 
     def release_all(self, pad):
-        for is_key, code in pad.pressed:
-            self.emit(pad, is_key, code, 0)
-        pad.pressed.clear()
+        for button in list(pad.pressed):
+            self.forward(pad, button, 0)
         pad.modifier_held = pad.modifier_used = False
-        pad.output.syn()
         self.keyboard.syn()
 
-    def emit(self, pad, is_key, code, value):
-        (self.keyboard if is_key else pad.output).write(ecodes.EV_KEY, code, value)
-        if is_key:
-            self.keyboard.syn()
+    def sync_axes(self, pad):
+        """Refresh the axes of pad after a mapping change, connection or disconnect."""
+        # A held stick sends no new event after a remap. Reset old targets in the same report.
+        values = pad.neutral.copy()
+        if pad.source is not None:
+            try:
+                for axis, neutral in pad.neutral.items():
+                    value = pad.source.absinfo(axis).value
+                    if value != neutral:
+                        values[self.mapping.axes.get(axis, axis)] = value
+            except OSError:
+                self.detach(pad)
+                return
+        for axis, value in values.items():
+            pad.output.write(ecodes.EV_ABS, axis, value)
+        pad.output.syn()
 
     # --- pads coming and going -----------------------------------------------------------------
     def scan(self):
@@ -147,18 +164,18 @@ class Broker:
         # Games run as another user. Without access they do not list the source as a second pad.
         os.chmod(source.path, 0o600)
         subprocess.run(["setfacl", "-b", source.path], check=False)
-        # A pad that comes back takes the place it left, so the game keeps the same pad.
-        identity = (source.name, source.info.vendor, source.info.product)
+        # Identical pads without a unique ID take the first vacant slot of the same model.
+        identity = (source.name, source.info.vendor, source.info.product, source.uniq)
         pad = next((p for p in self.pads if p.source is None and p.identity == identity), None)
         if pad is None:
-            pad = Pad(source)
+            pad = Pad(source, identity)
             self.pads.append(pad)
             self.selector.register(pad.output.fd, selectors.EVENT_READ, (self.from_game, pad))
         pad.source = source
-        pad.effect_ids.clear()
         self.selector.register(source.fd, selectors.EVENT_READ, (self.from_source, pad))
         print(f"pad {self.pads.index(pad)}: {source.name} at {source.path} -> {pad.output.device.path}",
               flush=True)
+        self.sync_axes(pad)
 
     def detach(self, pad):
         print(f"pad {self.pads.index(pad)}: source gone; the game's pad stays", flush=True)
@@ -168,7 +185,11 @@ class Broker:
         except OSError:
             pass
         pad.source = None
+        pad.effect_ids.clear()
+        # A fast reconnect can reuse the old event path before the next directory scan.
+        self.seen_directory_change = None
         self.release_all(pad)
+        self.sync_axes(pad)
 
     # --- events from Punktfunk's pad to the game -------------------------------------------------
     def from_source(self, pad):
@@ -199,7 +220,7 @@ class Broker:
                     pad.output.syn()
                     self.forward(pad, code, 0)
             return
-        if pad.modifier_held and code in mapping.hotkeys:
+        if pad.modifier_held and code in mapping.hotkeys and code not in pad.pressed:
             pad.modifier_used = True
             if value == 1:
                 self.act(*mapping.hotkeys[code])
@@ -207,14 +228,27 @@ class Broker:
         self.forward(pad, code, value)
 
     def forward(self, pad, code, value):
-        is_key, target = self.mapping.buttons.get(code, (False, code))
         if value == 1:
-            pad.pressed.add((is_key, target))
-        elif value == 0:
-            pad.pressed.discard((is_key, target))
-        self.emit(pad, is_key, target, value)
+            target = self.mapping.buttons.get(code, (False, code))
+        elif code in pad.pressed:
+            target = pad.pressed[code]
+            if value == 0:
+                del pad.pressed[code]
+        else:
+            return
+        is_key, target_code = target
+        # All pads share the keyboard, but each gamepad has its own buttons.
+        owners = self.pads if is_key else (pad,)
+        held = any(target in owner.pressed.values() for owner in owners)
+        if value == 1:
+            pad.pressed[code] = target
+        if not held or value == 2:
+            (self.keyboard if is_key else pad.output).write(ecodes.EV_KEY, target_code, value)
+            if is_key:
+                self.keyboard.syn()
 
     def act(self, keys, command):
+        keys = [key for key in keys if not any((True, key) in pad.pressed.values() for pad in self.pads)]
         for key in keys:
             self.keyboard.write(ecodes.EV_KEY, key, 1)
         self.keyboard.syn()
@@ -237,9 +271,15 @@ class Broker:
             if event.type == ecodes.EV_UINPUT and event.code == ecodes.UI_FF_UPLOAD:
                 upload = pad.output.begin_upload(event.value)
                 upload.retval = self.upload_to_source(pad, upload.effect)
+                if upload.retval == 0:
+                    if upload.effect.type == ecodes.FF_RUMBLE:
+                        pad.rumble[upload.effect.id] = evdev.ff.Effect.from_buffer_copy(upload.effect)
+                    else:
+                        pad.rumble.pop(upload.effect.id, None)
                 pad.output.end_upload(upload)
             elif event.type == ecodes.EV_UINPUT and event.code == ecodes.UI_FF_ERASE:
                 erase = pad.output.begin_erase(event.value)
+                pad.rumble.pop(erase.effect_id, None)
                 source_id = pad.effect_ids.pop(erase.effect_id, None)
                 if pad.source and source_id is not None:
                     try:
@@ -249,6 +289,9 @@ class Broker:
                 erase.retval = 0
                 pad.output.end_erase(erase)
             elif event.type == ecodes.EV_FF and pad.source:
+                # A reconnect invalidates source IDs. Restore an effect only on a new play request.
+                if event.value > 0 and event.code not in pad.effect_ids and event.code in pad.rumble:
+                    self.upload_to_source(pad, pad.rumble[event.code])
                 # Codes from FF_GAIN up are settings, not effect ids, and pass unchanged.
                 code = event.code if event.code >= ecodes.FF_GAIN else pad.effect_ids.get(event.code)
                 if code is not None:

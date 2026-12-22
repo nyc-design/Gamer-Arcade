@@ -44,7 +44,11 @@ Punktfunk gives each client's controller to the guest as a virtual Xbox 360 pad 
 
 A game can open the source before the broker changes its permissions. Revoking access later does not close that handle. The image's [udev rule](../image/rootfs/etc/udev/rules.d/71-gamer-pad-broker.rules) restricts both `event*` and `js*` for virtual input devices with the gamepad button. The broker marks its own devices with `gamer-pad-broker` so they remain readable. A stopped broker leaves those source pads unavailable to games. The rule does not target physical input devices.
 
-RetroArch read the broker's pad in the Mac guest. Two simultaneous clients and DualSense remain untested. The broker does not pass on gyro or touchpad data yet.
+RetroArch read the broker's pad in the Mac guest. The broker uses the Linux input device's `uniq` value when available to distinguish controllers of the same model. The direct virtual Xbox pads in Punktfunk 0.49.0 have no unique ID. If two identical anonymous controllers both disconnect, the broker assigns the first vacant matching slot to the first one back. It cannot infer the original player order.
+
+Disconnecting centers that pad's sticks and releases its triggers, directional pad and buttons. A live axis change reads the current stick position without waiting for movement. A game can request a previously uploaded rumble effect again after reconnect. Reconnecting alone does not play the effect.
+
+Punktfunk 0.49.0 has a separate DualSense HID path. The broker handles gamepad button and axis events, not the separate motion sensor or touchpad devices. The broker cannot remap gyro or touchpad gestures. Neither raw HID access by a particular game nor feedback on a physical DualSense follows from an Xbox pad test. Two simultaneous streamed clients and DualSense still need live verification.
 
 ## Screenshots and the replay buffer
 
