@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-49-controller-feedback'
 created_date: '2026-12-19T01:12:42Z'
-updated_date: '2026-12-22T03:48:26Z'
+updated_date: '2026-12-22T04:12:34Z'
 labels:
   - session
 dependencies: []
@@ -39,4 +39,6 @@ Reuse TASK-49 controller verification and existing native-size recorder evidence
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. Pad checks and short recorder checks passed.
+
+December 22, 2026. The TASK-49 branch at 1fbb6f7 covers recovery of rumble effects on a new source, including retry and erase in a device-mocked test. This does not demonstrate reception by a real client. Still required: verify the built images, observe client feedback and check open file counts for the native-size recorder and Punktfunk over a sustained guest stream. The M4 preflight found no test Redis. No live stream was started.
 <!-- SECTION:NOTES:END -->
