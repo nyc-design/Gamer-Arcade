@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T05:51:12Z'
+updated_date: '2026-12-22T05:59:32Z'
 labels:
   - release
 dependencies: []
@@ -100,6 +100,8 @@ Run a native benchmark on the same Windows PC without the image, as requested. V
 Use the native gameplay replay to compare the transform’s effective low-latency setting and encoder effort at fixed resolution, pacing, hardware and requested bitrate. Check the negotiated rate, delivered bytes, decoded quality and frame timings before selecting any live candidate. Preserve all GPU waits, the normal stream and publication gate.
 
 Use only retained traces first. Identify each complete guest VA transaction by import, three GPU submissions, conversion wait and coded-output wait. Match the guest probe by same-clock containment, not log order. Test uniqueness of renderer candidates by elapsed-time bounds over complete bursts. Reject ambiguous matches, gaps or reordered submissions. Only change software if the results identify a removable wait without bypassing a fence.
+
+In the control, 116 of 123 fresh misses of early conversion arrived before retirement of the preceding input on the same slot. Test one compatible alternate from the existing codec pool only in the isolated early-video trial. Claim atomically and never wait on or overwrite a busy texture. Keep all checks, signals, sampler retirement and the normal conversion fallback. Require compiled failure and ownership regressions, then compare missed releases and player-visible latency on the unchanged guest when storage admission permits.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
