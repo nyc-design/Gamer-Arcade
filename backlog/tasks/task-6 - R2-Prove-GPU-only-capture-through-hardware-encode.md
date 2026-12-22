@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T05:12:03Z'
+updated_date: '2026-12-22T05:28:44Z'
 labels:
   - release
 dependencies: []
@@ -220,6 +220,8 @@ December 22: An offline comparison of the existing 145-picture 2400×1504 HEVC s
 December 22: Ran the requested native control on the same Windows Radeon without a guest or QEMU. Three checked 96 s Windows Graphics Capture runs replayed 48 moving gameplay pictures in a dedicated native D3D11 window. The same adapter and hardware Media Foundation HEVC settings were used at 2400×1504 and 60 Hz. Capture means entry to the successful frame acquisition call. Send means the last UDP loopback send for the coded picture. Future Windows presentation timestamps were not used. In seconds 30–90, 3,535 / 3,556 / 3,540 pictures gave medians of 9.8359 / 10.0965 / 10.2495 ms and inclusive p95 of 17.2942 / 17.5156 / 17.6402 ms. The median of medians was 10.10 ms. All native runs verified hardware textures, GPU fences, output timestamps, payload receipt, decoded motion and process exits. The native transform input-to-notification median was 6.08 ms. The prior VM renderer worker dequeue-to-notification median was 6.35 ms. These stages are similar, not identical. Native replay without live game rendering or Punktfunk and a different capture timestamp cannot quantify VM overhead by subtraction. Native capture to coded bytes was 9.18 ms. The 11.58 ms guest control is not proven to be a hardware limit. No production or release changes.
 
 December 22: the same-PC direct GPU replay ruled out quick encoder changes. With balanced effort, a verified low-latency Boolean and a separate explicit 17,326,000 bit/s setting each produced the control’s exact 145-picture clip. Neither shortened the path materially. Effort zero also saved less than 0.2 ms and reduced synthetic fidelity. The combined zero-effort and low-latency run had another GPU user. A one-frame rate-control buffer still sent about 42 Mbit/s and did not reduce the median. Keep current settings. An explicit video-encoder texture bind initially appeared faster, but the matched 96 s replay showed just 0.013 ms difference across 3,601 pictures with allocation excluded. All 5,760 inputs returned, with the same 145-picture clip hash. Discard the earlier pairing whose timing serializer failed. No control was rerun in a guest and no production setting changed.
+
+December 22: draft PR 85 at 6e570d1 includes main 53a6e2d. Updated docs/arcade-status.md, AGENTS.md and the direct video logic note. The Windows runtime worker and build passed run 50980588560, publication skipped. V-NOC and diff checks passed. On 1,384 fresh renderer releases, producer submission to VA took 3.07 ms median and 6.00 ms within the slowest 5% by time to feedback. Hardware input acceptance to notification took 6.04 and 6.47 ms respectively. The probe records no shared renderer identifier and reconstructed send times are not always ordered, so matching pictures by position cannot prove where the delay occurred. Keep the 11.58 ms guest control. No trial services remain. The sub-10 ms and single-clock controller-to-display gates remain open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
