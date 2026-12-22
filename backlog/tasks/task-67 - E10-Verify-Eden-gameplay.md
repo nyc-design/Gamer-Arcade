@@ -1,21 +1,28 @@
 ---
 id: TASK-67
 title: 'E10: Verify Eden gameplay'
-status: In Progress
+status: In Review
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-22T09:04:45Z'
+updated_date: '2026-12-22T09:07:35Z'
 labels:
   - workload
 dependencies:
   - TASK-1
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L134
+  - https://github.com/nyc-design/Gamer-Arcade/pull/98
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/main/docs/test-matrix.md#workloads
+modified_files:
+  - AGENTS.md
+  - docs/test-matrix.md
+  - docs/arcade-status.md
+  - testing/matrix/run.py
+  - testing/matrix/test_run.py
 ordinal: 67000
 ---
 
@@ -29,7 +36,7 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Verify movement, a real save and fresh-session reload in the pinned official Eden build on Vulkan on Mac and Windows without bundled-library workarounds. Record OpenGL as blocked under the December 22 exception, not as a pass.
+- [x] #1 Verify movement, a real save and fresh-session reload in the pinned official Eden build on Vulkan on Mac and Windows without bundled-library workarounds. Record OpenGL as blocked under the December 22 exception, not as a pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,6 +67,8 @@ TASK-46 recovered 134.51 GiB on Windows. The last reading was 150.23 GiB free an
 December 22, 2026. Windows Vulkan passed manual save and fresh reload on pinned 3726c5790d with 3284c98 procedures, g11 guest, 52fe127 renderer and a process-local Vulkan implementation. The player walked down the platform and made a new 3,093,124-byte in-game save. The transferred digest changed and matched on export and restore. A fresh boot and random profile returned to the new position and the player walked farther to a Talk prompt. Decoded HEVC showed movement and the save confirmation in the first session. Both sessions passed first draw, loaded module and Venus checks. Each had one VA-API open, DMA-BUF capture and no reported fallback or journal faults. No new VM disk. These were guest keyboard checks, not performance tests. Windows OpenGL remains required. No production change.
 
 December 22, 2026. Windows OpenGL is still blocked. With the same new save and matched hardware, the default GLSL path was black before and after the forward input. In a separate clean profile Eden logged OpenGL_SPIRV with asynchronous GPU emulation disabled. The Talk prompt responded at the expected location, but the station was replaced by vertical bands. Both trials passed the first-draw test and mapped the expected guest GLX, Gallium and Venus hashes. Both used Zink and a hardware stream with no journal fault. The ten source commits from the pin to 8bc5628 do not change GL shader generation or specialization. The Mac exception does not cover Windows. No custom shader changes or unapproved builds. Windows is released with no trial processes, listeners, snapshots or pending commands.
+
+The December 22 user decision supersedes the earlier Windows OpenGL requirement. At 3c4927f the new Mac and Windows regression passed after failing on the original runner. All 51 matrix tests, V-NOC and diff checks passed locally. The procedure digest is unchanged.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -83,3 +92,9 @@ May I reserve the Windows desktop for Eden and the Windows portion of TASK-20? I
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The pinned official 3726c5790d build passed Vulkan gameplay, save and fresh-profile restoration on the M4 Mac and Windows desktop. The Mac restored a game autosave. Windows restored a changed manual save and reached the Talk prompt after walking. Under the user-approved exception, PR #98 records OpenGL as blocked on both hosts without launching it. GLSL remains black and SPIR-V remains banded. This is not a dual-API or performance pass. No emulator patch or bundled-library workaround shipped.
+<!-- SECTION:FINAL_SUMMARY:END -->
