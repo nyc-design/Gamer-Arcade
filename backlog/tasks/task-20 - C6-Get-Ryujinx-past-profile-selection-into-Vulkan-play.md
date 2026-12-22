@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-20-ryujinx-gameplay'
 created_date: '2026-12-19T01:12:19Z'
-updated_date: '2026-12-22T07:09:29Z'
+updated_date: '2026-12-22T07:47:20Z'
 labels:
   - compatibility
 dependencies: []
@@ -40,6 +40,8 @@ Use the pinned Ryujinx 1.4.0 packages with isolated profiles and the same Pokém
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Open. Ryujinx acknowledged both presets on Mac but not on Windows.
+
+December 22, 2026. Windows tested the pinned 1.4.0 x64 AppImage on 3284c98 with the existing g11 and 52fe127 hardware candidate. A fresh profile reached the game language selector without an emulator account prompt. Two guest Z presses advanced to character selection. Loading was still visible 36 seconds after window creation. The game appeared by 87 seconds. The older 53-second result does not distinguish a slow launch from a profile blocker. The hardware stream used DMA-BUF and VA-API with no reported fallback or journal fault. This does not establish gameplay, a selected device or shader placement. No production change yet.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
