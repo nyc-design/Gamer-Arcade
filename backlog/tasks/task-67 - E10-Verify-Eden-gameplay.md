@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-22T07:08:20Z'
+updated_date: '2026-12-22T07:09:29Z'
 labels:
   - workload
 dependencies:
@@ -65,6 +65,15 @@ created: 2026-12-19T04:33:54Z
 ---
 
 Can I close the Claude desktop app normally to free memory for the Windows Eden test, or should I wait for you to free memory?
+
+---
+
+author: @task-67-eden-windows
+created: 2026-12-22T07:09:29Z
+
+---
+
+May I reserve the Windows desktop for Eden and the Windows portion of TASK-20? I will check available disk and memory first and will not start benchmarks.
 
 ---
 <!-- COMMENTS:END -->
