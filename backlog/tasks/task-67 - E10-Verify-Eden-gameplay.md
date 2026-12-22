@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-67-eden-windows'
 created_date: '2026-12-19T01:13:01Z'
-updated_date: '2026-12-22T08:21:00Z'
+updated_date: '2026-12-22T09:04:45Z'
 labels:
   - workload
 dependencies:
@@ -29,7 +29,7 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Meet C1 on both APIs without bundled-library workarounds.
+- [ ] #1 Verify movement, a real save and fresh-session reload in the pinned official Eden build on Vulkan on Mac and Windows without bundled-library workarounds. Record OpenGL as blocked under the December 22 exception, not as a pass.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -38,6 +38,8 @@ Apply R4 and the applicable API and performance checks to this workload. Share m
 Run the Windows portion of E10 using the official pinned 3726c5790d build. Retain the original station save. Use the newly passing desktop graphics path and verify loaded libraries and hardware gates before playing. Check actual station motion and controls in the guest and decoded stream, a real save and an independent session reload. Reuse the existing Vulkan baseline. Do not resume Mac or private compiler work. The user chose Vulkan for now; the dual-API criterion stays open.
 
 The user resumed Windows Eden after TASK-4. Check the pinned official build with the verified first-draw and Layer fixes. Distinguish Windows OpenGL from the Mac exception. Reuse matching TASK-6 Vulkan evidence and test only missing gameplay, save and fresh reload checks. Retain original saves. No cold build, shader rewrite or unsupported installer.
+
+December 22, 2026: The user extended the Mac exception to Windows and authorized merge and closure. Keep the pinned Eden OpenGL rows visible as blocked without launching them or requiring them for acceptance on those two hosts. Preserve Vulkan checks, Linux and other applications. Test the runner and record the decision in the matrix and evidence log.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
