@@ -1,11 +1,11 @@
 ---
 id: TASK-6
 title: 'R2: Prove GPU-only capture through hardware encode'
-status: In Review
+status: Done
 assignee:
   - '@task-6-windows-frame-transfer'
 created_date: '2026-12-19T01:12:07Z'
-updated_date: '2026-12-22T06:57:03Z'
+updated_date: '2026-12-22T07:03:41Z'
 labels:
   - release
 dependencies: []
@@ -234,6 +234,8 @@ At 1def25d the compiled alternate regression failed against 0030 and passed afte
 The separate compositor render pass tracking run was invalid. The probe exited zero after 35.3 s and the renderer rejected 53 conversions. Keep the disk and the default render pass setting. All 709 accepted transfers reconciled but only 1 of 10 decoded samples changed. No latency claim. See the alternate texture section at 9049c53.
 
 On December 22, 2026 the user accepted the Windows result and ended latency tuning. Do not resume the sub-10 ms work or controller-to-display testing under TASK-6. The Windows PC is released. The separate restriction on merging PR #85 or dispatching release workflows remains in effect.
+
+On December 22, 2026 the user authorized the merge and both automatic publications. PR #85 merged into main at 3284c98. Verified the merge on origin/main and confirmed that its tree matches the tested PR head 9049c53. The push started the Mesa package workflow 50996145462 and guest image workflow 50996145411. Publication success is separate from the Windows capture proof.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -252,5 +254,5 @@ May I use the TASK-4 g11 Mesa patches together with 0012 in an isolated Windows 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-The user accepted the Windows GPU-only capture proof at 11.44 ms median from host capture to send. On 1def25d, Eden Vulkan gameplay used Wayland DMA-BUF, GPU conversion and Media Foundation hardware HEVC with unmodified Punktfunk and no AMF or CPU frame upload. All 6,984 transfers reconciled and 38 of 96 decoded samples changed. The compiled tests rejected unsupported conversions and malformed requests. The separate unsupported render pass trial logged conversion rejections rather than falling back. It was excluded from latency results. The gameplay result was unmatched and did not measure controller-to-display latency. PR #85 at 9049c53 remains unpublished and unmerged. Both CI jobs passed with publication skipped.
+PR #85 merged into main at 3284c98 after the Windows build and worker checks passed. The user accepted 11.44 ms median Windows host capture to send. At 1def25d, Eden Vulkan gameplay used Wayland DMA-BUF, GPU conversion and Media Foundation hardware HEVC with unmodified Punktfunk and no AMF or CPU frame upload. All 6,984 transfers reconciled and 38 of 96 decoded samples changed. Compiled checks rejected unsupported conversions and malformed requests. The separate invalid render pass override was excluded. The gameplay result was unmatched and did not measure controller-to-display latency. The Windows PC is released.
 <!-- SECTION:FINAL_SUMMARY:END -->
