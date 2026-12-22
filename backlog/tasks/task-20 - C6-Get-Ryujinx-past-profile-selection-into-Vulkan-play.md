@@ -1,11 +1,11 @@
 ---
 id: TASK-20
 title: 'C6: Get Ryujinx past profile selection into Vulkan play'
-status: In Review
+status: Done
 assignee:
   - '@task-20-ryujinx-gameplay'
 created_date: '2026-12-19T01:12:19Z'
-updated_date: '2026-12-22T10:29:03Z'
+updated_date: '2026-12-22T11:04:19Z'
 labels:
   - compatibility
 dependencies: []
