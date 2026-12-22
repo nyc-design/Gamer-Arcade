@@ -67,6 +67,16 @@ Direct Wayland capture uses DMA-BUF with the CPU path disabled. If an import fai
 
 Confirm the selected application renderer, the VM's actual encoder input, hardware encode activity and motion in decoded client pictures for that same run. A GPU conversion or GPU copy is not CPU staging. A hardware encoder alone does not rule out an earlier CPU upload. Neither the route nor a whole-connection frame count measures matched throughput.
 
+## Trial storage and recovery
+
+The matrix, session and storage runners print JSON measurements to standard error. Keep the log with private results. `free_delta_bytes` is positive when the host gained space. `allocation_delta_bytes` is negative when the guest disk shrank. Other programs can change the volume during a sample, so report both values. A missing final record means the run was interrupted before accounting finished. Investigate Mac free space at or below 100 GB even if the 32 GiB boot minimum passes.
+
+For a private driver use `python3 testing/host_storage.py STATE COMMAND [ARGS...]` with the real VM state directory. For the storage test against an existing guest, pass `--state-dir STATE` to `testing/storage/run.py` to measure the guest disk as well as the temporary mock volume. Use the [Docker build wrapper](../image/README.md#building) for local image and compiler trials.
+
+A failed session or `--keep` retains the disk and mock tree. Stop the trial agent and VM and resolve any remaining descriptor or snapshot through normal shutdown before recovery. Do not start another trial on that state during recovery. With explicit approval, run `python3 testing/storage/recover.py STATE` on one offline test directory. The command accepts the local mock identity and test key in matrix, session or `.trial` state, or a disposable storage fixture. It does not recover installed arcade state.
+
+Recovery needs space for a copy above the 32 GiB reserve. The command skips zero blocks and compares every logical byte before atomic replacement. It leaves pending commands, packages, saves and evidence in place. It will not reclaim nonzero data from a deleted guest file. If the allocation falls but free space does not rise, the command reports that reclamation was not verified. Check for other writers and filesystem snapshots instead of deleting more disks.
+
 ## Run the harness
 
 Use the same revision of `~/gamer-build/matrix-21` on both prepared machines. Keep image 21, the agents and the Mac runtime under `~/gamer-build/baseline-21`. Unpack the Windows release under `~/gamer-build/runtimes/gamer-runtime-windows-fec7df5`. Keep private inputs under `~/gamer-build/matrix-tree`. Do not use a live arcade or another VM during a run. The test fixture expects Redis on localhost port 6399. Check ownership before using it. Do not start, stop or repurpose a shared service without permission. The runner uses private agent state and loopback mocks on 18780 and 18791. The local probe connects to UDP `127.0.0.1:9777` so QEMU does not need inbound LAN access. For same-host probes pass `local_stream_only: true` to `boot` and use the returned address. Do not open LAN ports. This setup does not replace an installed agent.

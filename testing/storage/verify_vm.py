@@ -13,12 +13,22 @@ import tempfile
 import time
 import urllib.request
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host_storage import MIN_FREE, allocated, watch
+from storage.recover import finish_trial
+
 if platform.system() not in ('Windows', 'Darwin'):
     sys.exit('This test needs a Mac or Windows test arcade.')
 
 base = Path.home() / 'gamer-build/baseline-21'
 repository = Path(__file__).resolve().parents[2]
 windows = os.name == 'nt'
+# Keep the test state for inspection if boot or shutdown fails. Never point this script at a live state folder.
+state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
+watch(base, 'storage VM', state / 'data.img')
+print('Private test state:', state.name, flush=True)
+if shutil.disk_usage(state).free < MIN_FREE:
+    sys.exit('Need at least 32 GiB free on the guest state volume.')
 subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/build.py'], check=True, capture_output=True)
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
     check.bind(('127.0.0.1', 9777))
@@ -29,9 +39,6 @@ if windows:
     default_runtime = base.parent / 'runtimes' / manifest['targets']['windows-x86_64']['runtime']['version']
 runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', default_runtime)).resolve(strict=True)
 
-# Keep the test state for inspection if boot or shutdown fails. Never point this script at a live state folder.
-state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
-print('Private test state:', state.name, flush=True)
 parameters = state / 'parameters.json'
 parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime),
                                   'data_disk_gb': 8, 'local_stream_only': True}))
@@ -103,17 +110,9 @@ def guest(command):
                     '-i', details['identity_file'], '-p', str(details['port']), 'gamer@127.0.0.1', command], check=True, timeout=60)
 
 
-def allocated():
-    if windows:
-        import ctypes
-        from ctypes import wintypes
-        high = wintypes.DWORD()
-        low = ctypes.windll.kernel32.GetCompressedFileSizeW(str(data), ctypes.byref(high))
-        return (high.value << 32) + (low & 0xffffffff)
-    return data.stat().st_blocks * 512
-
-
 for cycle in range(3):
+    if shutil.disk_usage(state).free < MIN_FREE:
+        sys.exit('Need at least 32 GiB free for another boot.')
     if windows and cycle == 0:
         snapshots.mkdir(parents=True)
         (snapshots / 'vl.Abc123').touch()
@@ -132,10 +131,10 @@ for cycle in range(3):
             guest('echo persistent > /var/lib/gamer/keep-test; sync')
             # A newly formatted ext4 volume can still allocate metadata during the first write test.
             deadline = time.monotonic() + 30
-            previous = allocated()
+            previous = allocated(data)
             while time.monotonic() < deadline:
                 time.sleep(3)
-                current = allocated()
+                current = allocated(data)
                 if abs(current - previous) < 2**20:
                     break
                 previous = current
@@ -143,9 +142,10 @@ for cycle in range(3):
                 sys.exit('Initial disk allocation did not settle before the sample')
         else:
             guest('grep -qx persistent /var/lib/gamer/keep-test')
-        before = allocated()
+        before = allocated(data)
         guest('dd if=/dev/urandom of=/var/lib/gamer/remove-test bs=1M count=128 conv=fsync status=none')
-        written = allocated()
+        written = allocated(data)
+        free_written = shutil.disk_usage(state).free
         guest('rm /var/lib/gamer/remove-test && sync')
         if windows and cycle == 1:
             # The test owns this VM. Verify the private VM path on the target process before simulating a crash.
@@ -163,15 +163,17 @@ for cycle in range(3):
             if stopped.returncode or descriptor.exists():
                 sys.exit('Shutdown failed: ' + stopped.stdout[-300:])
             assert not list(snapshots.glob('vl.*')), 'snapshot still present'
-    after = allocated()
+    after = allocated(data)
     print('cycle', cycle, 'allocated before, written, after:', before, written, after, flush=True)
     if not crashed:
-        assert written - after > 96 * 2**20, 'trim did not reclaim the test allocation'
+        gain = shutil.disk_usage(state).free - free_written
+        print('Host free bytes gained after the write:', gain, flush=True)
+        if written - after <= 96 * 2**20 or gain <= 0:
+            sys.exit('Reclamation not verified. Check disk allocation and actual host free space.')
 
 if windows:
     worker.terminate()
     worker.wait(timeout=15)
     stop_mock()
-if not descriptor.exists():
-    shutil.rmtree(state)
+finish_trial(state, state.name if windows else None)
 print('Clean shutdown and persistence checks passed.')

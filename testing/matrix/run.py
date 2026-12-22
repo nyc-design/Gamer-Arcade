@@ -23,6 +23,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 TESTING = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TESTING))
+from host_storage import MIN_FREE, measure
 FIELDS = (TESTING / 'results.csv').read_text().strip().split(',')
 WINDOWS = sys.platform == 'win32'
 MAC = sys.platform == 'darwin'
@@ -37,7 +39,7 @@ DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['ver
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
 SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
-MIN_FREE_GIB = 32
+MIN_FREE_GIB = MIN_FREE // 2**30
 SPACE_WARNING = f'need at least {MIN_FREE_GIB} GiB free on the guest state volume'
 DOLPHIN_DIR = BUILD / 'native/Dolphin-2609b'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', DOLPHIN_DIR / 'Dolphin.app/Contents/MacOS/Dolphin' if MAC else
@@ -914,6 +916,11 @@ def report(sample, output):
 
 # OUTLINED: main
 def main():
+    with measure(STATE, 'matrix', STATE / 'data.img'):
+        return run_matrix()
+
+
+def run_matrix():
     """Run check, fast, full or timed samples and return a status suitable for unattended use."""
     # Discover the host and default test folders, select the requested scope and run the same preflight for all profiles.
     started = time.monotonic()
@@ -1017,7 +1024,8 @@ def main():
         print(f'{len(pending)} runnable samples; minimum sample time {sum(case["seconds"] for case in pending)} s. Export: {output.name}', flush=True)
     for case in [sample for sample in pending if sample['lane'] == 'native']:
         try:
-            run_case(case, {'inventory': inventory})
+            with measure(BUILD, f"native {case['pair_id']} {case['sample']}"):
+                run_case(case, {'inventory': inventory})
         except RUN_ERRORS as error:
             case.update(status='INVALID', notes=diagnostic(error))
         report(case, output)
@@ -1030,7 +1038,6 @@ def main():
     # Reuse a verified boot and probe where safe, isolate trial state and checkpoint every result so an interruption does not lose a batch.
     STATE.mkdir(mode=0o700, exist_ok=True)
     environment = dict(os.environ, PYTHONUTF8='1', NO_COLOR='1', PUNKTFUNK_CONFIG_DIR=str(STATE / 'probe'), PATH=str(UV.parent) + os.pathsep + os.environ['PATH'])
-    before = shutil.disk_usage(STATE).free
     with ExitStack() as stack:
         # Only a retry pays for the full launch deadline, not every successful case in the first pass.
         allowance = (23 if profile == 'fast' else 53) if options.resume else (20 if WINDOWS else 10)
@@ -1046,13 +1053,14 @@ def main():
                 case.update(status='BLOCKED', notes=SPACE_WARNING if session['clean'] else 'environment unavailable', seconds=0)
             else:
                 try:
-                    run_case(case, session)
+                    with measure(STATE, f"guest {case['pair_id']} {case['sample']}", STATE / 'data.img'):
+                        run_case(case, session)
                 except RUN_ERRORS as error:
                     case.update(status='INVALID', notes=diagnostic(error))
             report(case, output)
             failed |= case['status'] != 'PASS'
     # Release only resources this run started and report the export location and a nonzero exit for failed or incomplete required checks.
-    print(f'Host total: {time.monotonic() - started:.1f} s. Host space used: {(before - shutil.disk_usage(STATE).free) / 2**20:.1f} MiB. Export: {output.name}')
+    print(f'Host total: {time.monotonic() - started:.1f} s. Export: {output.name}')
     return int(failed or (STATE / 'environment.json').exists())
 
 

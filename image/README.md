@@ -38,10 +38,18 @@ The user is `gamer` (uid 1000) with passwordless sudo. In a VM, `gamer` is logge
 
 ## Building
 
+For local builds, set `DOCKER_VOLUME` to a directory on the host volume that stores Docker data. On Docker Desktop, use the volume holding the VM disk, not a path inside the VM. The wrapper records host space and checks memory even when the build fails.
+
 ```sh
-docker buildx build -f image/Dockerfile -t gamer-image:dev --load .
-bash image/build-disk.sh gamer-image:dev out/
+python3 testing/storage/build.py --volume "$DOCKER_VOLUME" run docker buildx build -f image/Dockerfile -t gamer-image:dev --load .
+python3 testing/storage/build.py --volume "$DOCKER_VOLUME" run bash image/build-disk.sh gamer-image:dev out/
 ```
+
+Use `--rm` for disposable compiler containers. If a compiler container must survive its build, label it `io.gamer.disposable=compiler` and name it `gamer-compiler-<revision>` only after arranging to export everything worth keeping. For disposable image builds replace `-t gamer-image:dev` with `--label io.gamer.disposable=image -t gamer-image:trial-<commit>` using 7 to 40 lowercase hexadecimal digits. Never opt rollback or release builds into retention.
+
+Preview with `python3 testing/storage/build.py --volume "$DOCKER_VOLUME" retire`. The preview selects only opted-in images older than seven days with one matching tag and opted-in compiler containers that exited over seven days ago. Add `--cache` only for a dedicated local `gamer-trials` docker-container builder. Build with `--builder gamer-trials` to use that builder. Shared builders are excluded. The cache filter selects individual reclaimable, unshared records unused for seven days.
+
+After reviewing the preview and confirming the builder is idle, repeat with `--apply` to remove eligible artifacts. If the host reports no gain, investigate the Docker disk rather than repeating removal. The `memory` command reports Docker capacity separately from Mac VM physical footprint, shared Windows WSL working set or Linux daemon resident memory. These measurements are not interchangeable. Never change the memory limit or restart Docker as a cleanup step.
 
 Compiling Mesa takes about an hour, so the image build does not do it. `.github/workflows/gamer-mesa.yml` compiles the patched Mesa packages and publishes them as release `gamer-mesa-<MESA_BUILD>`, and the image build downloads them. When the Mesa version or the patch series changes, raise `MESA_BUILD` in the `Dockerfile` and let that workflow finish before building the image. To compile Mesa inside the image build instead, pass `--build-arg MESA_SOURCE=build`.
 

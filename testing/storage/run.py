@@ -20,7 +20,11 @@ import time
 import urllib.request
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from host_storage import watch
+
 arguments = argparse.ArgumentParser()
+arguments.add_argument('--state-dir', type=Path, help='Host state directory for the already running guest.')
 arguments.add_argument("--guest", required=True)
 arguments.add_argument("--mock-url", default="http://10.0.2.2:8791")
 arguments.add_argument("--port", type=int, default=8791)
@@ -90,6 +94,9 @@ def refused_writes() -> list:
 
 
 # --- the session's tree on the server ---
+watch(Path(tempfile.gettempdir()), 'storage mock')
+if options.state_dir:
+    watch(options.state_dir, 'storage guest', options.state_dir / 'data.img')
 tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-"))
 for folder in ("emulators/dolphin/1", "games/pikmin", "configs/dolphin", "users/dolphin/GC", "users/dolphin/Config", "outputs/captures", "scripts"):
     (tree / folder).mkdir(parents=True)

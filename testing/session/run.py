@@ -44,6 +44,9 @@ arguments.add_argument("--probe-seconds", type=int, default=30)
 options = arguments.parse_args()
 
 repository = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(repository / 'testing'))
+from host_storage import MIN_FREE, watch
+from storage.recover import finish_trial
 backend = f"http://127.0.0.1:{options.backend_port}"
 arcade = "arcade-test"
 failures: list[str] = []
@@ -129,8 +132,11 @@ def end_session(session: str, after: list[str]) -> dict:
 
 
 # --- the session's tree on the server, with a package that stands in for an emulator ---
-tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-"))
 state = Path(tempfile.mkdtemp(prefix="gamer-agent-"))
+watch(state.parent, 'session', state / 'data.img')
+if not sys.platform.startswith('linux') and shutil.disk_usage(state).free < MIN_FREE:
+    sys.exit('Need at least 32 GiB free on the guest state volume.')
+tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-"))
 for folder in ("emulators/test/1", "configs/dolphin", "users/dolphin/GC", "users/dolphin/Config", "outputs/captures"):
     (tree / folder).mkdir(parents=True)
 (tree / "configs/dolphin/Dolphin.ini").write_text("[Core]\nfrom = server\n")
@@ -262,10 +268,10 @@ try:
             step("the program launched by the agent streams to the client", frames > options.probe_seconds * 30, f"{frames / options.probe_seconds:.0f} frames a second over the whole run; " + " | ".join(summary)[:500])
             call(f"/admin/commands/{third['launch']}/cancel", {})
             finished_as("the streamed program stops", third["launch"], "cancelled", timeout=60)
+        finished_as("third flush", queue("flush", "s3", [], {"timeout_seconds": 120}), "succeeded", timeout=180)
         if options.emulator:
-            finished_as("flush after the emulator", queue("flush", "s3", [], {"timeout_seconds": 120}), "succeeded", timeout=180)
             print("on the server under /users/dolphin: " + ", ".join(sorted(str(path.relative_to(tree / "users/dolphin")) for path in (tree / "users/dolphin").rglob("*") if path.is_file())), flush=True)
-        finished_as("third unmount", queue("unmount", "s3", [], {"discard_pending": True}), "succeeded")
+        finished_as("third unmount", queue("unmount", "s3"), "succeeded")
     if not options.keep:
         finished_as("shutdown", queue("shutdown"), "succeeded", timeout=120)
 finally:
@@ -275,10 +281,14 @@ finally:
     if descriptor.exists() and not options.keep:
         # A failed run leaves the virtual machine behind; end it so the next run starts clean.
         end_tree(json.loads(descriptor.read_text())["pid"])
-    (state / "data.img").unlink(missing_ok=True)
     agent_log.close()
     print(f"agent log: {state / 'agent.log'}")
-    shutil.rmtree(tree, ignore_errors=True)
+    print(f"mock files: {tree}")
+
+# Reaching this point proves the expected flush, unmount and shutdown replies were received.
+if not options.keep and not failures:
+    finish_trial(state, arcade)
+    shutil.rmtree(tree)
 
 print(f"{len(failures)} failed" if failures else "all passed")
 sys.exit(1 if failures else 0)

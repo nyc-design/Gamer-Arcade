@@ -1,0 +1,5 @@
+path = "testing/storage/recover.py"
+qualname = "compact"
+id_in_code = "no"
+status = "active"
+kind = "function"
