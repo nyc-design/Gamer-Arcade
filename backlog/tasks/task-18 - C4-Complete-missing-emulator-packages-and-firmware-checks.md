@@ -1,10 +1,11 @@
 ---
 id: TASK-18
 title: 'C4: Complete missing emulator packages and firmware checks'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-18-packages'
 created_date: '2026-12-19T01:12:17Z'
-updated_date: '2026-12-19T01:12:18Z'
+updated_date: '2026-12-23T07:55:59Z'
 labels:
   - compatibility
 dependencies: []
