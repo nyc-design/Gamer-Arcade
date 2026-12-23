@@ -12,5 +12,8 @@ author: Coder
 
 [compact()] calls [replace_disk()] without releasing the original disk handle. Windows uses a POSIX rename because the normal Windows replacement rejects an open destination.
 
-[replace_disk()]: ../../../../testing/storage/recover.py#L53
-[compact()]: ../../../../testing/storage/recover.py#L197
+[ranges()] identifies NTFS allocation through the open handle. Verification reads both files anywhere either file has allocated data. Only holes shared by both files are known to contain identical zeros.
+
+[ranges()]: ../../../../testing/storage/recover.py#L164
+[replace_disk()]: ../../../../testing/storage/recover.py#L54
+[compact()]: ../../../../testing/storage/recover.py#L261
