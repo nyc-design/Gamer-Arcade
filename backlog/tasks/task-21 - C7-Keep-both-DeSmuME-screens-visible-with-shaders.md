@@ -1,18 +1,20 @@
 ---
 id: TASK-21
 title: 'C7: Keep both DeSmuME screens visible with shaders'
-status: In Progress
+status: In Review
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T18:08:59Z'
+updated_date: '2026-12-23T18:12:47Z'
 labels:
   - compatibility
+  - deferred
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L87
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/292e5ff/docs/arcade-status.md#L905-L907
+  - https://github.com/nyc-design/Gamer-Arcade/pull/105
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -70,6 +72,8 @@ The independent testing/opengl-shader/legacy.py check at 18c6761 reused testing/
 At 1f07753 on Windows x86-64 the unshaded Win64 release on Proton Experimental 11.0 advanced from frame 1 to 10 in about 9.5 seconds. DirectDraw had no visible counter or picture. The Wine trace showed 830–877 ms between the overlay glTexImage2D entry and glBegin on successive updates after startup. The main thread repeatedly timed out after about 500 ms during that interval. The normal wait is in frontend/windows/main.cpp:1321 in release_0_9_13, separate from Lua. Disabling audio, the limiter or threaded dispatch, changing the 3D core and changing presentation or submission settings did not restore responsive play. A standalone hardware EGL control and a mapped GLX window both uploaded BGRA twice to texture zero with a blended second draw. The seven GLX second uploads took 1.3–15.2 ms. Neither control reproduces the long delay. This does not yet distinguish Wine from the application. No shared driver change is justified. The approved review is recorded in abc706c. Both criteria remain open.
 
 On the Windows host at 1f07753, the isolated MinGW WGL test used the same Proton 11.0 build, pixel format 165 and hardware Zink/Venus. The test completed 24 frames and 48 BGRA uploads. In the six initial frames the second upload took 1.43–11.56 ms, including startup. The release call with a null device and non-null context failed, yet the next frame still completed. Releasing both correctly, waiting for GL completion and using separate textures also showed no long interval. A direct Proton launch traced all 48 draws with no upload-to-draw interval above 34 ms. These tests do not reproduce the standalone application delay and do not establish its cause. No production code changed. Neither criterion is met.
+
+On December 23, 2026 the owner withdrew DeSmuME support for now. Do not run further C7 or E07 trials, including the libretro alternative. E07 no longer gates package checks or gameplay. TASK-64 and the E07 portion of TASK-18 are outside support. The original shader work is preserved separately at abc706c. The owner should archive the canceled gameplay checks rather than mark them passed.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -102,3 +106,9 @@ May I evaluate the DeSmuME libretro core with the existing RetroArch frontend, h
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #105 at 74c15de removes DeSmuME from testing/matrix/run.py and docs/test-matrix.md. The regression in testing/matrix/test_run.py preserves melonDS and the E07 identifier. All 53 local matrix tests passed, and --only desmume is rejected before preflight. Only the removal is in review. The original gameplay and shader criteria remain unverified.
+<!-- SECTION:FINAL_SUMMARY:END -->
