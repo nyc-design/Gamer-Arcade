@@ -5,12 +5,13 @@ status: In Progress
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:50Z'
-updated_date: '2026-12-23T05:12:10Z'
+updated_date: '2026-12-23T05:47:42Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L173
+  - https://github.com/nyc-design/Gamer-Arcade/pull/101
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -40,4 +41,6 @@ One account owns the arcade. Use one VM per independent live session, not per de
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. Host-derived memory sizing and balloon support exist.
+
+Draft PR #101 at aff0aed serializes admission in procedures/boot.py and vm_slots.py and limits retention to slot zero in cache.py. Local storage tests covered low available RAM, low commit, failed admission and independent disks. Windows checks and matched balloon and long-session cache evidence remain open.
 <!-- SECTION:NOTES:END -->
