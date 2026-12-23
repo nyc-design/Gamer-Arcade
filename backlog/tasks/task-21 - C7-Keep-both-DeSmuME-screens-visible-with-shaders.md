@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T08:48:56Z'
+updated_date: '2026-12-23T08:52:17Z'
 labels:
   - compatibility
 dependencies: []
@@ -42,6 +42,8 @@ Resume on an authorized x86-64 host with the pinned package, or after a supporte
 The user reassigned this task for Windows x86-64. Use the pinned standalone DeSmuME and the existing GTK profile on the prepared VM. Check the actual presentation API, mapped libraries and guest journal. Resolve the first failed step using supported settings or a shared fix. Verify both screens during play and the live tint, off, scanline and restored sequence. Preserve original inputs and reclaim only guarded disposable state. No Mac, benchmark or substitute emulator.
 
 The user approved the official Win64 standalone trial in an isolated Proton prefix. Reuse the existing runtime without touching Steam profiles. Keep all package configuration in test inputs. Require a separate application-independent regression before any shared OpenGL change. No emulator-specific shader or image logic.
+
+User approved the shared OpenGL outline at 1f07753 and prioritized slow emulation first. Isolate the delay without shaders on Windows before implementing the hook. Require changing screen content with a responsive game. Keep package settings in test inputs only and use no emulator-specific shader or image logic.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
