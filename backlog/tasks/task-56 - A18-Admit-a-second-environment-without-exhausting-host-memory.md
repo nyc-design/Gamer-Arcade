@@ -1,11 +1,11 @@
 ---
 id: TASK-56
 title: 'A18: Admit a second environment without exhausting host memory'
-status: In Progress
+status: In Review
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:50Z'
-updated_date: '2026-12-23T05:47:42Z'
+updated_date: '2026-12-23T06:04:32Z'
 labels:
   - session
 dependencies: []
@@ -43,4 +43,12 @@ One account owns the arcade. Use one VM per independent live session, not per de
 Imported from c658f10: Partial. Host-derived memory sizing and balloon support exist.
 
 Draft PR #101 at aff0aed serializes admission in procedures/boot.py and vm_slots.py and limits retention to slot zero in cache.py. Local storage tests covered low available RAM, low commit, failed admission and independent disks. Windows checks and matched balloon and long-session cache evidence remain open.
+
+At aff0aed two simultaneous Windows boot commands each received 3072 MB with an explicit test cap. A third boot was refused at 1440 MB available. Neither earlier VM was resized. The three-boot persistence check passed and all five new disks were reclaimed with verified identity backups. Only short guest cache samples were collected. Long-session cache use and the matched Windows balloon comparison remain open. Do not benchmark without idle confirmation.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #101 is ready for review of admission and resource isolation. The tested code at aff0aed passed 62 storage and 52 matrix tests, local Rust checks and four agent CI jobs. Windows hardware results are recorded in docs/arcade-status.md at dc25c85. This review is for the implementation, not closure of the deferred performance and endurance gates.
+<!-- SECTION:FINAL_SUMMARY:END -->
