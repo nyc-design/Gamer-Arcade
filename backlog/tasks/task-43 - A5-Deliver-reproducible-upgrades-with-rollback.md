@@ -1,16 +1,17 @@
 ---
 id: TASK-43
 title: 'A5: Deliver reproducible upgrades with rollback'
-status: In Progress
+status: In Review
 assignee:
   - '@task-43-upgrades'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-23T07:21:11Z'
+updated_date: '2026-12-23T07:51:30Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L160
+  - https://github.com/nyc-design/Gamer-Arcade/pull/104
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -49,6 +50,8 @@ The user approved the full upgrade flow and signed rollback policy on December 2
 The approved upgrade implementation is pushed to task-43-upgrades at 5fa2e4b, with the evidence log at 06ac723. The generated boot now verifies cached payloads, stages separate installations, checks guest release identity, protects sibling sessions, and records current and previous working versions atomically. Failed upgrades never select a fallback. Rollback requires a new signed selection. Modified procedures/boot.py, testing/storage/test_lifecycle.py, testing/matrix/{run,test_run}.py, AGENTS.md, contract/README.md, docs/{release-manifest,test-matrix,arcade-status}.md and the related V-NOC reviews. Candidate 21-upgrades1 has digest 8ca58e5dd6a75d484821782bd153f285a9bbb32ef05a9aa744245e7c02997517. All 69 storage and 53 matrix tests passed, as did the procedure build, V-NOC and diff checks. On Linux an isolated trial fetched the published amd64 images 21 and 38 plus Windows runtime fec7df5. Explicit rollback to 21 reused the cache with zero payload downloads. QEMU and guest replies were simulated. The temporary downloads were removed.
 
 PR #103 is still open and overlaps the boot and matrix code. After it merges, integrate origin/main, preserve both recovery and upgrade safeguards, assign a new combined procedure digest and candidate, refresh V-NOC links and rerun the affected suites. Ask before opening or merging the TASK-43 PR. Publication of new runtime and image releases and native verification remain outstanding. No hardware access or publication has been authorized. Neither desktop is reserved.
+
+PR #104 integrates #103 at b5cb16b. All 13 procedures match 21-upgrades2 with digest 01af1b4d97415af5aead7788809c4628f24d3b6c5cac3a53f6e9e8c45124c197. All 72 storage and 53 matrix tests passed, as did V-NOC and diff checks. A simulated interrupted boot rejected a different manifest and recovered the original guest with its rollback history. The earlier published-file trial preceded the final cleanup and reconnect guards.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -63,3 +66,9 @@ On upgrade failure, should boot retain the previous installation but start it on
 
 ---
 <!-- COMMENTS:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The boot procedure verifies cached files, stages updates separately and retains the previous working release. Rollback requires a signed selection. Tests covered corruption, interrupted recovery, active sessions and rollback. The user requested closure after merge. Criterion 1 remains unchecked because new release publication and a native upgrade trial were not performed. Startup hashing cost is unmeasured. Cleanup preserves legacy or unverifiable installations.
+<!-- SECTION:FINAL_SUMMARY:END -->
