@@ -126,6 +126,14 @@ impl SshExec {
             }
             #[cfg(not(target_os = "linux"))]
             return Err(missing("Linux host"));
+        } else if let Some(slot) = descriptor.slot {
+            // Boot owns this pin. A new guest in the same slot must not accept a stale SSH client.
+            let directory = if slot == 0 {
+                state_dir.root.clone()
+            } else {
+                state_dir.root.join("slots").join(slot.to_string())
+            };
+            directory.join("vm/known_hosts")
         } else {
             let pin = state_dir.known_hosts_file();
             write_atomic(&pin, known_hosts_line(host, port, host_key).as_bytes())?;
@@ -148,7 +156,10 @@ impl SshExec {
         ];
         // One shared connection carries the frequent status and journal commands. The Windows
         // ssh program cannot share a connection, so there every command connects anew.
-        if descriptor.linux_instance.is_some() {
+        if descriptor.linux_instance.is_some() || descriptor.slot.is_some() {
+            if descriptor.linux_instance.is_none() {
+                options.push(format!("HostKeyAlias=gamer-{}", descriptor.boot_id));
+            }
             // Ignore host SSH aliases and existing control sockets, even if the address is reused.
             prefix.extend(strings(&["-F", "/dev/null", "-S", "none"]));
         } else if cfg!(unix) {
@@ -444,8 +455,13 @@ impl Systemd<'_> {
 
 /// Removes what a reported environment command left in the environment. It tries once and only
 /// when the environment that ran the command is still the running one.
-pub async fn clean_up(state_dir: &StateDir, handle: &UnitHandle, make_exec: &ExecFactory) {
-    let Some(descriptor) = state_dir.load_environment() else {
+pub async fn clean_up(
+    state_dir: &StateDir,
+    session_id: Option<&str>,
+    handle: &UnitHandle,
+    make_exec: &ExecFactory,
+) {
+    let Some(descriptor) = state_dir.environment_for(session_id) else {
         return;
     };
     if descriptor.boot_id != handle.boot_id {
@@ -516,7 +532,10 @@ async fn attempt(
     backoff: &mut Duration,
 ) -> io::Result<bool> {
     let verified = tracked.entry.state == State::Verified;
-    let Some(descriptor) = context.state_dir.load_environment() else {
+    let Some(descriptor) = context
+        .state_dir
+        .environment_for(tracked.entry.session_id.as_deref())
+    else {
         return Ok(if verified {
             refuse(tracked, "refused: the environment is not running").await
         } else {
@@ -573,6 +592,12 @@ async fn attempt(
             // Without this, Python holds marker lines back in a buffer because its output is not a terminal.
             ("PYTHONUNBUFFERED".to_string(), "1".to_string()),
         ];
+        if let Some(slot) = descriptor.slot {
+            environment.push(("GAMER_VM_SLOT".to_string(), slot.to_string()));
+        }
+        if let Some(port) = descriptor.stream_port {
+            environment.push(("GAMER_STREAM_PORT".to_string(), port.to_string()));
+        }
         if let Some(session_id) = &tracked.entry.session_id {
             environment.push(("GAMER_SESSION_ID".to_string(), session_id.clone()));
         }
@@ -632,7 +657,7 @@ async fn attempt(
         }
         let same_environment = context
             .state_dir
-            .load_environment()
+            .environment_for(tracked.entry.session_id.as_deref())
             .is_some_and(|descriptor| descriptor.boot_id == handle.boot_id);
         if !same_environment {
             return Ok(tracked.finish(Reason::Lost, None).await);
@@ -994,6 +1019,15 @@ mod tests {
                 None
             },
         );
+        std::fs::write(
+            fixture.context.state_dir.environment_file(),
+            serde_json::json!({"sessions": {"s1": {
+                "slot": 1, "stream_port": 41022, "boot_id": "boot-1", "transport": "ssh",
+                "systemd": "user", "state_dir": "/data"
+            }}})
+            .to_string(),
+        )
+        .unwrap();
         assert!(
             !fixture.run(true).await,
             "the backend is unreachable, so the report stays unsent"
@@ -1046,6 +1080,8 @@ mod tests {
             "--setenv=GAMER_COMMAND_ID=c1",
             "--setenv=GAMER_ARCADE_ID=a1",
             "--setenv=GAMER_SESSION_ID=s1",
+            "--setenv=GAMER_VM_SLOT=1",
+            "--setenv=GAMER_STREAM_PORT=41022",
             "--setenv=GAMER_STATE_DIR=/data",
             "--setenv=GAMER_PARAMETERS=/run/user/1000/gamer/c1/parameters.json",
             "--setenv=GAMER_SECRETS=/run/user/1000/gamer/c1/secrets.json",
@@ -1159,6 +1195,64 @@ mod tests {
         std::fs::remove_file(shut_down.context.state_dir.environment_file()).unwrap();
         shut_down.run(false).await;
         assert_eq!(shut_down.reason(), Reason::Lost);
+    }
+
+    #[test]
+    fn session_routes_never_guess_or_rewrite_a_sibling_pin() {
+        let fixture = fixture("", |_| None);
+        let state = &fixture.context.state_dir;
+        let mut entries = serde_json::json!({"sessions": {
+            "one": {"slot":0, "boot_id":"first", "transport":"ssh", "port":2201},
+            "One": {"slot":1, "boot_id":"second", "transport":"ssh", "port":2202,
+                    "host":"127.0.0.1", "user":"gamer", "host_key":"ssh-ed25519 AAAA"},
+            "pending": {"slot":2, "pid":123}
+        }});
+        let save = |value: &serde_json::Value| {
+            std::fs::write(state.environment_file(), value.to_string()).unwrap();
+        };
+        save(&entries);
+        assert!(state.load_environment().is_none());
+        for session in ["missing", "pending"] {
+            assert!(state.environment_for(Some(session)).is_none());
+        }
+        assert_eq!(state.environment_for(Some("one")).unwrap().port, Some(2201));
+        let other = state.environment_for(Some("One")).unwrap();
+        assert_eq!(other.port, Some(2202));
+        let ssh = SshExec::new(&other, state).unwrap();
+        let argv = ssh.command_line(&strings(&["true"]));
+        assert!(argv.contains(&"HostKeyAlias=gamer-second".to_string()));
+        assert!(argv.contains(&format!(
+            "UserKnownHostsFile=\"{}\"",
+            state.root.join("slots/1/vm/known_hosts").display()
+        )));
+        assert!(!state.known_hosts_file().exists());
+        entries["sessions"]["one"]["slot"] = 1.into();
+        save(&entries);
+        assert!(state.environment_for(Some("One")).is_none());
+    }
+
+    #[tokio::test]
+    async fn a_retired_session_cannot_run_or_clean_up_in_another_guest() {
+        let mut fixture = fixture("", |_| None);
+        let state = fixture.context.state_dir.clone();
+        std::fs::write(
+            state.environment_file(),
+            r#"{"sessions":{"s2":{"slot":0,"boot_id":"boot-1","transport":"ssh"}}}"#,
+        )
+        .unwrap();
+        fixture.run(true).await;
+        assert_eq!(fixture.reason(), Reason::Refused);
+        assert!(fixture.calls().is_empty());
+        let handle = UnitHandle {
+            unit: "gamer-c1.service".into(),
+            boot_id: "boot-1".into(),
+            cursor: None,
+            files_dir: "/run/gamer/c1".into(),
+        };
+        clean_up(&state, Some("s1"), &handle, &|_, _| {
+            panic!("unrelated guest")
+        })
+        .await;
     }
 
     #[tokio::test]

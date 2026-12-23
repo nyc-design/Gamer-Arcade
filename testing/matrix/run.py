@@ -32,8 +32,8 @@ BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
 # The scanline preset changed. Keep the draw5 procedures and storage2 image and runtime.
-CANDIDATE = '21-scanline1'
-PROCEDURE_DIGEST = '952451709fa4e43895b1103a7fe258f74663b15a26b0d8fb819bc1229137d751'
+CANDIDATE = '21-sessions1'
+PROCEDURE_DIGEST = '3b2be53d3b8775cb37de34d6f7063808cf2e7d0942ca1bf37836a0c5b48467f7'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()

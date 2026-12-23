@@ -18,4 +18,5 @@ armed = run("punktfunk-host", "ctl", "pair", "arm", "--ttl", str(values.get("pai
 pin = re.search(r"^pin\s+(\S+)", armed.stdout + armed.stderr, re.MULTILINE)
 if armed.returncode != 0 or pin is None:
     fail("Punktfunk did not arm pairing", detail=(armed.stdout + armed.stderr)[-500:])
-mark("result", status="ready", pin=pin.group(1), port=9777)
+# Tailnet clients reach the guest directly, without the host's UDP forward.
+mark("result", status="ready", pin=pin.group(1), port=int(os.environ.get("GAMER_STREAM_PORT", "9777")), guest_port=9777)

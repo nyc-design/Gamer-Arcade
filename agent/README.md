@@ -45,7 +45,7 @@ The state folder defaults to `~/.local/state/gamer-arcade-agent` on Linux, `~/Li
 | `enrolment.json` | The enrol answer and the backend URL, readable only by the owner. |
 | `config.json` | Optional. `{"uv": "<program>", "test_keys": {"<key_id>": "<base64 Ed25519 public key>"}}`. |
 | `agent.log`, `tray.lock`, `autostart-registered` | Written by `tray`: the log, the lock against a second tray, and the program path registered to start at login. |
-| `environment.json` | Written by the boot procedure. Besides the contract's fields the agent reads `systemd` (`system` or `user`, default `system`) and `state_dir` (default `/var/lib/gamer`). |
+| `environment.json` | Boot writes a [session map or legacy descriptor](../contract/README.md#running-in-the-environment). The agent reads `slot`, `stream_port`, `systemd` (`system` or `user`, default `system`) and `state_dir` (default `/var/lib/gamer`). |
 | `commands/<command_id>.json` | The journal, one file per command. |
 | `work/<command_id>/` | A host command's script, parameters, secrets, output log and exit code. |
 

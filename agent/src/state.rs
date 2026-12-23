@@ -32,6 +32,10 @@ pub struct Config {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct EnvironmentDescriptor {
     pub boot_id: String,
+    /// The host storage slot belongs to one live session. Legacy descriptors omit it.
+    pub slot: Option<u32>,
+    /// UDP port forwarded by the host. The guest always listens on its own port.
+    pub stream_port: Option<u16>,
     pub transport: Transport,
     /// The host service invocation that owns this Linux environment. VM descriptors omit it.
     pub linux_instance: Option<String>,
@@ -116,9 +120,35 @@ impl StateDir {
         Ok(read_json(&self.config_file())?.unwrap_or_default())
     }
 
-    /// Returns `None` when the environment is not running or the descriptor cannot be read.
+    /// Read only a legacy, unscoped endpoint.
     pub fn load_environment(&self) -> Option<EnvironmentDescriptor> {
-        let descriptor: EnvironmentDescriptor = read_json(&self.environment_file()).ok()??;
+        self.environment_for(None)
+    }
+
+    /// Resolve the exact signed session on every lookup, including journal recovery.
+    pub fn environment_for(&self, session_id: Option<&str>) -> Option<EnvironmentDescriptor> {
+        let mut record: serde_json::Value = read_json(&self.environment_file()).ok()??;
+        let descriptor: EnvironmentDescriptor = if record.get("sessions").is_some() {
+            if record.as_object()?.len() != 1 {
+                return None;
+            }
+            let sessions = record.get_mut("sessions")?.as_object_mut()?;
+            let selected = sessions.remove(session_id?)?;
+            let slot = selected.get("slot")?.as_u64()?;
+            if sessions
+                .values()
+                .any(|other| other["slot"].as_u64() == Some(slot))
+            {
+                return None;
+            }
+            serde_json::from_value(selected).ok()?
+        } else {
+            let legacy: EnvironmentDescriptor = serde_json::from_value(record).ok()?;
+            if legacy.slot.is_some() {
+                return None;
+            }
+            legacy
+        };
         if descriptor.linux_instance.is_some() {
             #[cfg(target_os = "linux")]
             {
@@ -127,6 +157,9 @@ impl StateDir {
                 let path = PathBuf::from(format!("/run/gamer-linux-{uid}/endpoint.json"));
                 let mut active: EnvironmentDescriptor = read_json(&path).ok()??;
                 active.identity_file = descriptor.identity_file.clone();
+                if descriptor.slot == Some(0) {
+                    active.slot = Some(0);
+                }
                 if active != descriptor {
                     return None;
                 }

@@ -54,6 +54,9 @@ def cache_packages() -> None:
     if limit is not None and (type(limit) is not int or limit < 0):
         fail("store_budget_gb must be a nonnegative integer or null")
     budget = (40 if limit is None else limit) * 2**30
+    # Only the primary disk retains inactive packages. Extra guests release their working sets at unmount.
+    if os.environ.get("GAMER_VM_SLOT", "0") != "0":
+        budget = 0
     for package in wanted:
         path = package["path"]
         parts = path.split("/")
