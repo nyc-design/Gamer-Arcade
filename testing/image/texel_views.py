@@ -18,8 +18,11 @@ GL_POINTS, GL_COLOR_BUFFER_BIT = 0, 0x4000
 
 
 # IMPLEMENTED: open_display
-def open_display(egl, device):
-    """Return a current OpenGL display from egl. Use device for a headless EGL device instead of the session display."""
+def open_display(egl, device, width=5, height=5):
+    """Return a current OpenGL display from egl with a pbuffer of width by height pixels.
+
+    Use device for a headless EGL device instead of the session display.
+    """
     # Use the default display for a desktop session or require one EGL device on an isolated host.
     pointer = c.c_void_p
     egl.eglGetDisplay.restype = egl.eglGetProcAddress.restype = pointer
@@ -43,7 +46,7 @@ def open_display(egl, device):
     if not egl.eglChooseConfig(display, attributes, c.byref(config), 1, c.byref(count)) or not count.value:
         raise RuntimeError('No RGBA pbuffer configuration')
     egl.eglCreateContext.restype = egl.eglCreatePbufferSurface.restype = pointer
-    size = (c.c_int * 5)(EGL_WIDTH, 5, EGL_HEIGHT, 5, EGL_NONE)
+    size = (c.c_int * 5)(EGL_WIDTH, width, EGL_HEIGHT, height, EGL_NONE)
     surface = pointer(egl.eglCreatePbufferSurface(display, config, size))
     profile = (c.c_int * 7)(EGL_MAJOR, 4, EGL_MINOR, 3, EGL_PROFILE, EGL_COMPATIBILITY, EGL_NONE)
     context = pointer(egl.eglCreateContext(display, config, None, profile))
