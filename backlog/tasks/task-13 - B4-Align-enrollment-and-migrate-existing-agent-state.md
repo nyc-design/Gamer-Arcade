@@ -1,16 +1,17 @@
 ---
 id: TASK-13
 title: 'B4: Align enrollment and migrate existing agent state'
-status: In Progress
+status: In Review
 assignee:
   - '@task-13-enrollment'
 created_date: '2026-12-19T01:12:13Z'
-updated_date: '2026-12-23T06:14:41Z'
+updated_date: '2026-12-23T06:19:00Z'
 labels:
   - platform
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L71
+  - https://github.com/nyc-design/Gamer-Arcade/pull/102
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -47,3 +48,9 @@ Criterion 2 passed on Linux arm64. The built agent enrolled with the mock, migra
 
 On December 23, the user approved opening and merging the TASK-13 PR and closing the task after merge. Criterion 1 is waived for closure, not passed. The single PR slot is occupied by #101. Once #101 merges, integrate origin/main and keep the updated explanation of per-VM approval in docs/networking.md. Recheck the combined agent and storage changes, open the PR, verify checks and reviews, merge and confirm on origin/main before marking Done.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #102 aligns agent enrollment and preserves existing credentials. Local Linux arm64 validation at 68e7ff4 passed, including migration and restart. At a335352 the documentation defers docs/networking.md to #101. The user authorized separate review and merge and waived the deployment check for closure. Gamer PR 29 at 7f23f1d returned 501, so deployed interoperability was not verified.
+<!-- SECTION:FINAL_SUMMARY:END -->
