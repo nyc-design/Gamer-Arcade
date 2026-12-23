@@ -716,7 +716,7 @@ mod tests {
     use super::*;
     use crate::backend::Backend;
     use crate::journal::{Entry, Journal};
-    use crate::state::Enrolment;
+    use crate::state::Enrollment;
     use std::sync::Mutex;
 
     type Respond = dyn Fn(&[String]) -> io::Result<Output> + Send + Sync;
@@ -785,7 +785,7 @@ mod tests {
             "parameters": {}, "issued_at": 0, "expires_at": 0,
         }))
         .unwrap();
-        let enrolment = Enrolment {
+        let enrollment = Enrollment {
             // Nothing listens here, so every report fails at once and stays in the journal.
             backend: "http://127.0.0.1:1".into(),
             arcade_id: "a1".into(),
@@ -812,7 +812,7 @@ mod tests {
             tracked: Tracked {
                 entry: Entry::new(&envelope),
                 journal: Journal::new(state_dir),
-                backend: Arc::new(Backend::new(&enrolment).unwrap()),
+                backend: Arc::new(Backend::new(&enrollment).unwrap()),
             },
             payload: Payload {
                 script: "print('hi')".into(),

@@ -1,6 +1,6 @@
 """Session test: one whole session on this machine, driven only through the mock backend.
 
-Starts the mock backend and the mock WebDAV here, enrols a fresh Arcade Agent, and queues boot,
+Starts the mock backend and the mock WebDAV here, enrolls a fresh Arcade Agent, and queues boot,
 mount, cache, configure, stream, launch, flush, unmount and shutdown. The "emulator" is a shell
 script from a package on the WebDAV that writes a save. The agent is killed and started again
 while the emulator runs, and a second session must find the first session's save.
@@ -171,8 +171,8 @@ try:
             time.sleep(0.5)
 
     (state / "config.json").write_text(json.dumps({"test_keys": {"test-1": (repository / "testing/keys/test-1.pub").read_text().strip()}}))
-    enrolled = subprocess.run([options.agent, "--state-dir", str(state), "enrol", "--backend", backend, "--code", code, "--name", "session test"], capture_output=True, text=True)
-    step("enrol with a one-time code", enrolled.returncode == 0, enrolled.stderr[-300:])
+    enrolled = subprocess.run([options.agent, "--state-dir", str(state), "enroll", "--backend", backend, "--code", code, "--name", "session test"], capture_output=True, text=True)
+    step("enroll with a one-time code", enrolled.returncode == 0, enrolled.stderr[-300:])
     agent = start_agent()
     online = False
     for _ in range(20):
