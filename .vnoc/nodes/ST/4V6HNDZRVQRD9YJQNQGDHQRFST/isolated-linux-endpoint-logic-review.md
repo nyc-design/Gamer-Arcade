@@ -21,7 +21,7 @@ The checks approve the proposed logic, not its implementation.
 
 Use `systemd-nspawn` from Ubuntu's `systemd-container` package on the Linux host. Restrict the agent to starting and stopping its own administrator-installed service. Keep the existing SSH and systemd command contract rather than installing an agent in the image. No Mac or Windows transport changes are proposed.
 
-[boot]: ../../../../procedures/boot.py#L42
+[boot]: ../../../../procedures/boot.py#L45
 [service]: ../../../../hosts/linux/endpoint.py#L46
 [agent]: ../../../../agent/src/environment.rs#L193
 [recovery]: ../../../../agent/src/environment.rs#L509

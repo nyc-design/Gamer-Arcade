@@ -22,9 +22,13 @@ import base64
 import hashlib
 import inspect
 import platform
+import secrets as random_tokens
 import urllib.request
 import shutil
 import socket
+import tarfile
+import tempfile
+import zipfile
 
 from gamer_lib import *
 from linux_endpoint import *
@@ -354,59 +358,208 @@ def verify_windows_guest(descriptor: dict, driver: Path | None) -> None:
     descriptor["first_draw_verified"] = True
 
 
-def download(url: str, target: Path, sha256: str) -> None:
-    """Downloads `url` to `target` and fails the command unless the bytes hash to `sha256`."""
+def download(url: str, target, sha256: str) -> None:
+    """Append one part from url to the staging stream target and reject a mismatch with sha256."""
     digest = hashlib.sha256()
-    partial = target.with_name(target.name + ".partial")
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "gamer-arcade"}), timeout=60) as response, partial.open("wb") as file:
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "gamer-arcade"}), timeout=60) as response:
         while chunk := response.read(4 * 2**20):
             digest.update(chunk)
-            file.write(chunk)
+            target.write(chunk)
     if digest.hexdigest() != sha256:
-        partial.unlink()
-        fail(f"{url} does not match its SHA-256", expected=sha256, got=digest.hexdigest())
-    partial.replace(target)
+        fail("A release download did not match its signed SHA-256", expected=sha256, got=digest.hexdigest())
 
 
+INSTALLATION_NAME = re.compile(r'[0-9a-f]{64}-[0-9a-f]{12}')
+
+
+def installed_files(folder: Path) -> dict:
+    """Return link targets and content hashes for the installation under folder."""
+    files = {}
+    for path in folder.rglob('*'):
+        name = path.relative_to(folder).as_posix()
+        if name == '.complete':
+            continue
+        if path.is_symlink():
+            link = path.readlink()
+            if link.is_absolute() or not path.resolve(strict=True).is_relative_to(folder.resolve()):
+                raise ValueError('Runtime link leaves its installation')
+            files[name] = {'link': str(link)}
+        elif path.is_junction():
+            raise ValueError('Redirected release directory')
+        elif path.is_file():
+            with path.open('rb') as source:
+                files[name] = hashlib.file_digest(source, 'sha256').hexdigest()
+        elif not path.is_dir():
+            raise ValueError('Unexpected release file type')
+    return files
+
+
+# IMPLEMENTED: prepare_release
+def prepare_release(target: dict) -> dict:
+    """Return the installation directories selected by the verified manifest target or local overrides."""
+    # Validate both entries before changing the cache. Local directory overrides remain outside release management.
+    selected = {}
+    for kind in ('runtime', 'image'):
+        if f'{kind}_dir' in values:
+            selected[kind] = Path(values[f'{kind}_dir'])
+            continue
+        if kind not in target:
+            fail(f'the boot command names no {kind} for this machine ({host_os} {platform.machine()})')
+        entry = target[kind]
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', entry['version']):
+            fail(f'Invalid {kind} version')
+        files = entry['files']
+        names = [file['name'] for file in files]
+        if kind == 'image':
+            if sorted(names) != ['initramfs.img', 'rootfs.qcow2', 'vmlinuz'] or any(file.get('extract') for file in files):
+                fail('Expected a kernel, initramfs and root disk in the release image')
+        else:
+            if names not in (['runtime.zip'], ['runtime.tar.gz']) or files[0].get('extract') is not True:
+                fail('Expected a single runtime archive')
+            if 'folder' in entry and not re.fullmatch(r'[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*', entry['folder']):
+                fail('Invalid runtime folder')
+        for file in files:
+            parts = file.get('parts', [file])
+            if not parts or any(not part['url'] or not re.fullmatch('[a-f0-9]{64}', part['sha256']) for part in parts):
+                fail(f'Invalid {kind} download')
+
+    # Reuse verified files or stage the requested versions without replacing any files needed by a running or recovering guest.
+    for kind in ('runtime', 'image'):
+        if kind not in selected:
+            selected[kind] = fetch_artifact(kind, target[kind])
+
+    # Check both layouts before starting QEMU. A failed update must not select a different release without a new signed command.
+    if 'runtime_dir' not in values:
+        selected['runtime'] /= target['runtime'].get('folder', '')
+    for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2'):
+        if not (selected['image'] / name).is_file():
+            fail(f'The selected image is missing {name}')
+    if not (selected['runtime'] / 'bin').is_dir():
+        fail('The selected runtime is missing its bin directory')
+    return selected
+
+
+# IMPLEMENTED: fetch_artifact
 def fetch_artifact(kind: str, entry: dict) -> Path:
-    """Returns the folder that holds version `entry["version"]` of `kind` ("image" or "runtime"), downloading it first when it is missing."""
-    folder = root / "artifacts" / kind / entry["version"]
-    if (folder / ".complete").exists():
+    """Return a cached or newly installed image or runtime for kind and its signed manifest entry."""
+    # Reject unsafe paths and redirected cache directories. Bind each installation to the expected files and hashes, not just its version label.
+    store = root / 'artifacts' / kind
+    if store.resolve() != root.resolve() / 'artifacts' / kind:
+        fail('The release cache must not be redirected')
+    store.mkdir(parents=True, exist_ok=True)
+    identity = hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()
+    # The arcade lock excludes another installer. A hard stop can leave its staging directory behind.
+    for abandoned in store.glob('.install-*'):
+        if (not abandoned.is_symlink() and not abandoned.is_junction()
+                and (abandoned / '.gamer-staging').is_file()):
+            shutil.rmtree(abandoned)
+
+    # Check the installed files against a record made from verified downloads. A missing or damaged record must never authorize a cache hit.
+    for folder in store.glob(f'{identity}-*'):
+        marker = folder / '.complete'
+        if (not INSTALLATION_NAME.fullmatch(folder.name) or folder.is_symlink()
+                or folder.is_junction() or marker.is_symlink() or not marker.is_file()):
+            continue
+        try:
+            record = json.loads(marker.read_bytes())
+            if record['entry'] == identity and record['files'] and record['files'] == installed_files(folder):
+                return folder
+        except (KeyError, TypeError, ValueError, OSError, RuntimeError):
+            continue
+
+    # Stream parts into a private staging folder on the same volume. Verify each part before extracting archives or publishing files.
+    with tempfile.TemporaryDirectory(dir=store, prefix='.install-') as temporary:
+        staging = Path(temporary)
+        (staging / '.gamer-staging').touch()
+        payload = staging / 'payload'
+        payload.mkdir()
+        for number, file in enumerate(entry['files'], start=1):
+            mark('progress', stage='downloading', artifact=kind, version=entry['version'], file=file['name'], number=number, of=len(entry['files']))
+            path = (staging if file.get('extract') else payload) / file['name']
+            with path.open('xb') as output:
+                for part in file.get('parts', [file]):
+                    download(part['url'], output, part['sha256'])
+            if file.get('extract'):
+                if path.suffix == '.zip':
+                    with zipfile.ZipFile(path) as archive:
+                        archive.extractall(payload)
+                else:
+                    with tarfile.open(path) as archive:
+                        archive.extractall(payload, filter='data')
+        if kind == 'runtime':
+            binary = 'OmacVM' if host_os == 'Darwin' else 'qemu-system-x86_64.exe'
+            if not (payload / entry.get('folder', '') / 'bin' / binary).is_file():
+                fail('The downloaded runtime is missing its VM executable')
+
+        # Publish the complete installation by renaming the staging directory. Recover interrupted staging without deleting an earlier working installation.
+        record = {'entry': identity, 'files': installed_files(payload)}
+        with (payload / '.complete').open('x') as marker:
+            json.dump(record, marker)
+        folder = store / f'{identity}-{random_tokens.token_hex(6)}'
+        payload.rename(folder)
         return folder
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(parents=True)
-    for number, file in enumerate(entry["files"], start=1):
-        mark("progress", stage="downloading", artifact=kind, version=entry["version"], file=file["name"], number=number, of=len(entry["files"]))
-        target = folder / file["name"]
-        # A file over GitHub's 2 GiB asset limit is published in parts, each with its own hash.
-        parts = file.get("parts") or [file]
-        for index, part in enumerate(parts):
-            download(part["url"], target.with_name(f"{target.name}.{index}"), part["sha256"])
-        with target.open("wb") as joined:
-            for index in range(len(parts)):
-                piece = target.with_name(f"{target.name}.{index}")
-                with piece.open("rb") as source:
-                    shutil.copyfileobj(source, joined, 4 * 2**20)
-                piece.unlink()
-        if file.get("extract"):
-            # tar is bsdtar on macOS and on Windows, and reads zip, 7z and tar archives.
-            run("tar", "-xf", target, "-C", folder)
-            target.unlink()
-    (folder / ".complete").touch()
-    return folder
 
 
-def prune_artifacts(kind: str, booted: str) -> None:
-    """Keeps the version that just booted and the one that booted before it, so a bad update can be undone, and removes the rest."""
-    record = root / "artifacts" / kind / "booted.json"
-    if not record.parent.exists():
+# IMPLEMENTED: prune_artifacts
+def prune_artifacts(booted: dict, sessions: dict) -> None:
+    """Retain the booted installations and their predecessors. Other entries in sessions defer cleanup."""
+    # Record success atomically only after the guest reports the selected image version and the existing readiness checks pass.
+    if not booted:
         return
-    history = json.loads(record.read_text()) if record.exists() else []
-    history = ([booted] + [version for version in history if version != booted])[:2]
-    record.write_text(json.dumps(history))
-    for folder in record.parent.iterdir():
-        if folder.is_dir() and folder.name not in history:
-            shutil.rmtree(folder, ignore_errors=True)
+    record = root / 'artifacts' / 'booted.json'
+    if record.is_symlink():
+        raise ValueError('Redirected boot history')
+    history = json.loads(record.read_bytes()) if record.exists() else {}
+    for kind, name in booted.items():
+        if kind not in ('runtime', 'image') or not INSTALLATION_NAME.fullmatch(name):
+            raise ValueError('Invalid installation in the VM reservation')
+        if (record.parent / kind).resolve() != root.resolve() / 'artifacts' / kind:
+            raise ValueError('Redirected release cache')
+        previous = history.get(kind, [])
+        if not isinstance(previous, list) or any(not INSTALLATION_NAME.fullmatch(item) for item in previous):
+            raise ValueError('Invalid boot history')
+        # A fresh copy of the same release replaces the damaged copy, not the previous working version.
+        identity = name.split('-')[0]
+        history[kind] = ([name] + [item for item in previous if not item.startswith(identity)])[:2]
+    with tempfile.NamedTemporaryFile(dir=record.parent, mode='w', delete_on_close=False) as temporary:
+        json.dump(history, temporary)
+        temporary.close()
+        Path(temporary.name).replace(record)
+
+    # Preserve the last working release and defer removal while another guest may need it. Never remove unrecognized folders or mutable session state.
+    if len(sessions) > 1:
+        return
+    for kind in booted:
+        for folder in (record.parent / kind).iterdir():
+            if (folder.name in history[kind] or not INSTALLATION_NAME.fullmatch(folder.name)
+                    or folder.is_symlink() or folder.is_junction()):
+                continue
+            marker = folder / '.complete'
+            if marker.is_symlink() or not marker.is_file():
+                continue
+            try:
+                owned = json.loads(marker.read_bytes())['entry'] == folder.name.split('-')[0]
+            except (KeyError, TypeError, ValueError):
+                continue
+            if owned:
+                shutil.rmtree(folder)
+
+
+def check_running_release(descriptor: dict) -> None:
+    """Reject a running guest whose descriptor does not match the requested manifest."""
+    if values.get('manifest_url') and (not values.get('manifest_sha256') or descriptor.get('manifest_sha256') != values['manifest_sha256']):
+        fail('This guest is already running. Stop it before selecting a different release.')
+
+
+def publish_ready(descriptor: dict, sessions: dict) -> None:
+    """Publish the verified descriptor in sessions and record the installations available for rollback."""
+    booted = descriptor.pop('installations', {})
+    publish_vm(descriptor_file, sessions, session_id, descriptor)
+    # A cache maintenance error must not turn a published, running VM into a failed boot.
+    try:
+        prune_artifacts(booted, sessions)
+    except (OSError, ValueError, TypeError, AttributeError):
+        mark('progress', stage='Release cleanup deferred. Check cache permissions and boot history.')
 
 
 with lock_arcade(root):
@@ -421,6 +574,7 @@ with lock_arcade(root):
         if answer.returncode == 0 and answer.stdout.strip() == descriptor["boot_id"]:
             if host_os == "Windows" and descriptor.get("first_draw_verified") is not True:
                 fail("This Windows VM predates the hardware first-draw check. Shut it down before starting a new session.")
+            check_running_release(descriptor)
             mark("result", status="ready", already=True, stream_address=descriptor.get("stream_address"),
                  stream_port=descriptor.get("stream_port", 9777))
             sys.exit(0)
@@ -436,9 +590,10 @@ with lock_arcade(root):
         answer = guest(pinned, "cat /proc/sys/kernel/random/boot_id")
         if answer.returncode or answer.stdout.strip() != pinned["boot_id"]:
             fail("The running VM does not match this session. Keeping its disk reserved.")
+        check_running_release(pinned)
         if host_os == "Windows":
             verify_windows_guest(pinned, windows_vulkan_driver(dict(os.environ)))
-        publish_vm(descriptor_file, sessions, session_id, pinned)
+        publish_ready(pinned, sessions)
         mark("result", status="ready", already=True, stream_address=pinned["stream_address"], stream_port=pinned["stream_port"])
         sys.exit(0)
 
@@ -452,23 +607,20 @@ with lock_arcade(root):
     # --- check the host and derive the guest's size from it ---
     mark("progress", stage="checking")
     target = {}
-    if values.get("manifest_url"):
-        with urllib.request.urlopen(urllib.request.Request(values["manifest_url"], headers={"User-Agent": "gamer-arcade"}), timeout=60) as response:
-            manifest_bytes = response.read()
-        if hashlib.sha256(manifest_bytes).hexdigest() != values["manifest_sha256"]:
-            fail("the release manifest does not match the SHA-256 the backend signed")
-        machine = {"AMD64": "x86_64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
-        target = json.loads(manifest_bytes)["targets"].get(f"{host_os.lower()}-{machine}", {})
-    for kind in ("runtime", "image"):
-        if f"{kind}_dir" not in values and kind not in target:
-            fail(f"the boot command names no {kind} for this machine ({host_os} {platform.machine()})")
-    runtime = Path(values["runtime_dir"]) if "runtime_dir" in values else fetch_artifact("runtime", target["runtime"])
-    image = Path(values["image_dir"]) if "image_dir" in values else fetch_artifact("image", target["image"])
-    if "runtime_dir" not in values and target["runtime"].get("folder"):
-        runtime = runtime / target["runtime"]["folder"]
-    for needed in (image / "vmlinuz", image / "initramfs.img", image / "rootfs.qcow2", runtime / "bin"):
-        if not needed.exists():
-            fail(f"{needed} is missing")
+    try:
+        if values.get('manifest_url'):
+            request = urllib.request.Request(values['manifest_url'], headers={'User-Agent': 'gamer-arcade'})
+            with urllib.request.urlopen(request, timeout=60) as response:
+                manifest_bytes = response.read()
+            if hashlib.sha256(manifest_bytes).hexdigest() != values['manifest_sha256']:
+                fail('the release manifest does not match the SHA-256 the backend signed')
+            machine = {'AMD64': 'x86_64', 'aarch64': 'arm64'}.get(platform.machine(), platform.machine())
+            host = f'{host_os.lower()}-{machine}'
+            target = json.loads(manifest_bytes)['targets'][host]
+        selected = prepare_release(target)
+    except (KeyError, TypeError, ValueError, OSError, EOFError, tarfile.TarError, zipfile.BadZipFile) as problem:
+        fail(f'Could not prepare the selected release ({type(problem).__name__}). Check the manifest, connection and free disk space.')
+    image, runtime = selected['image'], selected['runtime']
     facts = host_facts()
     if facts["problems"]:
         fail(" ".join(facts["problems"]))
@@ -597,13 +749,20 @@ with lock_arcade(root):
             pin += f"gamer-{boot_id} {key_type} {key_data}\n"
         (vm / "known_hosts").write_text(pin)
         descriptor.update(boot_id=boot_id, host_key=f"{key_type} {key_data}")
-        descriptor["image_version"] = guest(descriptor, "cat /etc/gamer-image-version").stdout.strip()
+        version = guest(descriptor, "cat /etc/gamer-image-version")
+        descriptor['image_version'] = version.stdout.strip()
+        if 'image_dir' not in values and (version.returncode or descriptor['image_version'] != target['image']['version']):
+            fail('The guest did not report the image version selected by the signed manifest')
+        if values.get('manifest_url'):
+            descriptor['manifest_sha256'] = values['manifest_sha256']
+        descriptor['installations'] = {kind: path.relative_to(root / 'artifacts' / kind).parts[0]
+                                       for kind, path in selected.items() if f'{kind}_dir' not in values}
         if session_id:
             # Keep the pin private to the reservation. The agent only routes to a top-level boot_id.
             publish_vm(descriptor_file, sessions, session_id, {**sessions[session_id], "pinned": descriptor})
         if host_os == "Windows":
             verify_windows_guest(descriptor, driver)
-        publish_vm(descriptor_file, sessions, session_id, descriptor)
+        publish_ready(descriptor, sessions)
     except BaseException:
         # fail() exits via SystemExit. Stop only this unpublished child before undoing its reservation.
         if qemu.poll() is None:
@@ -622,9 +781,4 @@ with lock_arcade(root):
         if host_os == "Windows":
             remove_windows_snapshots(state)
         raise
-    # A different release may still be in use by a sibling VM.
-    if len(sessions) <= 1:
-        for kind in ("runtime", "image"):
-            if f"{kind}_dir" not in values:
-                prune_artifacts(kind, target[kind]["version"])
     mark("result", status="ready", memory_mb=memory_mb, cpus=cpus, stream_address=address, stream_port=stream_port)

@@ -31,9 +31,9 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# Keep the storage2 image and runtime while testing interrupted boots and save uploads.
-CANDIDATE = '21-storage4'
-PROCEDURE_DIGEST = '83a9b7e5db7c0d8efe293825cb9268876456fbc908bd1b4fd94707482525a76a'
+# Keep the storage2 image and runtime pins while testing verified upgrades and interrupted boots.
+CANDIDATE = '21-upgrades2'
+PROCEDURE_DIGEST = '01af1b4d97415af5aead7788809c4628f24d3b6c5cac3a53f6e9e8c45124c197'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()

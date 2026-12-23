@@ -1,6 +1,7 @@
 """Exercise the generated host procedures without touching a running arcade."""
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -8,8 +9,10 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import Mock, patch
 
 REPOSITORY = Path(__file__).resolve().parents[2]
@@ -133,6 +136,199 @@ class LifecycleTests(unittest.TestCase):
             return handle
 
         self.enterContext(patch.object(Path, 'open', open_file))
+
+    def release(self, version, darwin=False):
+        """Write a local release named version and select its hash for boot. Darwin uses the Mac archive format."""
+        source = self.state / version
+        source.mkdir()
+        if darwin:
+            archive = source / 'runtime.tar.gz'
+            (source / 'OmacVM').write_bytes(b'mac executable')
+            with tarfile.open(archive, 'w:gz') as bundle:
+                bundle.add(source / 'OmacVM', arcname='bin/OmacVM')
+        else:
+            archive = source / 'runtime.zip'
+            with zipfile.ZipFile(archive, 'w') as bundle:
+                bundle.writestr('bin/qemu-system-x86_64.exe', b'windows executable')
+                bundle.writestr('bin/renderer.dll', b'renderer')
+
+        def asset(path):
+            return dict(url=path.as_uri(), sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+
+        for name in ('vmlinuz', 'initramfs.img', 'part00', 'part01'):
+            (source / name).write_bytes(f'{version}:{name}'.encode())
+        files = [dict(name=name, **asset(source / name)) for name in ('vmlinuz', 'initramfs.img')]
+        files.append(dict(name='rootfs.qcow2', parts=[asset(source / name) for name in ('part00', 'part01')]))
+        target = dict(image=dict(version=version, files=files), runtime=dict(version=version, files=[
+            dict(name=archive.name, extract=True, **asset(archive))]))
+        manifest = source / 'release.json'
+        manifest.write_text(json.dumps({'targets': {'darwin-arm64' if darwin else 'windows-x86_64': target}}))
+        return dict(manifest_url=manifest.as_uri(), manifest_sha256=asset(manifest)['sha256'],
+                    show_window=True, local_stream_only=True)
+
+    def boot_release(self, options, reported_version):
+        """Run the generated boot with options. Simulate a guest returning reported_version after SSH startup."""
+        (self.state / 'boot.json').write_text(json.dumps(options))
+        facts = dict(hypervisor=True, session=1, commit=8192, available=8192, page_file_automatic=False, total=16384, cores=8)
+        self.commands.side_effect = [subprocess.CompletedProcess([], 0, text, '') for text in
+                                     (json.dumps(facts), 'boot-id ssh-ed25519 key', reported_version, 'first-draw-ok', '')]
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+
+    def test_upgrade_and_explicit_rollback_preserve_the_working_release(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        first = self.release('one')
+        second = self.release('two')
+        self.boot_release(first, 'one')
+        store = self.state / 'artifacts'
+        history = store / 'booted.json'
+        before = json.loads(history.read_bytes())
+        rootfs = store / 'image' / before['image'][0] / 'rootfs.qcow2'
+        self.assertEqual(rootfs.read_bytes(), b'one:part00one:part01')
+        self.assertIn(str(rootfs), str(self.launch.call_args.args[0]))
+        self.assertEqual(json.loads(self.descriptor.read_bytes())['manifest_sha256'], first['manifest_sha256'])
+        # A request for a different release cannot repurpose an already running guest.
+        (self.state / 'boot.json').write_text(json.dumps(second))
+        self.commands.side_effect = [subprocess.CompletedProcess([], 0, 'boot-id', '')]
+        with self.assertRaises(SystemExit) as refused:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(refused.exception.code, 1)
+        self.launch.assert_called_once()
+        self.descriptor.unlink()
+        with self.assertRaises(SystemExit):
+            self.boot_release(second, 'wrong-version')
+        self.assertEqual(self.launch.call_count, 2)
+        self.assertFalse(self.descriptor.exists())
+        self.assertEqual(json.loads(history.read_bytes()), before)
+        self.assertTrue(rootfs.exists())
+        self.boot_release(second, 'two')
+        self.assertEqual(json.loads(history.read_bytes())['image'][1], before['image'][0])
+        self.descriptor.unlink()
+        for name in ('vmlinuz', 'initramfs.img', 'part00', 'part01', 'runtime.zip'):
+            (self.state / 'one' / name).unlink()
+        self.boot_release(first, 'one')
+        self.assertEqual(json.loads(history.read_bytes())['image'][0], before['image'][0])
+        self.assertIn(str(rootfs), str(self.launch.call_args.args[0]))
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    def test_repair_preserves_rollback_and_only_reclaims_owned_files(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        store = self.state / 'artifacts/image'
+        history = store.parent / 'booted.json'
+        unrelated = store / '.install-personal'
+        unrelated.mkdir(parents=True)
+        (unrelated / 'keep').write_bytes(b'not an install')
+        abandoned = store / '.install-interrupted'
+        abandoned.mkdir()
+        (abandoned / '.gamer-staging').touch()
+        (abandoned / 'partial').write_bytes(b'partial')
+        for version in ('oldest', 'previous', 'current'):
+            options = self.release(version)
+            self.boot_release(options, version)
+            self.descriptor.unlink()
+        current, previous = json.loads(history.read_bytes())['image']
+        self.assertFalse(abandoned.exists())
+        self.assertEqual({path.name for path in store.iterdir()}, {current, previous, unrelated.name})
+        (store / current / 'vmlinuz').unlink()
+        self.boot_release(options, 'current')
+        fresh, retained = json.loads(history.read_bytes())['image']
+        self.assertNotEqual(fresh, current)
+        self.assertEqual(retained, previous)
+        self.assertTrue((store / previous / 'rootfs.qcow2').is_file())
+        self.assertFalse((store / current).exists())
+        self.assertEqual((unrelated / 'keep').read_bytes(), b'not an install')
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    def test_manifest_paths_and_redirected_cache_are_rejected(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        options = self.release('one')
+        path = self.state / 'one/release.json'
+        manifest = json.loads(path.read_bytes())
+        image = manifest['targets']['windows-x86_64']['image']
+        image['files'][0]['name'] = '../data.img'
+        payload = json.dumps(manifest).encode()
+        original = path.read_bytes()
+        path.write_bytes(payload)
+        with self.assertRaises(SystemExit):
+            self.boot_release(dict(options, manifest_sha256=hashlib.sha256(payload).hexdigest()), 'one')
+        self.assertFalse((self.state / 'artifacts').exists())
+        path.write_bytes(original)
+        (self.state / 'artifacts').symlink_to(self.state / 'vm', target_is_directory=True)
+        with self.assertRaises(SystemExit):
+            self.boot_release(options, 'one')
+        self.assertFalse((self.state / 'vm/runtime').exists())
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+        self.launch.assert_not_called()
+
+    def test_invalid_manifest_or_interrupted_download_never_launches(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        options = self.release('broken')
+        part = self.state / 'broken/part01'
+        part.unlink()
+        for problem in ('manifest', 'unavailable', 'corrupt'):
+            with self.subTest(problem=problem), self.assertRaises(SystemExit) as refused:
+                if problem == 'corrupt':
+                    part.write_bytes(b'wrong')
+                self.boot_release({**options, 'manifest_sha256': '0' * 64} if problem == 'manifest' else options, 'broken')
+            self.assertEqual(refused.exception.code, 1)
+            self.launch.assert_not_called()
+            self.assertFalse(self.descriptor.exists())
+            self.assertFalse((self.state / 'artifacts/booted.json').exists())
+            self.assertFalse(list((self.state / 'artifacts/image').glob('*')))
+        part.write_bytes(b'broken:part01')
+        self.boot_release(options, 'broken')
+        self.launch.assert_called_once()
+
+    def test_corrupt_installations_are_repaired_without_mutating_a_sibling(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        os.environ['GAMER_SESSION_ID'] = 'first'
+        options = self.release('one')
+        self.boot_release(options, 'one')
+        store = self.state / 'artifacts'
+        history = store / 'booted.json'
+        original = json.loads(history.read_bytes())
+        first = json.loads(self.descriptor.read_bytes())['sessions']['first']
+        library = store / 'runtime' / original['runtime'][0] / 'bin/renderer.dll'
+        rootfs = store / 'image' / original['image'][0] / 'rootfs.qcow2'
+        library.write_bytes(b'changed!')
+        rootfs.write_bytes(b'bad:part00bad:part01')
+        os.environ['GAMER_SESSION_ID'] = 'second'
+        slot = self.state / 'slots/1'
+        (slot / 'vm').mkdir(parents=True)
+        for name in ('vm/key', 'vm/key.pub', 'data.img'):
+            (slot / name).touch()
+        self.boot_release(options, 'one')
+        repaired = json.loads(history.read_bytes())
+        self.assertEqual((store / 'runtime' / repaired['runtime'][0] / 'bin/renderer.dll').read_bytes(), b'renderer')
+        self.assertEqual((store / 'image' / repaired['image'][0] / 'rootfs.qcow2').read_bytes(), b'one:part00one:part01')
+        self.assertEqual(library.read_bytes(), b'changed!')
+        self.assertEqual(rootfs.read_bytes(), b'bad:part00bad:part01')
+        self.assertEqual(json.loads(self.descriptor.read_bytes())['sessions']['first'], first)
+
+    def test_mac_release_uses_verified_tar_and_ignores_legacy_marker(self):
+        self.descriptor.unlink()
+        for name in ('vm/key', 'vm/key.pub'):
+            (self.state / name).touch()
+        legacy = self.state / 'artifacts/runtime/one'
+        legacy.mkdir(parents=True)
+        (legacy / '.complete').touch()
+        options = self.state / 'boot.json'
+        options.write_text(json.dumps(self.release('one', darwin=True)))
+        os.environ['GAMER_PARAMETERS'] = str(options)
+        responses = [subprocess.CompletedProcess([], 0, str(text), '') for text in
+                     (16 * 2**30, 8, 60, 'boot-id ssh-ed25519 key', 'one')]
+        with (patch('platform.system', return_value='Darwin'), patch('platform.machine', return_value='arm64'),
+              patch('subprocess.run', side_effect=responses), patch('subprocess.Popen') as launch,
+              patch('shutil.disk_usage', return_value=Mock(free=12 * 2**30))):
+            launch.return_value.pid = 42
+            launch.return_value.poll.return_value = None
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(Path(launch.call_args.args[0][0]).read_bytes(), b'mac executable')
+        self.assertTrue((legacy / '.complete').exists())
 
     def test_windows_uses_default_driver_and_checks_draw_before_ready(self):
         self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
@@ -264,6 +460,39 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(stopped.exception.code, int(running or recovery))
             self.assertEqual(self.descriptor.exists(), running or recovery)
             self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    def test_interrupted_upgrade_can_only_resume_the_selected_release(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        os.environ['GAMER_SESSION_ID'] = 'game'
+        selected = self.release('one')
+        reservations = []
+        original = Path.replace
+
+        def publish(path, target):
+            if target == self.descriptor:
+                reservations.append(path.read_bytes())
+            return original(path, target)
+
+        with patch.object(Path, 'replace', publish):
+            self.boot_release(selected, 'one')
+        history = self.state / 'artifacts/booted.json'
+        expected = json.loads(history.read_bytes())
+        history.unlink()
+        self.descriptor.write_bytes(reservations[-2])
+        for options, status in [(self.release('two'), 1), (selected, 0)]:
+            (self.state / 'boot.json').write_text(json.dumps(options))
+            self.commands.side_effect = [subprocess.CompletedProcess([], 0, text, '') for text in
+                                         ('42', 'boot-id', 'first-draw-ok')]
+            with self.assertRaises(SystemExit) as result:
+                runpy.run_path(str(SCRIPTS / 'boot.py'))
+            self.assertEqual(result.exception.code, status)
+            self.launch.assert_called_once()
+            if status:
+                self.assertEqual(self.descriptor.read_bytes(), reservations[-2])
+                self.assertFalse(history.exists())
+        self.assertEqual(self.descriptor.read_bytes(), reservations[-1])
+        self.assertEqual(json.loads(history.read_bytes()), expected)
 
     def test_cancelled_graphics_check_can_resume_only_the_pinned_guest(self):
         success = subprocess.CompletedProcess([], 0, 'first-draw-ok', '')

@@ -11,6 +11,8 @@ Use the [shared board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/b
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
+`21-upgrades2` combines [verified release installs and rollback](release-manifest.md) with `21-storage4` recovery. Replay `21-upgrades1` at `5fa2e4b`. Run the storage suite against generated procedures for interrupted updates, cache damage and release selection. A matrix trial with both local directories supplied does not exercise downloads.
+
 `21-storage4` adds recovery after SSH pinning and checks for open saves before confirming a flush. Replay `21-sessions1` at `bff25ac`.
 
 `21-sessions1` changes the host lifecycle, package retention and stream results. The pinned single-guest agent can still run the legacy matrix. For independent sessions, use a matching agent build and include the signed session ID on boot and shutdown. Keep the original `21-scanline1` results separate.

@@ -1,0 +1,5 @@
+path = "procedures/boot.py"
+qualname = "fetch_artifact"
+id_in_code = "no"
+status = "active"
+kind = "function"

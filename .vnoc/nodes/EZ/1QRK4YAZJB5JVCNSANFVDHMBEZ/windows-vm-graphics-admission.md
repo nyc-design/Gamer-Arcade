@@ -13,6 +13,6 @@ author: Coder
 - [x] Use [guest()] to run a fresh no-clear point check through [check_windows_graphics()]. Check actual pixels and samples, not driver versions.
 - [x] Verify the selected driver in QEMU when configured. Reject a failed check before reporting readiness instead of retrying with another driver.
 
-[windows_vulkan_driver()]: ../../../../procedures/boot.py#L232
-[guest()]: ../../../../procedures/boot.py#L106
-[check_windows_graphics()]: ../../../../procedures/boot.py#L329
+[windows_vulkan_driver()]: ../../../../procedures/boot.py#L235
+[guest()]: ../../../../procedures/boot.py#L108
+[check_windows_graphics()]: ../../../../procedures/boot.py#L332

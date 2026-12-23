@@ -16,15 +16,34 @@ parser.add_argument('--macos-runtime')
 options = parser.parse_args()
 release = options.image
 repository = "nyc-design/Gamer-Arcade"
+if not re.fullmatch(r'gamer-image-[A-Za-z0-9._-]+', release):
+    parser.error('Expected a Gamer image release tag')
 base = f"https://github.com/{repository}/releases/download/{release}"
+assets = json.loads(subprocess.check_output(['gh', 'release', 'view', release, '-R', repository, '--json', 'assets']))['assets']
+uploaded = {asset['name']: asset['digest'] for asset in assets if asset['state'] == 'uploaded'}
 targets = {}
 for architecture, names in (("amd64", ["windows-x86_64", "linux-x86_64"]), ("arm64", ["darwin-arm64", "linux-arm64"])):
-    listing = subprocess.run(["gh", "release", "download", release, "-R", repository, "-p", f"gamer-{architecture}-sha256.txt", "-O", "-"], capture_output=True, text=True)
-    if listing.returncode != 0:
-        continue  # this release has no build for the architecture
-    sums = {line.split()[1]: line.split()[0] for line in listing.stdout.splitlines() if line.strip()}
     prefix = f"gamer-{architecture}-"
-    parts = sorted(name for name in sums if name.startswith(prefix + "rootfs.qcow2.part"))
+    if not any(asset['name'].startswith(prefix) for asset in assets):
+        continue
+    # An interrupted download must not silently turn a two-architecture release into a partial one.
+    listing = subprocess.check_output(['gh', 'release', 'download', release, '-R', repository, '-p', prefix + 'sha256.txt', '-O', '-'], text=True)
+    sums = {}
+    for line in listing.splitlines():
+        if not line.strip():
+            continue
+        fields = line.split()
+        if len(fields) != 2 or not re.fullmatch('[a-f0-9]{64}', fields[0]) or fields[1] in sums:
+            parser.error(f'Invalid or duplicate checksum in the {architecture} image')
+        digest, name = fields
+        if uploaded.get(name) != 'sha256:' + digest:
+            parser.error(f'Missing or mismatched release asset: {name}')
+        sums[name] = digest
+    part_prefix = prefix + 'rootfs.qcow2.part'
+    parts = sorted(name for name in uploaded if name.startswith(part_prefix))
+    if (not parts or parts != [f'{part_prefix}{index:02d}' for index in range(len(parts))]
+            or not {prefix + 'vmlinuz', prefix + 'initramfs.img', *parts}.issubset(sums)):
+        parser.error(f'Incomplete {architecture} image in {release}')
     image = {
         "version": release,
         "files": [
@@ -35,6 +54,8 @@ for architecture, names in (("amd64", ["windows-x86_64", "linux-x86_64"]), ("arm
     }
     for name in names:
         targets[name] = {"image": image}
+if not targets:
+    parser.error(f'No image assets in {release}')
 for target, tag, archive in (
     ('windows-x86_64', options.windows_runtime, 'winq-emu-alpha10-portable.zip'),
     ('darwin-arm64', options.macos_runtime, 'gamer-runtime-darwin-arm64.tar.gz'),
