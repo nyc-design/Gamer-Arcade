@@ -1,11 +1,11 @@
 ---
 id: TASK-13
 title: 'B4: Align enrollment and migrate existing agent state'
-status: In Review
+status: Done
 assignee:
   - '@task-13-enrollment'
 created_date: '2026-12-19T01:12:13Z'
-updated_date: '2026-12-23T06:19:00Z'
+updated_date: '2026-12-23T06:47:16Z'
 labels:
   - platform
 dependencies: []
@@ -52,5 +52,5 @@ On December 23, the user approved opening and merging the TASK-13 PR and closing
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #102 aligns agent enrollment and preserves existing credentials. Local Linux arm64 validation at 68e7ff4 passed, including migration and restart. At a335352 the documentation defers docs/networking.md to #101. The user authorized separate review and merge and waived the deployment check for closure. Gamer PR 29 at 7f23f1d returned 501, so deployed interoperability was not verified.
+PR #102 merged at 6a53f6e on origin/main after all four GitHub checks passed. The CLI, tray, mock and contract now agree on enrollment and ARM architecture naming. Existing credentials migrate without consuming a code. Criterion 2 passed with the local Linux agent, mock and Redis, including restart and invalid requests. The user waived criterion 1 for closure, not as a pass: the Gamer PR 29 handler at 7f23f1d still returned 501. The overlapping networking paragraph was left to #101.
 <!-- SECTION:FINAL_SUMMARY:END -->
