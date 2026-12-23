@@ -5,12 +5,13 @@ status: In Progress
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:47Z'
-updated_date: '2026-12-23T05:12:10Z'
+updated_date: '2026-12-23T05:47:41Z'
 labels:
   - session
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L170
+  - https://github.com/nyc-design/Gamer-Arcade/pull/101
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -41,4 +42,6 @@ The user confirmed that simultaneous sessions belong to the same Gamer account. 
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Open. Separate sessions, runtime delivery, Linux, browser play and advanced input span multiple components.
+
+Draft PR #101 at aff0aed adds signed session routing to agent/src and procedures, separate stream ports, isolated VM disks and targeted shutdown. The contract, matrix, storage tests and session documentation changed together. Local checks passed. Windows validation is pending. Gamer PR 29 at 7f23f1d still needs per-session boot, connection reporting and shutdown.
 <!-- SECTION:NOTES:END -->
