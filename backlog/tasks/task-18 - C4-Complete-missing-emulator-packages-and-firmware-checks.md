@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-18-packages'
 created_date: '2026-12-19T01:12:17Z'
-updated_date: '2026-12-23T08:01:05Z'
+updated_date: '2026-12-23T08:05:07Z'
 labels:
   - compatibility
 dependencies: []
@@ -43,4 +43,6 @@ Work in testing/matrix on the shared guest launch path, not in host launchers or
 Imported from c658f10: Partial. [#47](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#shared-application-libraries-2026-12-17) supplied GLU and minizip. Windows Mupen64Plus reached a battle. Rice menu corruption also appeared natively. Citra, PS3 firmware, Vita fonts and ARM fixtures remain incomplete.
 
 Claimed from origin/main at 7d07b9f. RPCS3 and Vita3K were permanently blocked by the missing launch recipe. Vita3K also lost its nested title path. Upstream release metadata supplies both RPCS3 33afa21f and Vita3K 7546104e Linux AppImage digests for x86-64 and ARM64. No hardware or private files accessed.
+
+Branch task-18-packages at b1b8e77 contains the proposed flow in testing/matrix/run.py and .vnoc/nodes/X8/4F5RWZS8XNBZ001V8XA5X42XX8/emulator-package-and-firmware-logic-review.md. The 53 existing matrix tests, V-NOC and diff checks passed. The outline does not enable new launches. Await approval of the firmware preparation flow before implementation. Remaining work includes verifying private inputs, finding trustworthy Citra and ARM packages, implementing and testing launch preparation, the clean-start Rice comparison and actual play on all five titles.
 <!-- SECTION:NOTES:END -->
