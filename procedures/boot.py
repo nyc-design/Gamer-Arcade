@@ -391,8 +391,27 @@ def download(url: str, target: Path, sha256: str) -> None:
     partial.replace(target)
 
 
+# STUB: prepare_release
+def prepare_release(target: dict, sessions: dict) -> tuple[Path, Path]:
+    """Return the runtime and image selected by the verified manifest target. The sessions registry identifies other guests that may still use cached files."""
+    # Validate both entries before changing the cache. Local directory overrides remain outside release management.
+
+    # Reuse verified files or stage the requested versions without replacing any files needed by a running or recovering guest.
+
+    # Check both layouts before starting QEMU. A failed update must not select a different release without a new signed command.
+    raise NotImplementedError
+
+
+# STUB: fetch_artifact
 def fetch_artifact(kind: str, entry: dict) -> Path:
-    """Returns the folder that holds version `entry["version"]` of `kind` ("image" or "runtime"), downloading it first when it is missing."""
+    """Return a cached or newly installed image or runtime for kind and its signed manifest entry."""
+    # Reject unsafe paths and redirected cache directories. Bind each installation to the expected files and hashes, not just its version label.
+
+    # Check the installed files against a record made from verified downloads. A missing or damaged record must never authorize a cache hit.
+
+    # Stream parts into a private staging folder on the same volume. Verify each part before extracting archives or publishing files.
+
+    # Publish the complete installation by renaming the staging directory. Recover interrupted staging without deleting an earlier working installation.
     folder = state / "artifacts" / kind / entry["version"]
     if (folder / ".complete").exists():
         return folder
@@ -419,8 +438,12 @@ def fetch_artifact(kind: str, entry: dict) -> Path:
     return folder
 
 
+# STUB: prune_artifacts
 def prune_artifacts(kind: str, booted: str) -> None:
-    """Keeps the version that just booted and the one that booted before it, so a bad update can be undone, and removes the rest."""
+    """Keep the booted version of kind and its predecessor for rollback."""
+    # Record success atomically only after the guest reports the selected image version and the existing readiness checks pass.
+
+    # Preserve the last working release and defer removal while another guest may need it. Never remove unrecognized folders or mutable session state.
     record = state / "artifacts" / kind / "booted.json"
     if not record.parent.exists():
         return
