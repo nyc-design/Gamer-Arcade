@@ -23,7 +23,15 @@ A release manifest tells an arcade which Gamer image and which VM runtime to run
 
 A target is `<os>-<architecture>`: `darwin-arm64`, `windows-x86_64`, `linux-x86_64` or `linux-arm64`. A file with `parts` is downloaded piece by piece and joined, because a release asset may not exceed 2 GiB. A file with `extract` is an archive that is unpacked into the version's folder, and `folder` names the folder inside it that holds `bin`.
 
-The boot procedure downloads only when the environment is not running and a listed version is missing from `<state>/artifacts/<kind>/<version>/`. It checks each download's SHA-256, but trusts a cached `.complete` marker. Use an isolated cache or verify the cached files separately. After a successful boot it keeps that version and the one that booted before it, and removes older ones.
+### Upgrades and rollback
+
+The backend selects an upgrade by sending a new signed manifest URL and digest. The host never polls for the latest release. A running VM stays on its current release. Stop that session before requesting a different manifest for it. An explicit `image_dir` or `runtime_dir` bypasses download and verification for that component only.
+
+For each managed component, `boot` checks the cached file hashes and link targets against a local inventory made from verified downloads. This detects disk corruption, not malicious changes by someone who controls the agent account. An empty legacy `.complete` marker does not qualify. Legacy folders are left alone. A first upgrade can therefore need extra disk space.
+
+Downloads go into a private staging directory under `<state>/artifacts/<kind>/`. The host verifies each part before extracting a runtime or publishing a complete installation. Repairs use a new directory rather than changing files under a running guest. The host checks the guest image version against the manifest and runs the normal readiness checks before recording success in `<state>/artifacts/booted.json`. It preserves the previous working version of each component. Cleanup waits for a successful boot without another registered guest.
+
+If an update fails, the host reports failure. It never starts another release automatically. To roll back, send a new signed boot command with the previous manifest URL and digest. The previous manifest must be accessible. Verified files can be reused without downloading the installation again.
 
 ### Windows first-draw check
 
@@ -33,7 +41,7 @@ For a machine with the [verified first-draw failure](arcade-status.md#first-draw
 
 ### Generate the manifest
 
-`scripts/make-manifest.py` uses the image release's checksums and the selected Gamer-Arcade runtime assets' SHA-256 digests:
+`scripts/make-manifest.py` checks the image checksums against the uploaded assets and requires consecutive disk parts starting at `part00`. A checksum download failure stops generation. An architecture with no assets is omitted. The selected runtime archive must also have a published SHA-256 digest:
 
 ```sh
 python3 scripts/make-manifest.py gamer-image-21 --windows-runtime gamer-runtime-windows-fec7df5 > arcade-manifest.json

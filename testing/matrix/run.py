@@ -31,9 +31,9 @@ MAC = sys.platform == 'darwin'
 BUILD = Path.home() / 'gamer-build'
 ROOT = BUILD / 'matrix-tree'
 BASE = BUILD / 'baseline-21'
-# The scanline preset changed. Keep the draw5 procedures and storage2 image and runtime.
-CANDIDATE = '21-sessions1'
-PROCEDURE_DIGEST = '3b2be53d3b8775cb37de34d6f7063808cf2e7d0942ca1bf37836a0c5b48467f7'
+# Keep the storage2 image and runtime pins while testing verified upgrades.
+CANDIDATE = '21-upgrades1'
+PROCEDURE_DIGEST = '8ca58e5dd6a75d484821782bd153f285a9bbb32ef05a9aa744245e7c02997517'
 TARGETS = json.loads((TESTING / '21-storage2.json').read_text())['targets']
 DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['version'] if WINDOWS else BASE / 'runtime'
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()

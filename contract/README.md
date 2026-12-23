@@ -120,6 +120,8 @@ An unscoped boot keeps the legacy single descriptor below. It supports existing 
 
 `transport` is `ssh` on all hosts. `boot_id` is the isolated environment's `/proc/sys/kernel/random/boot_id`, never the Linux host boot ID. A legacy `local` descriptor is not a running environment.
 
+For a VM boot with a [release manifest](../docs/release-manifest.md), the descriptor records `manifest_sha256`. A request selecting a different manifest cannot reuse the running VM. A failed update does not authorize a downgrade. To roll back, the backend must send another signed boot command selecting the previous release.
+
 On Windows, `boot` also records `first_draw_verified: true` after the [hardware graphics check](../docs/release-manifest.md#windows-first-draw-check). The agent does not interpret this field. A running Windows VM without the field must be shut down before the new boot procedure can report it ready.
 
 A Linux descriptor also carries `linux_instance`, the system service invocation ID, and `systemd: "user"`. The agent compares the descriptor with `/run/gamer-linux-<uid>/endpoint.json` on each load. Only `identity_file` comes from the agent state folder. The service publishes a separate `hosts-<linux_instance>` pin before boot connects. A stopped or replaced instance invalidates the descriptor and cannot share a cached connection.

@@ -11,6 +11,8 @@ Use the [shared board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/b
 
 The first [diagnostic round](arcade-status.md) is complete. Keep `21-storage2` as a reference and label changed builds separately. Run focused regressions during implementation. Continue independent cases after a failure. Do not change the image, runtime, scripts, test drivers or application packages during a measured round.
 
+`21-upgrades1` adds [verified release installs and rollback](release-manifest.md). Keep `21-sessions1` results separate. Run the storage suite against generated procedures for interrupted updates, cache damage and release selection. A matrix trial with both local directories supplied does not exercise downloads.
+
 `21-sessions1` changes the host lifecycle, package retention and stream results. The pinned single-guest agent can still run the legacy matrix. For independent sessions, use a matching agent build and include the signed session ID on boot and shutdown. Keep the original `21-scanline1` results separate.
 
 `21-scanline1` keeps the `21-draw5` procedures and changes only the scanline test input. Copy both [Gamer scanline files](../shader-common/presets/) into `matrix-tree/presets/` beside the existing tint preset. Keep the old `scanline.slangp` and its shader for replay at `2625a39`. Check that `check` reports `scanline verified` before running a shaded case.

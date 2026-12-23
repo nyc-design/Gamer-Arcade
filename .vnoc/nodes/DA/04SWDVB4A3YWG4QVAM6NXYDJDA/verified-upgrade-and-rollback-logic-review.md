@@ -9,13 +9,13 @@ author: Coder
 
 The checks approve the proposed logic, not the implementation.
 
-- [ ] [Select the release][prepare] from the signed manifest for this host. Keep explicit local directories and the administrator's Linux image outside the downloader.
-- [ ] [Validate the cached installation][fetch] against the selected content and the installed file hashes. Rebuild a missing or broken installation in a separate directory. Do not replace files a running or recovering guest might need.
-- [ ] [Download each part][download] into staging and verify its hash. [Publish complete files][fetch] on the same volume only after the contents pass verification. Recover interrupted staging on retry.
-- [ ] [Check both the runtime and image][prepare] before launch. Verify the guest's reported image version and existing readiness checks before [recording success][retain]. Keep the previous working release. Skip removal when another session might use the files.
-- [ ] On failure, keep the current game and user data intact. Report the failure instead of silently booting a different version. [Select the previous release][prepare] only when another signed boot command requests it.
+- [x] [Select the release][prepare] from the signed manifest for this host. Keep explicit local directories and the administrator's Linux image outside the downloader.
+- [x] [Validate the cached installation][fetch] against the selected content and the installed file hashes. Rebuild a missing or broken installation in a separate directory. Do not replace files a running or recovering guest might need.
+- [x] [Download each part][download] into staging and verify its hash. [Publish complete files][fetch] on the same volume only after the contents pass verification. Recover interrupted staging on retry.
+- [x] [Check both the runtime and image][prepare] before launch. Verify the guest's reported image version and existing readiness checks before [recording success][retain]. Keep the previous working release. Skip removal when another session might use the files.
+- [x] On failure, keep the current game and user data intact. Report the failure instead of silently booting a different version. [Select the previous release][prepare] only when another signed boot command requests it.
 
-[prepare]: ../../../../procedures/boot.py#L363
-[fetch]: ../../../../procedures/boot.py#L374
-[download]: ../../../../procedures/boot.py#L348
-[retain]: ../../../../procedures/boot.py#L410
+[prepare]: ../../../../procedures/boot.py#L389
+[fetch]: ../../../../procedures/boot.py#L434
+[download]: ../../../../procedures/boot.py#L352
+[retain]: ../../../../procedures/boot.py#L495
