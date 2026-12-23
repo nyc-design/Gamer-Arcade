@@ -84,7 +84,7 @@ class ConsoleSetupTests(unittest.TestCase):
 
     def test_citra_and_unpinned_arm_packages_do_not_use_lookalikes(self):
         (self.root / 'Emulators').mkdir(parents=True)
-        for name in ('citra', 'mupen64plus', 'desmume'):
+        for name in ('citra', 'mupen64plus'):
             (self.root / 'Emulators' / (name + '.AppImage')).write_bytes(b'unverified')
             _, inventory = run.preflight('darwin-arm64', [name])
             self.assertIn(f'no verified {name} package for aarch64', inventory[name][1])

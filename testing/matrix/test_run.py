@@ -796,7 +796,7 @@ class MatrixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
             (run.ROOT / 'Emulators').mkdir()
             (run.ROOT / 'Games').mkdir()
-            for name in ('mupen64plus', 'desmume', 'mgba-dev'):
+            for name in ('mupen64plus', 'mgba-dev'):
                 filename, checksum = run.AMD64_FIXTURES[name]
                 (run.ROOT / 'Emulators' / filename).write_bytes(b'unverified')
                 (run.ROOT / 'Games' / run.ALL_CASES[name][1]).write_bytes(b'game')
@@ -833,10 +833,11 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(argv[argv.index('--gfx') + 1], bundle + '/mupen64plus-video-rice.so')
         self.assertEqual(argv[-1], run.MOUNT + 'Games/fixture.z64')
 
-    def test_desmume_gtk_reads_the_renderer_from_the_private_profile(self):
-        arguments, settings = run.recipe('desmume', 'opengl', 'normal')
-        self.assertEqual(arguments, [])
-        self.assertEqual(settings, ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'))
+    def test_ds_workloads_keep_melonds_without_reusing_retired_e07(self):
+        self.assertNotIn('desmume', run.ALL_CASES)
+        self.assertEqual(run.CASES['melonds'], ('E06', run.PLATINUM))
+        workloads = {case['workload_id'] for case in run.select_cases('full', run.CASES, set())}
+        self.assertNotIn('E07', workloads)
 
     def test_no_implicit_package_or_update_selection(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):

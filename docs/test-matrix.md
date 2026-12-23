@@ -108,7 +108,7 @@ Local Dolphin waits up to 35 seconds for data in the new profile's render log on
 
 Use `fast --only retroarch` for Gambatte and `fast --only retroarch32` for SameBoy. The signed reader reports only one unambiguous `SET_PIXEL_FORMAT` value from the launch's private RetroArch log. SameBoy requires XRGB8888. The core's pixel format does not identify the presentation API or prove gameplay.
 
-For the Windows guest, stage the unmodified [Mupen64Plus 2.6.0 Linux64 bundle](https://github.com/mupen64plus/mupen64plus-core/releases/tag/2.6.0) and [DeSmuME 0.9.13-2 AppImage](https://github.com/pkgforge-dev/DeSmuME-AppImage/releases/tag/0.9.13-2%402026-12-02_1796197379) under `Emulators` with the names and hashes in `AMD64_FIXTURES`. The cache extracts Mupen64Plus without running its installer. The runner requests the Rice plugin. DeSmuME reads `Core3D=2` from the private GTK profile. Only OpenGL has a test recipe. Neither a requested renderer nor a ready preflight proves successful loading. See task C4 on the board.
+For the Windows guest, stage the unmodified [Mupen64Plus 2.6.0 Linux64 bundle](https://github.com/mupen64plus/mupen64plus-core/releases/tag/2.6.0) under `Emulators` with the name and hash in `AMD64_FIXTURES`. The cache extracts Mupen64Plus without running its installer. The runner requests the Rice plugin. Only OpenGL has a test recipe. Neither a requested renderer nor a ready preflight proves successful loading. See task C4 on the board.
 
 ### PS3 and Vita inputs
 
@@ -175,6 +175,8 @@ Repeat on the Legion Go, additional Macs and Linux PCs, including Intel and Nvid
 
 Freeze the exact package, game revision, save, input sequence and settings in a private fixture inventory before timing. Use one repeatable gameplay scene per row, not a menu. A missing build or game stays visible. Different executables are separate results, not automatic substitutes for each other.
 
+DeSmuME is outside the supported matrix as of December 23, 2026. Keep E07 reserved for historical results. Nintendo DS testing continues with melonDS (E06).
+
 | ID | Application | Required scene or check |
 |---|---|---|
 | E01 | SameBoy | Scroll a Game Boy scene. |
@@ -183,7 +185,6 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E04 | Dolphin | Replay the same Pokémon Colosseum battle. |
 | E05 | Cemu | Keep x86-64 `2.6-4` separate from the SHA-256 pinned ARM64 nightly `2a7f632d2`. Verify `CPU-Mode: 1 (gameprofile)` on x86-64 and the multi-core recompiler on ARM64. Use the full identifier from the package’s SDL library in the [player profile](arcade-status.md#cemu-controller-profile-2026-12-18). Restore the same registered save for [Single Battle at Ferrum Stadium](arcade-status.md#cemu-registration-and-battle-on-windows-2026-12-19) on each API. |
 | E06 | melonDS | Verify both DS screens together and in separate windows. |
-| E07 | DeSmuME | Use the same DS scene and check both screens. |
 | E08 | Azahar | Check both 3DS screens during movement. |
 | E09 | Citra | Use the same 3DS scene. Do not count Azahar as Citra. |
 | E10 | Eden | Use the SHA-256 pinned `3726c5790d` standard GCC AppImage for each guest architecture. Play Pokémon Legends Z-A, save and resume in a fresh session. On Mac and Windows, require Vulkan for gameplay. The runner records [OpenGL as blocked](arcade-status.md#eden-station-gameplay-2026-12-22) without launching it or failing the run for that exclusion alone. Keep v0.2.1 measurements separate. Use official releases only. Do not start a cold build, rewrite shaders or bypass hardware admission. See C1 and G2 separately. |
