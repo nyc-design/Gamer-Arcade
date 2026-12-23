@@ -1,10 +1,11 @@
 ---
 id: TASK-43
 title: 'A5: Deliver reproducible upgrades with rollback'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-43-upgrades'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-19T01:12:38Z'
+updated_date: '2026-12-23T06:19:01Z'
 labels:
   - session
 dependencies: []
