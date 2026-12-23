@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T10:20:34Z'
+updated_date: '2026-12-23T10:31:12Z'
 labels:
   - compatibility
 dependencies: []
@@ -66,6 +66,8 @@ At 18c6761 the official Win64 0.9.13 archive matched SHA-256 cbf710b8e6b29f0904e
 The independent testing/opengl-shader/legacy.py check at 18c6761 reused testing/image/texel_views.py and reproduced the missing tint without any emulator on hardware Zink/Venus. Both samples were (55,180,180), but the upper sample should have been (155,90,90). The border and overlay matched. Local image (15), matrix (53) and storage (72) tests passed. At 1f07753 the shared hook outline is comments only in opengl-shader/src/lib.rs. The linked checklist is attached to the regression file. Formatting and V-NOC checks passed. No runtime or image behavior has changed. All temporary disks and transfer archives were reclaimed. Windows released.
 
 At 1f07753 on Windows x86-64 the unshaded Win64 release on Proton Experimental 11.0 advanced from frame 1 to 10 in about 9.5 seconds. DirectDraw had no visible counter or picture. The Wine trace showed 830–877 ms between the overlay glTexImage2D entry and glBegin on successive updates after startup. The main thread repeatedly timed out after about 500 ms during that interval. The normal wait is in frontend/windows/main.cpp:1321 in release_0_9_13, separate from Lua. Disabling audio, the limiter or threaded dispatch, changing the 3D core and changing presentation or submission settings did not restore responsive play. A standalone hardware EGL control and a mapped GLX window both uploaded BGRA twice to texture zero with a blended second draw. The seven GLX second uploads took 1.3–15.2 ms. Neither control reproduces the long delay. This does not yet distinguish Wine from the application. No shared driver change is justified. The approved review is recorded in abc706c. Both criteria remain open.
+
+On the Windows host at 1f07753, the isolated MinGW WGL test used the same Proton 11.0 build, pixel format 165 and hardware Zink/Venus. The test completed 24 frames and 48 BGRA uploads. In the six initial frames the second upload took 1.43–11.56 ms, including startup. The release call with a null device and non-null context failed, yet the next frame still completed. Releasing both correctly, waiting for GL completion and using separate textures also showed no long interval. A direct Proton launch traced all 48 draws with no upload-to-draw interval above 34 ms. These tests do not reproduce the standalone application delay and do not establish its cause. No production code changed. Neither criterion is met.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -86,6 +88,15 @@ created: 2026-12-23T08:48:56Z
 ---
 
 Please review the shared legacy OpenGL draw flow at 1f07753. It covers context-local texture zero, replay only for measurement, and restoration before overlays. The separate slow startup and the four live preset transitions are still open.
+
+---
+
+author: @task-21-desmume
+created: 2026-12-23T10:31:12Z
+
+---
+
+May I evaluate the DeSmuME libretro core with the existing RetroArch frontend, hardware OpenGL and the same two-screen scene? This would be a separate candidate, not a standalone pass.
 
 ---
 <!-- COMMENTS:END -->
