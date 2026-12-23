@@ -4,6 +4,14 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## Enrollment on Linux arm64, 2026-12-23
+
+**TASK-13.** At `68e7ff4`, the built agent enrolled against the local mock and subscribed to Redis. The agent moved an existing credential to `enrollment.json` and subscribed again after restart. The credential bytes stayed identical and the file mode was `0600`. The agent tests also verified authenticated claims after migration and a forced restart, rejection of invalid state and precedence when both filenames exist.
+
+The mock rejected ten malformed requests without consuming the code. The same code then worked once. Unknown and reused codes returned `403`. Requests in the frozen arm64 and x86_64 formats worked on the mock's legacy route. The agent passed formatting and Clippy checks, 33 default tests and 26 tray library tests. The existing real-systemd test was ignored. The storage and matrix suites passed 57 and 52 tests respectively.
+
+This was not a deployment or desktop test. [Gamer PR 29](https://github.com/nyc-design/Gamer/pull/29) at `7f23f1d` defines the request and response, but its enrollment handler still returns `501`.
+
 ## Windows disk recovery, 2026-12-23
 
 **TASK-35.** The Windows NTFS run of [verify_vm.py](../testing/storage/verify_vm.py) at `e60c4de` passed three boots on the Ryzen 5800H. Two image 21 attempts failed during startup. The successful run used the verified local g11 guest, renderer `52fe127` and process-local Vulkan manifest. The loaded renderer path and hash matched. This is not a pass for image 21.
