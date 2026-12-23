@@ -166,6 +166,17 @@ def storage_ready():
     return volume.is_dir() and shutil.disk_usage(volume).free >= MIN_FREE_GIB * 2**30
 
 
+# STUB: check_console_inputs
+def check_console_inputs(name, host, locations, problems):
+    """Check the emulator named by name for the guest architecture in host. Save verified inputs in locations and append blockers to problems."""
+    # Match the exact Linux package and digest for the guest CPU. Keep unverified Citra and ARM builds blocked rather than choosing a different emulator or architecture.
+
+    # Check the selected game layout, including the Vita title directory and metadata. Reject incomplete inputs before booting the guest.
+
+    # Check the authorized firmware and separate Vita font package. Keep their identities private so guest preparation can reject changes after preflight.
+    pass
+
+
 # IMPLEMENTED: preflight
 def preflight(host, cases):
     """Return readiness for each case in `cases` using the local paths and candidate selected by `host`."""
@@ -614,6 +625,19 @@ def probe_metrics(text):
         for key in ('lat_p50_us', 'lat_p95_us', 'net_p50_us', 'net_p95_us'):
             metrics.pop(key, None)
     return metrics
+
+
+# STUB: prepare_console
+def prepare_console(name, paths, profile, executable, api):
+    """Yield launch arguments for RPCS3 or Vita3K selected by name. Use verified paths, a private profile, the cached executable and the graphics API selected by api."""
+    # Use the signed guest configuration step to recheck firmware bytes and run the cached emulator's own installer without writing to the source tree.
+
+    # Check the installed PS3 system library or Vita system files and fonts. Stop before connecting a stream if setup failed, even if the installer returned zero.
+
+    # Keep the title and its metadata together under the Vita title ID. Give RPCS3 the selected game path and keep renderer settings and writes in the private profile.
+
+    # Release temporary installation data after the application stops or setup fails. Never remove original files, saves or another session's data.
+    pass
 
 
 # OUTLINED: run_case
