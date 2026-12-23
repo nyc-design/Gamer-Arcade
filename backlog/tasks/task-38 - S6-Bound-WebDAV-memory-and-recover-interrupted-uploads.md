@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:34Z'
-updated_date: '2026-12-23T06:40:53Z'
+updated_date: '2026-12-23T06:42:06Z'
 labels:
   - storage
 dependencies: []
@@ -30,6 +30,12 @@ Local delayed reads and retries do not establish remote performance or save inte
 - [ ] #2 Record stalls, memory, interrupted uploads and restored digest.
 - [ ] #3 The delayed local mock does not prove remote throughput.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Trace the shared mount, flush, unmount and pending upload recovery path. Reuse the existing buffer tests and fix any demonstrated gaps before testing. Check a large cold and warm read, memory and upload interruption with a fresh digest on an authorized remote WebDAV test share. Never send real saves to a test service. If no share is available, keep remote verification open and separate from controlled local tests.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
