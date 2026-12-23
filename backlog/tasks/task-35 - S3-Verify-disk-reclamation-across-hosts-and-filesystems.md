@@ -1,11 +1,11 @@
 ---
 id: TASK-35
 title: 'S3: Verify disk reclamation across hosts and filesystems'
-status: In Review
+status: Done
 assignee:
   - '@task-35-ntfs'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T05:00:51Z'
+updated_date: '2026-12-23T05:01:27Z'
 labels:
   - storage
 dependencies: []
@@ -58,6 +58,8 @@ PR #99 merged at 7e51e01 and was verified on origin/main. GitHub reported no app
 Windows NTFS at 7e51e01 exposed access denied during replacement with an open original. The original was preserved. A path guard test also depended on the temporary directory location.
 
 Windows verification and fixes are pushed to task-35-ntfs at bf9c7ab. The Windows run at e60c4de passed three boots, including interrupted shutdown, on NTFS with the verified g11 image, renderer 52fe127 and a process-local driver. Both image 21 starts failed. Clean shutdown shrank allocation by 134,479,872 and 134,348,800 bytes. Both restarts preserved enrollment, package hash and synthetic pending save with dirty marker. Cleanup returned all 206,962,688 remaining disk bytes, and both identity backups matched. No live test processes remain. At e01f0d3, 16 Windows and 56 Linux tests passed. Both failed 8 GiB disks were compacted without losing logical contents. One replacement did not show an immediate host gain and was correctly flagged. A separate 301-range NTFS fixture passed full SHA-256 and recovered host space. Linux ext4 recovered 33,538,048 bytes offline with matching hashes. See testing/storage/recover.py, test_host_storage.py, verify_vm.py, docs/test-matrix.md, docs/arcade-status.md and AGENTS.md. The Windows assignment is verified. Criterion 1 calls for additional machines and filesystems. Only Windows had new repeated boots, not Linux or a second new machine. Await user decision on coverage and PR approval.
+
+PR #100 merged as ad2862e. The merge and tested branch were verified on origin/main. There were no GitHub checks or unresolved reviews. Closed with user approval of the documented coverage.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
