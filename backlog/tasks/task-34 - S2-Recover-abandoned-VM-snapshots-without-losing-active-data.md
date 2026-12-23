@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T06:42:05Z'
+updated_date: '2026-12-23T06:59:22Z'
 labels:
   - storage
 dependencies: []
@@ -57,4 +57,6 @@ At ee39a41 testing/storage/test_lifecycle.py simulates an interruption after pro
 PR #87 merged as bae2b78. The interruption tests are simulated, not proof of real cancellation with a detached VM still alive. Actual snapshot safety remains open.
 
 Handoff on December 20, 2026. The earlier Windows recovery of an interrupted scratch snapshot after 12.2 GB of crash leftovers is real but did not exercise both cancellation points. PR #87 (ee39a41, merged as bae2b78) added portable tests; it did not change host snapshot handling. The simulated retry after the first process was gone preserved the disk and unconfirmed save. A retry after publication reused the descriptor. An unreachable live process prevented a new launch and retained storage. The suite also checks scoped repeatable cleanup and refusal of redirected directories. All 40 storage tests passed on the 292e5ff merge inputs. The later Windows failed-draw shutdown left no snapshot, but that orderly failure is not a cancellation test.
+
+At bff25ac on Windows the signed cancellation immediately before endpoint publication kept QEMU detached. Both boot retry and shutdown refused the PID-only reservation. The private test had to use its own verified guest pin to power off. After publication a retry reused the original VM. Active disks and snapshots survived, an unrelated file stayed in place, and reboot reclaimed a synthetic abandoned scratch file. The test disk was released. Fix the missing recovery path for a guest with an established SSH pin, not by trusting a PID alone.
 <!-- SECTION:NOTES:END -->
