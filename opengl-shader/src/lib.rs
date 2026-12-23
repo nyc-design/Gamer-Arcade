@@ -2226,7 +2226,7 @@ unsafe fn current_context() -> Option<(usize, Binding)> {
 
 // Keep these entry points out of symbol lookup until the pair can be enabled together.
 /*
-// STUB: glBegin
+// OUTLINED: glBegin
 /// Starts a primitive of type `mode` and records its vertices only when the hook needs to measure a picture.
 ///
 /// # Safety
@@ -2244,7 +2244,7 @@ pub unsafe extern "C" fn glBegin(mode: c_uint) {
     // Start the original primitive once. OpenGL forbids changing texture bindings between glBegin and glEnd.
 }
 
-// STUB: glEnd
+// OUTLINED: glEnd
 /// Finishes the primitive and restores the application texture before the next draw.
 ///
 /// # Safety
