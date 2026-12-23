@@ -79,10 +79,11 @@ class MatrixTests(unittest.TestCase):
         arguments = ['make-manifest.py', 'gamer-image-test', '--windows-runtime', tag]
         archive = 'winq-emu-alpha10-portable.zip'
         assets = {'assets': [{'name': archive, 'state': 'uploaded', 'digest': 'sha256:' + 'a' * 64}]}
-        listing = 'abc gamer-amd64-vmlinuz\ndef gamer-amd64-initramfs.img\n123 gamer-amd64-rootfs.qcow2.part00'
+        files = ['gamer-amd64-' + name for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2.part00')]
+        image = {'assets': [dict(name=name, state='uploaded', digest='sha256:' + 'b' * 64) for name in files]}
+        listing = '\n'.join('b' * 64 + '  ' + name for name in files)
         with (patch.object(sys, 'argv', arguments), patch('sys.stdout', new_callable=io.StringIO) as output,
-              patch('subprocess.run', side_effect=[subprocess.CompletedProcess([], 0, listing), subprocess.CompletedProcess([], 1)]),
-              patch('subprocess.check_output', return_value=json.dumps(assets))):
+              patch('subprocess.check_output', side_effect=[json.dumps(image), listing, json.dumps(assets)])):
             runpy.run_path(str(run.SOURCE / 'scripts/make-manifest.py'))
         targets = json.loads(output.getvalue())['targets']
         runtime = targets['windows-x86_64']['runtime']
@@ -90,6 +91,33 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual(runtime['files'][0]['url'], f'https://github.com/nyc-design/Gamer-Arcade/releases/download/{tag}/{archive}')
         self.assertEqual(runtime['files'][0]['sha256'], 'a' * 64)
         self.assertNotIn('runtime', targets['linux-x86_64'])
+
+    def test_manifest_refuses_incomplete_or_changed_release_assets(self):
+        names = ['gamer-arm64-' + name for name in ('vmlinuz', 'initramfs.img', 'rootfs.qcow2.part00', 'rootfs.qcow2.part01')]
+        for problem in ('download', 'missing part', 'gap', 'mismatch', 'duplicate', 'missing checksum', 'empty'):
+            with self.subTest(problem=problem):
+                files = names.copy()
+                if problem == 'gap':
+                    files[-1] = 'gamer-arm64-rootfs.qcow2.part02'
+                listing = ['a' * 64 + '  ' + name for name in files]
+                if problem == 'missing part':
+                    files.pop()
+                if problem == 'missing checksum':
+                    listing.pop()
+                if problem == 'duplicate':
+                    listing.append(listing[0])
+                if problem == 'empty':
+                    files.clear()
+                digest = 'b' * 64 if problem == 'mismatch' else 'a' * 64
+                image = {'assets': [dict(name=name, state='uploaded', digest='sha256:' + digest) for name in files]}
+                failure = subprocess.CalledProcessError(1, 'gh')
+                responses = [json.dumps(image), failure if problem == 'download' else '\n'.join(listing)]
+                with (patch.object(sys, 'argv', ['make-manifest.py', 'gamer-image-test']),
+                      patch('sys.stdout', new_callable=io.StringIO) as output, patch('sys.stderr', new_callable=io.StringIO),
+                      patch('subprocess.check_output', side_effect=responses),
+                      self.assertRaises(subprocess.CalledProcessError if problem == 'download' else SystemExit)):
+                    runpy.run_path(str(run.SOURCE / 'scripts/make-manifest.py'))
+                self.assertEqual(output.getvalue(), '')
 
     def test_linux_spot_is_opt_in_and_requires_budget(self):
         script = Path(run.__file__).with_name('linux_spot.py')
