@@ -1,11 +1,11 @@
 ---
 id: TASK-53
 title: 'A15: Verify isolation across simultaneous player sessions'
-status: In Review
+status: Done
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:47Z'
-updated_date: '2026-12-23T06:04:32Z'
+updated_date: '2026-12-23T06:37:52Z'
 labels:
   - session
 dependencies: []
@@ -51,5 +51,5 @@ On Windows at aff0aed the matching CI agent admitted two simultaneous mGBA sessi
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #101 is ready for user review. The tested implementation is aff0aed and dc25c85 adds evidence only. Local suites and all four original agent CI jobs passed. Two Windows trials used one account and separate sessions with clean teardown. Gamer PR 29 still needs lifecycle integration. No Linux concurrency, Mac hardware or general OS claim.
+PR #101 merged into main at bff25ac. The owner requested closure of the implementation and deferred remaining testing. Windows trials at aff0aed verified two independent games on one account with a signed mock. The agent recovered both sessions after restart, and repeated shutdown of one game left the other playing. All four implementation CI jobs passed. The documentation-only repeat lacked a hosted macOS runner. The lifecycle handoff is on nyc-design/Gamer#29. Production integration, combined coverage with TASK-43, TASK-49 and TASK-52, two physical controllers and client-side audio separation are not verified. Linux remains single-session.
 <!-- SECTION:FINAL_SUMMARY:END -->
