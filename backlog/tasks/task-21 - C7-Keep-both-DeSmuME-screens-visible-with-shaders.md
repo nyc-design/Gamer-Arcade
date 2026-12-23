@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T07:51:06Z'
+updated_date: '2026-12-23T08:06:32Z'
 labels:
   - compatibility
 dependencies: []
@@ -50,4 +50,21 @@ Imported from c658f10: Open. Windows DeSmuME streamed plain with a GTK profile, 
 M4 preflight blocked both cases. There is no ARM DeSmuME fixture. The pinned AppImage release publishes x86-64 only, and Vulkan has no validated recipe. Windows is outside this assignment.
 
 Handoff on December 20, 2026. At 3940ea6 the pinned Windows guest DeSmuME package rejected the renderer command-line flag. At a55d6ad the GTK profile with Core3D=2 got a plain stream, not verified gameplay. Both shaded cases exited zero before a window opened, including on a fresh-boot retry. The runner now sets the profile. The M4 has no matching ARM64 fixture. No emulator code was changed. TASK-64 depends on this task.
+
+On Windows x86-64 at f2009ce and 7d07b9f the pinned 0.9.13-2 AppImage opened a changing 1280×960 plain GTK window. This is not proof of both screens in play. Shaded launches failed before a window opened. The kernel logged a segmentation fault despite no coredump entry. A shader socket survived the failed process. The matching GL library directory still left the bundled libGL mapped. Switching to X11 or disabling GDK GL did not restore the window. Both disposable disks were reclaimed. No criteria passed.
+
+In the upstream release_0_9_13 source, desmume/src/frontend/posix/gtk/main.cpp:1316–1369 draws each final picture through Cairo. Core3D at lines 3462–3497 selects the 3D engine only. No alternate desmume CLI binary was found beside the launched binary. The CLI source lists only null and software cores. Do not shade the complete window or count a live 3D context as presentation. The official Win64 build instead uploads the combined picture separately from the HUD in frontend/windows/display.cpp:444–453, using legacy glBegin draws at line 315. The shared hook does not capture these draws today. This is a candidate, not a verified fix.
 <!-- SECTION:NOTES:END -->
+
+## Comments
+
+<!-- COMMENTS:BEGIN -->
+author: @task-21-desmume
+created: 2026-12-23T08:06:32Z
+
+---
+
+May I test the official standalone DeSmuME 0.9.13 Win64 release in an isolated guest Proton prefix and extend the shared OpenGL hook for legacy draws only if the complete picture reaches that path? The pinned GTK package stays intact.
+
+---
+<!-- COMMENTS:END -->
