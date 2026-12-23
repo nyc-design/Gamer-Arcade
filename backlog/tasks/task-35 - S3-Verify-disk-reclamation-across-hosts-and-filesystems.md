@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-35-ntfs'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T04:14:53Z'
+updated_date: '2026-12-23T04:51:14Z'
 labels:
   - storage
 dependencies: []
@@ -28,7 +28,7 @@ A shrinking guest allocation does not guarantee space is returned on each host f
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Check allocated bytes after repeated boots on additional machines and filesystems.
-- [ ] #2 Preserve identity, cached packages and pending writes.
+- [x] #2 Preserve identity, cached packages and pending writes.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -55,4 +55,6 @@ The user approved opening and merging PR #99. The PR covers the safeguards, not 
 PR #99 merged at 7e51e01 and was verified on origin/main. GitHub reported no applicable checks or review threads. The 128 local tests and Linux recovery result apply to this merge. The additional native host and filesystem checks remain outstanding. Resume from origin/main, not the merged feature worktree.
 
 Windows NTFS at 7e51e01 exposed access denied during replacement with an open original. The original was preserved. A path guard test also depended on the temporary directory location.
+
+Windows verification and fixes are pushed to task-35-ntfs at bf9c7ab. The Windows run at e60c4de passed three boots, including interrupted shutdown, on NTFS with the verified g11 image, renderer 52fe127 and a process-local driver. Both image 21 starts failed. Clean shutdown shrank allocation by 134,479,872 and 134,348,800 bytes. Both restarts preserved enrollment, package hash and synthetic pending save with dirty marker. Cleanup returned all 206,962,688 remaining disk bytes, and both identity backups matched. No live test processes remain. At e01f0d3, 16 Windows and 56 Linux tests passed. Both failed 8 GiB disks were compacted without losing logical contents. One replacement did not show an immediate host gain and was correctly flagged. A separate 301-range NTFS fixture passed full SHA-256 and recovered host space. Linux ext4 recovered 33,538,048 bytes offline with matching hashes. See testing/storage/recover.py, test_host_storage.py, verify_vm.py, docs/test-matrix.md, docs/arcade-status.md and AGENTS.md. The Windows assignment is verified. Criterion 1 calls for additional machines and filesystems. Only Windows had new repeated boots, not Linux or a second new machine. Await user decision on coverage and PR approval.
 <!-- SECTION:NOTES:END -->
