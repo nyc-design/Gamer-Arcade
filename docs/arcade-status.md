@@ -2,7 +2,15 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-sessions1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-upgrades1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Verified VM upgrades and explicit rollback, 2026-12-23
+
+**TASK-43.** On Linux arm64, `5fa2e4b` passed 69 storage and 53 matrix tests. The 13 generated procedures matched `21-upgrades1` (`8ca58e5dd6a75d484821782bd153f285a9bbb32ef05a9aa744245e7c02997517`). Tests used real file downloads and extraction with simulated host, QEMU and SSH responses. They covered interrupted and corrupt downloads, changed cached files, a sibling session, a guest reporting the wrong version and explicit rollback. A failed upgrade never launched an older version.
+
+The manifest checks at `4fd41fb` reproduced the previous manifest bytes for images 21 and 38 with Windows runtime `fec7df5`. A separate Linux run during implementation downloaded the published amd64 files into an empty temporary cache. Selecting image 21 downloaded four files including the runtime. Selecting 38 downloaded three image files. Selecting 21 again reused the verified installation without downloading any payload files. The trial removed its cache afterward. This run preceded the final cleanup and reconnect guards.
+
+The release selections came from local test parameters. These results do not establish backend deployment, native VM startup, or publication of a new release. No desktop or cloud host was used.
 
 ## Independent VM sessions, 2026-12-23
 
