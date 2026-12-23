@@ -796,7 +796,8 @@ class MatrixTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, patch.object(run, 'ROOT', Path(directory)):
             (run.ROOT / 'Emulators').mkdir()
             (run.ROOT / 'Games').mkdir()
-            for name, (filename, checksum) in run.AMD64_FIXTURES.items():
+            for name in ('mupen64plus', 'desmume', 'mgba-dev'):
+                filename, checksum = run.AMD64_FIXTURES[name]
                 (run.ROOT / 'Emulators' / filename).write_bytes(b'unverified')
                 (run.ROOT / 'Games' / run.ALL_CASES[name][1]).write_bytes(b'game')
                 self.assertEqual(run.SINGLE[name], 'opengl')

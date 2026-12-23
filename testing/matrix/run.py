@@ -18,7 +18,7 @@ import tempfile
 import unicodedata
 import urllib.request
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -53,6 +53,7 @@ DOLPHIN_HASHES = {
 }
 FRAME_READER = Path(__file__).with_name('dolphin.py')
 STEAM_CHECK = Path(__file__).with_name('steamcmd.py')
+CONSOLE_SETUP = Path(__file__).with_name('console_setup.py')
 TOOLS = Path.home() / 'gamer-shader-test'
 APP = BASE / 'source/agent/target/package/dmg/Gamer Arcade.app/Contents/MacOS'
 AGENT = BASE / 'agent/gamer-arcade-agent-windows-x86_64.exe' if WINDOWS else APP / 'gamer-arcade-agent'
@@ -101,13 +102,18 @@ EDEN_HASHES = {
     'aarch64': '39cf550de230dd9c5d3a3098e7d91cd62bb0b0b933dddfc30f83525f6cd16718',
     'amd64': '8de81388d027f34e97f870639869a52d9b211fbd00827a5fa610d3f746e81650',
 }
+# The Vita3K continuous filenames are reused. These digests identify the 7546104e builds.
 ARM64_FIXTURES = {
+    'rpcs3': ('rpcs3-v0.0.44-20769-33afa21f_linux_aarch64.AppImage', '1d964746b8cebf4781341c9d3a9d62970312805b5226d39a7c10a1f14a59de8c'),
+    'vita3k': ('Vita3K-aarch64.AppImage', '2267f683e184b9716faf66cab80f4ca37142d30f6752ef5e732039de131c9730'),
     'cemu': ('Cemu_Nightly-2a7f632d2-anylinux-aarch64.AppImage', 'eccc91ffc8df773ccb5f55a8aa72cc0c15b618d9c44ba9ffb62693e6026c7a27'),
     'mgba': ('mGBA-0.10.5-appimage-arm64.appimage', 'de3cbf437be1d5324c3853baba0dafea3311322a23829355d583308947e058e8'),
     'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-arm64.appimage', '4219046c1eb6654d0aeb0b5ed47f86ace6add62db8dbb8e69ccc81038d160ab2'),
 }
 MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
+    'rpcs3': ('rpcs3-v0.0.44-20769-33afa21f_linux64.AppImage', 'cc909abb22212567910f169816b6cfbeee79f8c902da32ee04239f58af80e352'),
+    'vita3k': ('Vita3K-x86_64.AppImage', '0c464a27ab6a10bb02fa5b5df7e745693c1f3e1e284dc698b75f12ad4c9a79aa'),
     'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-x64.AppImage', '8b426aa532addf97bd9c9d1960af8d2da7e5a2855f148b09295fcb5e152ba2e2'),
     'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
     'desmume': ('DeSmuME-0.9.13-2-anylinux-x86_64.AppImage', '87f91fac1701706a010b7e961c27da316e968a0b0e333ff99998e64464712149'),
@@ -129,7 +135,10 @@ REQUIRED = {
     'eden': SWITCH, 'ryujinx': SWITCH, 'duckstation': ['Firmware/Playstation BIOS/scph5501.bin', 'Games/Digimon World (USA).bin'],
     'pcsx2': ['Firmware/PS2 BIOS/ps2-0230a-20080220.bin'], 'azahar': ['Firmware/3DS Keys/aes_keys.txt'],
     'melonds': ['Firmware/NDS Firmware/' + name for name in ('bios9.bin', 'bios7.bin', 'firmware.bin')],
-    **{name: [path] for name, path in CORES.items()}, 'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
+    **{name: [path] for name, path in CORES.items()},
+}
+CONSOLE_FIRMWARE = {
+    'rpcs3': ['Firmware/PS3 Firmware/PS3UPDAT.PUP'],
     'vita3k': ['Firmware/PS Vita Firmware/PSVUPDAT.PUP', 'Firmware/PS Vita Firmware/PSP2UPDAT.PUP'],
 }
 # Use an existing, verified emulator package for each architecture. Do not guess between variants.
@@ -166,15 +175,55 @@ def storage_ready():
     return volume.is_dir() and shutil.disk_usage(volume).free >= MIN_FREE_GIB * 2**30
 
 
-# STUB: check_console_inputs
-def check_console_inputs(name, host, locations, problems):
-    """Check the emulator named by name for the guest architecture in host. Save verified inputs in locations and append blockers to problems."""
+# IMPLEMENTED: check_console_inputs
+def check_console_inputs(name, cpu, fixture, locations, problems):
+    """Check the package for name and cpu. Record checksums in locations and append blockers to problems. A missing fixture means no build is pinned."""
     # Match the exact Linux package and digest for the guest CPU. Keep unverified Citra and ARM builds blocked rather than choosing a different emulator or architecture.
+    if not fixture:
+        problems.append(f'no verified {name} package for {cpu}')
+        problems.append('validated launch recipe required')
+    elif 'Emulators' in locations:
+        locations['sha256'] = fixture[1]
+        if digest(locations['Emulators']) != fixture[1]:
+            problems.append(f'wrong {cpu} fixture package')
+    if name not in CONSOLE_FIRMWARE:
+        return
 
     # Check the selected game layout, including the Vita title directory and metadata. Reject incomplete inputs before booting the guest.
+    if name == 'vita3k' and 'Games' in locations:
+        metadata = locations['Games'].parent / 'sce_sys/param.sfo'
+        if not present(metadata):
+            problems.append('missing Vita title metadata (sce_sys/param.sfo)')
 
     # Check the authorized firmware and separate Vita font package. Keep their identities private so guest preparation can reject changes after preflight.
-    pass
+    firmware = locations['firmware'] = {}
+    for relative in CONSOLE_FIRMWARE[name]:
+        path = ROOT / relative
+        label = 'Vita font package (PSP2UPDAT.PUP)' if path.name == 'PSP2UPDAT.PUP' else path.name
+        if not present(path):
+            problems.append('missing ' + label)
+            continue
+        # Both installers read SCEUF packages, but the PS3 and Vita use different byte orders and file tables.
+        with path.open('rb') as source:
+            header = source.read(128)
+            size = path.stat().st_size
+            if name == 'rpcs3':
+                count = int.from_bytes(header[24:32], 'big')
+                table_end = int.from_bytes(header[32:40], 'big')
+                payload = int.from_bytes(header[40:48], 'big')
+                complete = (header.startswith(b'SCEUF\0\0\0') and count and table_end >= 48 + 64 * count
+                            and payload and table_end + payload <= size)
+            else:
+                count = int.from_bytes(header[24:28], 'little')
+                complete = header.startswith(b'SCEUF') and count and 128 + 32 * count < size
+            if not complete:
+                problems.append('invalid ' + label)
+                continue
+            source.seek(0)
+            checksum = hashlib.file_digest(source, 'sha256').hexdigest()
+        if checksum in firmware.values():
+            problems.append('Vita firmware and font packages must be different')
+        firmware[relative] = checksum
 
 
 # IMPLEMENTED: preflight
@@ -227,12 +276,12 @@ def preflight(host, cases):
         locations = {}
         # Pin exact executable, firmware and game revisions rather than taking the first filename match or confusing an update with a base game.
         if game:
-            unconfigured = {'vita3k': 'Vita3K-{arch}', 'rpcs3': 'rpcs3-v0.0.44-20769-33afa21f_linux_aarch64' if MAC else 'rpcs3-v0.0.44-20769-33afa21f_linux64'}
-            cpu = 'aarch64' if host.endswith(('-arm64', '-aarch64')) else 'amd64'
-            package = PACKAGES.get(name, unconfigured.get(name, name)).format(arch='aarch64' if MAC else 'x86_64', short='arm64' if MAC else 'x64', cpu=cpu)
-            fixture = AMD64_FIXTURES.get(name) if host == 'windows-x86_64' else None
-            if cpu == 'aarch64':
-                fixture = ARM64_FIXTURES.get(name)
+            arm = host.endswith(('-arm64', '-aarch64'))
+            cpu = 'aarch64' if arm else 'amd64'
+            package = PACKAGES.get(name, name).format(arch='aarch64' if arm else 'x86_64', short='arm64' if arm else 'x64', cpu=cpu)
+            fixture = ARM64_FIXTURES.get(name) if arm else None
+            if host.endswith(('-x86_64', '-amd64')):
+                fixture = AMD64_FIXTURES.get(name)
             for folder, expected in [('Games', game), ('Emulators', fixture[0] if fixture else package + '.AppImage')]:
                 matches = [path for path in files if path.parent.name == folder and unicodedata.normalize('NFC', path.name).casefold() == expected.casefold()]
                 if '/' in expected and present(ROOT / folder / expected):
@@ -248,12 +297,8 @@ def preflight(host, cases):
                 locations['sha256'] = EDEN_HASHES[cpu]
                 if digest(locations['Emulators']) != locations['sha256']:
                     problems.append('wrong Eden nightly guest package')
-            if fixture and 'Emulators' in locations:
-                locations['sha256'] = fixture[1]
-                if digest(locations['Emulators']) != fixture[1]:
-                    problems.append(f'wrong {cpu} fixture package')
-            if name not in PACKAGES and not fixture:
-                problems.append('validated launch recipe required')
+            if fixture or name not in PACKAGES:
+                check_console_inputs(name, cpu, fixture, locations, problems)
         for relative in REQUIRED.get(name, []):
             if not present(ROOT / relative):
                 problems.append('missing ' + Path(relative).name)
@@ -487,6 +532,7 @@ def recipe(name, api, speed):
         # SDLC uses logical SDL controller buttons, not the raw joystick indices in 0.10.5's SDLB section.
         'mgba-dev': ('.config/mgba/config.ini', '[gba.input.SDLC]\nkeyA=0\nkeyB=1\nkeySelect=4\nkeyStart=6\n'
                      'keyL=9\nkeyR=10\nkeyUp=11\nkeyDown=12\nkeyLeft=13\nkeyRight=14\n'),
+        'rpcs3': ('renderer.yml', f'Video:\n  Renderer: {graphics}\n'),
         'desmume': ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'),
         'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
         'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
@@ -627,17 +673,41 @@ def probe_metrics(text):
     return metrics
 
 
-# STUB: prepare_console
-def prepare_console(name, paths, profile, executable, api):
-    """Yield launch arguments for RPCS3 or Vita3K selected by name. Use verified paths, a private profile, the cached executable and the graphics API selected by api."""
+# IMPLEMENTED: prepare_console
+@contextmanager
+def prepare_console(name, paths, profile, executable, api, session):
+    """Yield launch arguments for name using the verified paths, private profile, cached executable and requested api. Only clean up after session confirms the application stopped."""
     # Use the signed guest configuration step to recheck firmware bytes and run the cached emulator's own installer without writing to the source tree.
+    game = paths['Games'].relative_to(ROOT).as_posix()
+    package = paths['sha256'] + '/' + paths['Emulators'].name
+    settings = (name, profile, MOUNT, package, game, paths['firmware'])
+    script = CONSOLE_SETUP.read_text(encoding='utf8')
+    session['clean'] = False
+    result = run('configure', script=script.replace('SETTINGS', repr((*settings, False))), timeout=600)
+    session['clean'] = True
 
     # Check the installed PS3 system library or Vita system files and fonts. Stop before connecting a stream if setup failed, even if the installer returned zero.
+    if result.get('status') != 'ready':
+        reasons = {'package': 'cached emulator changed after preflight', 'changed': 'firmware changed after preflight',
+                   'system': 'Vita system files missing',
+                   'fonts': 'Vita fonts missing after installation'}
+        raise InvalidRun(reasons.get(result.get('status'), f'{name} firmware or game setup failed'))
 
     # Keep the title and its metadata together under the Vita title ID. Give RPCS3 the selected game path and keep renderer settings and writes in the private profile.
-
-    # Release temporary installation data after the application stops or setup fails. Never remove original files, saves or another session's data.
-    pass
+    try:
+        if name == 'vita3k':
+            yield [executable, '--config-location', profile + '/vita.yml', '--frontend', 'sdl', '--fullscreen',
+                   '--backend-renderer', 'Vulkan' if api == 'vulkan' else 'OpenGL', '--installed-path', paths['Games'].parent.name]
+        else:
+            yield [executable, '--no-gui', '--fullscreen', '--config', profile + '/renderer.yml', MOUNT + game]
+    finally:
+        # Release temporary installation data after the application stops or setup fails. Never remove original files, saves or another session's data.
+        if session['clean']:
+            session['clean'] = False
+            released = run('configure', script=script.replace('SETTINGS', repr((*settings, True))), timeout=90)
+            if released.get('status') != 'released':
+                raise InvalidRun('console setup cleanup failed')
+            session['clean'] = True
 
 
 # OUTLINED: run_case
@@ -734,6 +804,8 @@ def run_case(case, session):
     refresh = case['refresh_hz']
     launch_timeout = 15 if '-fast-' in identifier else 45
     with ExitStack() as stack:
+        if name in CONSOLE_FIRMWARE:
+            params['argv'] = stack.enter_context(prepare_console(name, paths, profile, executable, api, session))
         if refresh:
             log = stack.enter_context(tempfile.TemporaryFile())
             # The probe clock includes display setup and launch time. Neither is part of the sample.
@@ -965,7 +1037,9 @@ def run_matrix():
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     prefix = directory / f'{CANDIDATE}-{host}-{profile}-{lane}-{options.only or "all"}'
     output = prefix.with_suffix('.csv')
-    signature = hashlib.sha256(Path(__file__).read_bytes() + FRAME_READER.read_bytes() + STEAM_CHECK.read_bytes())
+    signature = hashlib.sha256()
+    for source in (Path(__file__), FRAME_READER, STEAM_CHECK, CONSOLE_SETUP):
+        signature.update(source.read_bytes())
     native_digest = None
     if lane != 'gamer' and 'dolphin' in names and present(NATIVE_DOLPHIN):
         native_digest = digest(NATIVE_DOLPHIN)

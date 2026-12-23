@@ -110,6 +110,19 @@ Use `fast --only retroarch` for Gambatte and `fast --only retroarch32` for SameB
 
 For the Windows guest, stage the unmodified [Mupen64Plus 2.6.0 Linux64 bundle](https://github.com/mupen64plus/mupen64plus-core/releases/tag/2.6.0) and [DeSmuME 0.9.13-2 AppImage](https://github.com/pkgforge-dev/DeSmuME-AppImage/releases/tag/0.9.13-2%402026-12-02_1796197379) under `Emulators` with the names and hashes in `AMD64_FIXTURES`. The cache extracts Mupen64Plus without running its installer. The runner requests the Rice plugin. DeSmuME reads `Core3D=2` from the private GTK profile. Only OpenGL has a test recipe. Neither a requested renderer nor a ready preflight proves successful loading. See task C4 on the board.
 
+### PS3 and Vita inputs
+
+Stage the Linux AppImage under `Emulators` using `AMD64_FIXTURES` or `ARM64_FIXTURES` in [the runner](../testing/matrix/run.py). The [RPCS3 x86-64](https://github.com/RPCS3/rpcs3-binaries-linux/releases/tag/build-33afa21ffc9df88724b54fe610661dff569353ef) and [ARM64](https://github.com/RPCS3/rpcs3-binaries-linux-arm64/releases/tag/build-33afa21ffc9df88724b54fe610661dff569353ef) releases use the same tag in separate repositories. The [Vita3K continuous release](https://github.com/Vita3K/Vita3K/releases/tag/continuous) reuses filenames. Do not replace a pinned build just because a newer file has the same name.
+
+Use only authorized private files in the matrix tree. Run `python -B testing/matrix/run.py check --only rpcs3 --lane gamer` or substitute `vita3k`. The check reads local package and firmware files without booting a VM. The runner checks the update headers and records digests so the guest can reject changed files. These checks do not establish firmware authenticity.
+
+- RPCS3 needs `Firmware/PS3 Firmware/PS3UPDAT.PUP` and the selected game ISO. The guest installs firmware with `--headless --installfw` and requires `dev_flash/sys/external/liblv2.sprx` before starting the game.
+- Vita3K needs separate `PSVUPDAT.PUP` and `PSP2UPDAT.PUP` files in `Firmware/PS Vita Firmware/`. Keep `eboot.bin`, `sce_sys/param.sfo` and the rest of the title together. The guest checks system files and installed fonts, then copies the title into the private profile and launches `PCSE00755`. Allow free space for the full title and firmware during play.
+
+The [guest setup script](../testing/matrix/console_setup.py) removes disposable installations after a confirmed stop or failed setup. If the stop is uncertain, inspect the trial before reuse. A successful installation does not prove the game started or used the requested renderer.
+
+### Steam controls
+
 The opt-in `fast --only steamcmd` control lets the Linux console client update itself in a temporary guest home and quit. It requires network access but no login. The runner verifies three archives in `Tools/Steam` against `STEAM_TOOLS`: Valve's `steamcmd_linux.tar.gz` and Arch's x86-64 `lib32-glibc` and `lib32-gcc-libs` packages named `glibc.pkg.tar.zst` and `gcc.pkg.tar.zst`. The control does not install software on the host or change the image. It is blocked on arm64 until CPU translation is available.
 
 `fast --only steam-libs` checks only the 32-bit desktop bootstrap's direct dependencies with the Linux loader in an offline sandbox. Use `bootstraplinux_ubuntu12_32.tar.xz` from `usr/lib/steam` in Valve's `steam-launcher_1.0.0.87_amd64.deb` and the same two library packages. The control records missing standard 32-bit graphics paths separately. It never starts Steam or certifies graphics, Proton or gameplay.
@@ -177,9 +190,9 @@ Freeze the exact package, game revision, save, input sequence and settings in a 
 | E11 | Ryubing / Ryujinx | Use the same Switch scene. Track each available build separately. |
 | E12 | DuckStation | Play a PS1 scene with visible motion. |
 | E13 | PCSX2 / ARMSX2 | Use the same PS2 save. Separate the x86-64 and arm64 implementations. |
-| E14 | RPCS3 | Enter PS3 gameplay after firmware setup. |
+| E14 | RPCS3 | Use `33afa21f` for the guest CPU. Enter PS3 gameplay after the [firmware check](#ps3-and-vita-inputs). |
 | E15 | PPSSPP | Replay a PSP scene with camera motion. |
-| E16 | Vita3K | Reach gameplay after font and firmware setup. |
+| E16 | Vita3K | Use `7546104e` for the guest CPU. Reach gameplay after the [font and firmware checks](#ps3-and-vita-inputs). |
 | E17 | Flycast | Check a Dreamcast scene beyond the title screen. |
 | E18 | ares | Pin the system and core. Check scaling and borders. |
 | E19 | RetroArch | Use Gambatte and SameBoy 1.0.5 with the same Game Boy ROM. The second core requests XRGB8888 (32-bit pixels). Extract `sameboy_libretro.so` from Debian `libretro-sameboy_1.0.5+ds-1` for the guest architecture and stage it as `Cores/sameboy-1.0.5_libretro.so`. Verify the negotiated format during play. |
