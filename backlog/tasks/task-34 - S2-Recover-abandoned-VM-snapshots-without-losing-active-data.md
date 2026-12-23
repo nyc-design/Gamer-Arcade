@@ -1,11 +1,11 @@
 ---
 id: TASK-34
 title: 'S2: Recover abandoned VM snapshots without losing active data'
-status: In Progress
+status: In Review
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T06:59:22Z'
+updated_date: '2026-12-23T07:14:37Z'
 labels:
   - storage
 dependencies: []
@@ -14,6 +14,7 @@ references:
   - https://github.com/nyc-design/Gamer-Arcade/pull/87
   - >-
     https://github.com/nyc-design/Gamer-Arcade/blob/292e5ff/testing/storage/test_lifecycle.py#L263-L337
+  - https://github.com/nyc-design/Gamer-Arcade/pull/103
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -31,8 +32,8 @@ Interrupted boots can leave large snapshots. Only the identity and pending-write
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Cancel before and after environment publication, reboot and reclaim only abandoned snapshots.
-- [ ] #2 Never unlink an active disk.
+- [x] #1 Cancel before and after environment publication, reboot and reclaim only abandoned snapshots.
+- [x] #2 Never unlink an active disk.
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -59,4 +60,12 @@ PR #87 merged as bae2b78. The interruption tests are simulated, not proof of rea
 Handoff on December 20, 2026. The earlier Windows recovery of an interrupted scratch snapshot after 12.2 GB of crash leftovers is real but did not exercise both cancellation points. PR #87 (ee39a41, merged as bae2b78) added portable tests; it did not change host snapshot handling. The simulated retry after the first process was gone preserved the disk and unconfirmed save. A retry after publication reused the descriptor. An unreachable live process prevented a new launch and retained storage. The suite also checks scoped repeatable cleanup and refusal of redirected directories. All 40 storage tests passed on the 292e5ff merge inputs. The later Windows failed-draw shutdown left no snapshot, but that orderly failure is not a cancellation test.
 
 At bff25ac on Windows the signed cancellation immediately before endpoint publication kept QEMU detached. Both boot retry and shutdown refused the PID-only reservation. The private test had to use its own verified guest pin to power off. After publication a retry reused the original VM. Active disks and snapshots survived, an unrelated file stayed in place, and reboot reclaimed a synthetic abandoned scratch file. The test disk was released. Fix the missing recovery path for a guest with an established SSH pin, not by trusting a PID alone.
+
+The change in procedures/boot.py, shutdown.py and vm_slots.py preserves the SSH pin in the pending reservation without exposing it to the agent. Testing covers the signed VM lifecycle and cross-slot rejection. The matrix uses 21-storage4. The contract, guidance, test matrix and evidence log describe the recovery and its limits.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #103 at 10f3744 with evidence at 7190b9d passed 65 storage tests, 52 matrix tests and Windows hardware checks. Signed shutdown after cancellation worked before publication. Retrying either side of publication reused the active guest, disk and snapshot. Reboot preserved the marker and unrelated file. The three-boot test recovered a pending write and package and reclaimed the 22,544,384-byte crash snapshot. Live guests with no SSH pin still block reuse. The board remains In Review pending user merge.
+<!-- SECTION:FINAL_SUMMARY:END -->
