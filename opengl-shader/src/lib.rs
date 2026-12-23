@@ -2224,6 +2224,41 @@ unsafe fn current_context() -> Option<(usize, Binding)> {
     None
 }
 
+// Keep these entry points out of symbol lookup until the pair can be enabled together.
+/*
+// STUB: glBegin
+/// Starts a primitive of type `mode` and records its vertices only when the hook needs to measure a picture.
+///
+/// # Safety
+/// The caller must satisfy the OpenGL requirements for glBegin.
+#[no_mangle]
+pub unsafe extern "C" fn glBegin(mode: c_uint) {
+    // Use the current context's upload history for the default 2D texture because texture zero is not shared between contexts.
+
+    // Pass through draws outside a compatibility context, draws into other framebuffers and draws that are not opaque textured window pictures.
+
+    // Leave application display lists alone. If the picture needs measurement, reserve a temporary OpenGL display list to replay the original vertices without reading them back to the CPU.
+
+    // If no recording is available, use only an existing valid measurement or pass through. Save any texture substitution for glEnd to restore.
+
+    // Start the original primitive once. OpenGL forbids changing texture bindings between glBegin and glEnd.
+}
+
+// STUB: glEnd
+/// Finishes the primitive and restores the application texture before the next draw.
+///
+/// # Safety
+/// The caller must satisfy the OpenGL requirements for glEnd.
+#[no_mangle]
+pub unsafe extern "C" fn glEnd() {
+    // Finish the original primitive before inspecting OpenGL state. Return immediately for a draw the hook did not change.
+
+    // End any temporary list and let the existing probe replay the draw into its own targets to locate each picture and its top row.
+
+    // Execute a recorded draw exactly once on the window, using the original pixels if measurement or shading failed. Release the list and restore the original texture even when it was zero.
+}
+*/
+
 /// Defines the replacement for one OpenGL draw function: the game picture's substitution around the real draw.
 macro_rules! draw_function {
     ($function:ident, $name:literal, ($($argument:ident: $kind:ty),*)) => {
