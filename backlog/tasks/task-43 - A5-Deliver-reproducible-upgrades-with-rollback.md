@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-43-upgrades'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-23T06:23:31Z'
+updated_date: '2026-12-23T06:35:03Z'
 labels:
   - session
 dependencies: []
@@ -39,4 +39,6 @@ Keep the backend-signed manifest as the release selector. Confirm the image and 
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. `boot.py` can fetch and hash manifest artifacts.
+
+On task-43-upgrades, commit 4fd41fb tightened scripts/make-manifest.py and testing/matrix/test_run.py. The generator now refuses interrupted checksum fetches, invalid digests, missing files and part gaps. With the published Windows runtime fec7df5, images 21 and 38 reproduced the original four-target manifest bytes exactly. The image 21 VM entries also matched the storage2 pins. All 53 matrix tests passed. Revision 8108158 adds the upgrade outline in procedures/boot.py and its V-NOC logic review. All 56 existing storage tests passed and V-NOC and git diff checks passed. No new boot logic is active yet. Await review of the signed rollback policy. Integrate #101 after merge before changing shared cache behavior. Still needed: cache verification and staged recovery, active-session protection, rollback tests, a fresh procedure candidate and digest, release publication authorization and host checks. No desktop was used.
 <!-- SECTION:NOTES:END -->
