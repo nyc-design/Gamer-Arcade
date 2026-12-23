@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T09:54:25Z'
+updated_date: '2026-12-23T10:20:34Z'
 labels:
   - compatibility
 dependencies: []
@@ -44,6 +44,8 @@ The user reassigned this task for Windows x86-64. Use the pinned standalone DeSm
 The user approved the official Win64 standalone trial in an isolated Proton prefix. Reuse the existing runtime without touching Steam profiles. Keep all package configuration in test inputs. Require a separate application-independent regression before any shared OpenGL change. No emulator-specific shader or image logic.
 
 User approved the shared OpenGL outline at 1f07753 and prioritized slow emulation first. Isolate the delay without shaders on Windows before implementing the hook. Require changing screen content with a responsive game. Keep package settings in test inputs only and use no emulator-specific shader or image logic.
+
+Use a temporary Linux MinGW toolchain, approved for this test only. Time an independent Win64 WGL picture and overlay through the same guest Proton and hardware graphics stack. Compare reuse, explicit completion and separate textures before deciding whether a shared change is justified.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
