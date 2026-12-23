@@ -66,7 +66,7 @@ jobs:
           path: agent/plain/*
       - name: Build the tray binary
         env:
-          # The backend address that the enrol dialog starts with. Empty when the variable is not set.
+          # The backend address that the enroll dialog starts with. Empty when the variable is not set.
           GAMER_BACKEND_URL: ${{ vars.GAMER_BACKEND_URL }}
         run: cargo build --release --features tray
       - name: Package

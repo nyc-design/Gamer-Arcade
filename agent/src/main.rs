@@ -1,4 +1,4 @@
-// The tray build has no console window on Windows. Its `enrol` and `run` therefore print nothing;
+// The tray build has no console window on Windows. Its `enroll` and `run` therefore print nothing;
 // the build without the `tray` feature is the one for a terminal.
 #![cfg_attr(all(windows, feature = "tray"), windows_subsystem = "windows")]
 
@@ -15,7 +15,7 @@ use gamer_arcade_agent::{agent, backend, host};
     about = "Runs the Gamer backend's signed commands on this arcade"
 )]
 struct Cli {
-    /// Folder for the enrolment, the configuration and the journal. Defaults to a per-user folder.
+    /// Folder for the enrollment, the configuration and the journal. Defaults to a per-user folder.
     #[arg(long, global = true)]
     state_dir: Option<PathBuf>,
     /// A build with the `tray` feature runs `tray` when no subcommand is given.
@@ -25,8 +25,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum CliCommand {
-    /// Enrol this arcade with a one-time code and store the credential in the state folder.
-    Enrol {
+    /// Enroll this arcade with a one-time code and store the credential in the state folder.
+    #[command(alias = "enrol")]
+    Enroll {
         #[arg(long)]
         backend: String,
         #[arg(long)]
@@ -37,7 +38,7 @@ enum CliCommand {
     },
     /// Claim and run commands until Ctrl-C or SIGTERM.
     Run,
-    /// Do what `run` does behind a tray icon, with a menu to enrol and to open the logs.
+    /// Do what `run` does behind a tray icon, with a menu to enroll and to open the logs.
     #[cfg(feature = "tray")]
     Tray,
     /// Used by the agent itself: run one script and record its exit code.
@@ -83,20 +84,21 @@ fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .init();
+    state_dir.migrate_enrollment()?;
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     runtime.block_on(async {
         match command {
-            CliCommand::Enrol {
+            CliCommand::Enroll {
                 backend,
                 code,
                 name,
             } => {
                 let name = name.unwrap_or_else(default_arcade_name);
-                let enrolment = backend::enrol(&backend, &code, &name).await?;
-                write_json_atomic(&state_dir.enrolment_file(), &enrolment)?;
-                println!("enrolled as arcade {}", enrolment.arcade_id);
+                let enrollment = backend::enroll(&backend, &code, &name).await?;
+                write_json_atomic(&state_dir.enrollment_file(), &enrollment)?;
+                println!("enrolled as arcade {}", enrollment.arcade_id);
                 Ok(())
             }
             CliCommand::Run => agent::run(state_dir).await,

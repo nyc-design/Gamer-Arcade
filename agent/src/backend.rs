@@ -6,7 +6,7 @@ use anyhow::{Context as _, bail};
 use reqwest::{StatusCode, Url};
 use serde::{Deserialize, Serialize};
 
-use crate::state::Enrolment;
+use crate::state::Enrollment;
 use crate::verify::Command;
 
 pub const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -87,8 +87,8 @@ fn endpoint(base: &Url, segments: &[&str]) -> anyhow::Result<Url> {
     Ok(url)
 }
 
-/// Calls the enrol endpoint with a one-time `code` and returns what the agent must store.
-pub async fn enrol(backend: &str, code: &str, name: &str) -> anyhow::Result<Enrolment> {
+/// Calls the enroll endpoint with a one-time `code` and returns what the agent must store.
+pub async fn enroll(backend: &str, code: &str, name: &str) -> anyhow::Result<Enrollment> {
     #[derive(Deserialize)]
     struct Answer {
         arcade_id: String,
@@ -97,12 +97,16 @@ pub async fn enrol(backend: &str, code: &str, name: &str) -> anyhow::Result<Enro
         redis_channel: String,
     }
     let base = Url::parse(backend).context("the backend URL is not valid")?;
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        other => other,
+    };
     let body = serde_json::json!({
         "code": code, "name": name, "os": std::env::consts::OS,
-        "arch": std::env::consts::ARCH, "agent_version": AGENT_VERSION,
+        "arch": arch, "agent_version": AGENT_VERSION,
     });
     let response = http_client()?
-        .post(endpoint(&base, &["api", "arcades", "enrol"])?)
+        .post(endpoint(&base, &["api", "arcades", "enroll"])?)
         .json(&body)
         .send()
         .await?;
@@ -110,7 +114,7 @@ pub async fn enrol(backend: &str, code: &str, name: &str) -> anyhow::Result<Enro
         bail!("the backend refused the code: it is unknown, used or expired");
     }
     let answer: Answer = response.error_for_status()?.json().await?;
-    Ok(Enrolment {
+    Ok(Enrollment {
         backend: backend.to_string(),
         arcade_id: answer.arcade_id,
         credential: answer.credential,
@@ -120,12 +124,12 @@ pub async fn enrol(backend: &str, code: &str, name: &str) -> anyhow::Result<Enro
 }
 
 impl Backend {
-    pub fn new(enrolment: &Enrolment) -> anyhow::Result<Self> {
+    pub fn new(enrollment: &Enrollment) -> anyhow::Result<Self> {
         Ok(Self {
             http: http_client()?,
-            base: Url::parse(&enrolment.backend).context("the stored backend URL is not valid")?,
-            arcade_id: enrolment.arcade_id.clone(),
-            credential: enrolment.credential.clone(),
+            base: Url::parse(&enrollment.backend).context("the stored backend URL is not valid")?,
+            arcade_id: enrollment.arcade_id.clone(),
+            credential: enrollment.credential.clone(),
         })
     }
 

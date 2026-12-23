@@ -16,7 +16,7 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from host_storage import MIN_FREE, allocated, watch
-from storage.recover import finish_trial
+from storage.recover import enrollment_file, finish_trial
 
 if platform.system() not in ('Windows', 'Darwin'):
     sys.exit('This test needs a Mac or Windows test arcade.')
@@ -121,7 +121,7 @@ package_hash = hashlib.sha256(b'trial package').hexdigest()
 package = f'packages/{package_hash}'
 cache = 'sessions/storage-test/cache'
 if windows:
-    identity = (state / 'enrolment.json').read_bytes()
+    identity = enrollment_file(state).read_bytes()
 
 for cycle in range(3):
     if shutil.disk_usage(state).free < MIN_FREE:
@@ -167,7 +167,7 @@ test -f {package}/.complete
 echo '{package_hash}  {package}/fixture' | sha256sum -c --status
 grep -qx 'pending save' {cache}/vfs/save
 grep -Fxq '{{"Dirty":true}}' {cache}/vfsMeta/save''')
-            if windows and (state / 'enrolment.json').read_bytes() != identity:
+            if windows and enrollment_file(state).read_bytes() != identity:
                 sys.exit('Storage trial identity changed across boots.')
             print('Verified package and pending save after boot', cycle + 1, flush=True)
             if cycle == 2:

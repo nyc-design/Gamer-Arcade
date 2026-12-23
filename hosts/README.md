@@ -2,7 +2,7 @@
 
 The agent must start when the user signs in and keep running. On a Mac and on Windows it has to run inside the signed-in desktop session, because the virtual machine it starts needs the GPU. So it is a per-user program everywhere, never a system service.
 
-On a desktop, install the package for the host from the release `agent-v<version>`. Each package contains the agent with its tray icon and a `uv` program, so the host needs only an SSH client besides. Choose "Enrol with a code…" in the tray menu to enrol. [`agent/README.md`](../agent/README.md) describes the tray and the packages.
+On a desktop, install the package for the host from the release `agent-v<version>`. Each package contains the agent with its tray icon and a `uv` program, so the host needs only an SSH client besides. Choose "Enroll with a code…" in the tray menu to enroll. [`agent/README.md`](../agent/README.md) describes the tray and the packages.
 
 | Host | Package | Start at login |
 |---|---|---|
@@ -16,7 +16,7 @@ The agent registers the start at login once for each place it is installed in. A
 
 ## Linux without a desktop
 
-A server runs the plain binary with `run` as a systemd user unit, and needs `uv` on `PATH`. Enrol first with `gamer-arcade-agent enrol --backend <url> --code <code>`, then put this in `~/.config/systemd/user/gamer-arcade-agent.service`:
+A server runs the plain binary with `run` as a systemd user unit, and needs `uv` on `PATH`. Enroll first with `gamer-arcade-agent enroll --backend <url> --code <code>`, then put this in `~/.config/systemd/user/gamer-arcade-agent.service`:
 
 ```ini
 [Unit]
