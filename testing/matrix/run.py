@@ -105,7 +105,7 @@ EDEN_HASHES = {
 # The Vita3K continuous filenames are reused. These digests identify the 7546104e builds.
 ARM64_FIXTURES = {
     'rpcs3': ('rpcs3-v0.0.44-20769-33afa21f_linux_aarch64.AppImage', '1d964746b8cebf4781341c9d3a9d62970312805b5226d39a7c10a1f14a59de8c'),
-    'vita3k': ('Vita3K-aarch64.AppImage', '2267f683e184b9716faf66cab80f4ca37142d30f6752ef5e732039de131c9730'),
+    'vita3k': ('Vita3K-7546104e-aarch64.AppImage', '2267f683e184b9716faf66cab80f4ca37142d30f6752ef5e732039de131c9730'),
     'cemu': ('Cemu_Nightly-2a7f632d2-anylinux-aarch64.AppImage', 'eccc91ffc8df773ccb5f55a8aa72cc0c15b618d9c44ba9ffb62693e6026c7a27'),
     'mgba': ('mGBA-0.10.5-appimage-arm64.appimage', 'de3cbf437be1d5324c3853baba0dafea3311322a23829355d583308947e058e8'),
     'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-arm64.appimage', '4219046c1eb6654d0aeb0b5ed47f86ace6add62db8dbb8e69ccc81038d160ab2'),
@@ -113,7 +113,7 @@ ARM64_FIXTURES = {
 MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
     'rpcs3': ('rpcs3-v0.0.44-20769-33afa21f_linux64.AppImage', 'cc909abb22212567910f169816b6cfbeee79f8c902da32ee04239f58af80e352'),
-    'vita3k': ('Vita3K-x86_64.AppImage', '0c464a27ab6a10bb02fa5b5df7e745693c1f3e1e284dc698b75f12ad4c9a79aa'),
+    'vita3k': ('Vita3K-7546104e-x86_64.AppImage', '0c464a27ab6a10bb02fa5b5df7e745693c1f3e1e284dc698b75f12ad4c9a79aa'),
     'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-x64.AppImage', '8b426aa532addf97bd9c9d1960af8d2da7e5a2855f148b09295fcb5e152ba2e2'),
     'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
     'desmume': ('DeSmuME-0.9.13-2-anylinux-x86_64.AppImage', '87f91fac1701706a010b7e961c27da316e968a0b0e333ff99998e64464712149'),

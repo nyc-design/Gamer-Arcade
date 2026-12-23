@@ -10,6 +10,10 @@ At `9ae23ea` the [matrix runner](test-matrix.md#ps3-and-vita-inputs) added RPCS3
 
 All 62 matrix tests passed. The tests exercised guest setup with synthetic inputs and simulated installer processes. They covered missing system files and fonts after a zero exit, changed packages and firmware, title layout, renderer arguments and cleanup. No authorized firmware, guest startup, gameplay or clean-start Rice comparison was tested. Citra and the ARM64 Mupen64Plus and DeSmuME packages remain unverified.
 
+A later staging check on both hosts verified the existing RPCS3 and versioned Vita3K AppImage hashes. The original Vita3K packages were preserved. The PS3, Vita system and Vita font update headers passed the local format checks. The two new updates matched the checksums in the published download paths and the independently downloaded copies. This does not verify installation. All 63 matrix tests passed with the versioned Vita3K selection, including the case where the original file is also present.
+
+The archived Flathub Citra binaries for both architectures, the ARM64 DeSmuME binary and SoundTouch library, and the Fedora ARM64 Mupen64Plus package passed architecture checks only. The matrix still blocks these inputs pending guest library and launch checks. No games were started.
+
 ## Verified VM upgrades and explicit rollback, 2026-12-23
 
 **TASK-43.** On Linux arm64, `5fa2e4b` passed 69 storage and 53 matrix tests. The 13 generated procedures matched `21-upgrades1` (`8ca58e5dd6a75d484821782bd153f285a9bbb32ef05a9aa744245e7c02997517`). Tests used real file downloads and extraction with simulated host, QEMU and SSH responses. They covered interrupted and corrupt downloads, changed cached files, a sibling session, a guest reporting the wrong version and explicit rollback. A failed upgrade never launched an older version.

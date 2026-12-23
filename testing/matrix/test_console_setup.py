@@ -70,6 +70,18 @@ class ConsoleSetupTests(unittest.TestCase):
             _, inventory = run.preflight('windows-x86_64', [name])
             self.assertIn('wrong amd64 fixture package', inventory[name][1])
 
+    def test_vita_uses_the_versioned_build_alongside_an_older_continuous_release(self):
+        for host, arch, fixtures in [('windows-x86_64', 'x86_64', run.AMD64_FIXTURES),
+                                     ('darwin-arm64', 'aarch64', run.ARM64_FIXTURES)]:
+            self.stage('vita3k', fixtures)
+            original = self.root / 'Emulators' / f'Vita3K-{arch}.AppImage'
+            original.write_bytes(b'previous release')
+            _, inventory = run.preflight(host, ['vita3k'])
+            paths, problems = inventory['vita3k']
+            self.assertEqual(problems, [])
+            self.assertEqual(paths['Emulators'].name, f'Vita3K-7546104e-{arch}.AppImage')
+            self.assertEqual(original.read_bytes(), b'previous release')
+
     def test_citra_and_unpinned_arm_packages_do_not_use_lookalikes(self):
         (self.root / 'Emulators').mkdir(parents=True)
         for name in ('citra', 'mupen64plus', 'desmume'):
