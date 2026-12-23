@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:34Z'
-updated_date: '2026-12-23T07:14:38Z'
+updated_date: '2026-12-23T07:24:04Z'
 labels:
   - storage
 dependencies: []
@@ -46,4 +46,6 @@ Imported from c658f10: Partial. [#52](https://github.com/nyc-design/Gamer-Arcade
 At bff25ac the Windows guest returned flushed for an open save while the WebDAV mock had no file. The upload queue, in-progress count and error count were all zero. The disk metadata still said Dirty. Closing the file and flushing produced the correct bytes. The guarded disk was released. Reuse the metadata check to prevent premature success. Remote large-game throughput is not established.
 
 PR #103 tests 10f3744 with evidence at 7190b9d. The shared procedures/flush.py and unmount.py now use the same dirty metadata check in gamer_lib.py. Added storage regressions and updated the procedure digest and matrix tests. Windows refused the held-file flush and uploaded after close. An offline 4 MiB upload survived an abrupt rclone interruption. Unmount refused while offline. The recovered server file and fresh mount matched the original SHA-256. All five fresh disks were released with verified backups. No remote throughput inference. The shared memory setting remains unchanged. Keep In Progress for cold and warm large-game reads, stalls and memory on an authorized remote WebDAV share with an idle host.
+
+PR #103 merged into main at f2009ce. The open-save and interrupted-upload fixes are on main. Only the remote large-game WebDAV checks remain. Use an authorized remote test share and confirm host availability before measuring cold and warm reads, stalls and memory.
 <!-- SECTION:NOTES:END -->
