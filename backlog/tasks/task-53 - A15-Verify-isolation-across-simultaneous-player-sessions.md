@@ -1,10 +1,11 @@
 ---
 id: TASK-53
 title: 'A15: Verify isolation across simultaneous player sessions'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:47Z'
-updated_date: '2026-12-19T01:12:48Z'
+updated_date: '2026-12-23T05:01:25Z'
 labels:
   - session
 dependencies: []
