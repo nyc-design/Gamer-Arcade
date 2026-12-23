@@ -1,10 +1,11 @@
 ---
 id: TASK-28
 title: 'P2: Restore distinct picture delivery on Windows'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-28-windows-delivery'
 created_date: '2026-12-19T01:12:25Z'
-updated_date: '2026-12-19T01:12:26Z'
+updated_date: '2026-12-23T20:13:11Z'
 labels:
   - performance
 dependencies: []
@@ -28,6 +29,12 @@ Previous rendering counts exceeded delivered frames but did not use matched timi
 - [ ] #1 Locate losses between presentation and receipt with clean per-process GPU evidence.
 - [ ] #2 Restore at least 95% matched delivery without worsening latency, cadence or quality.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Reuse the existing Windows replay, receipt, encoder and GPU records. Compare only matching time windows and distinct source pictures. Identify the first loss and make a shared fix only where the evidence supports one. Keep the accepted latency configuration and unmodified Punktfunk. Require idle approval for new benchmarks. Verify matched delivery, cadence, quality and latency independently before claiming 95%.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
