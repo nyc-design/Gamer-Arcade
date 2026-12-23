@@ -1,10 +1,11 @@
 ---
 id: TASK-38
 title: 'S6: Bound WebDAV memory and recover interrupted uploads'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:34Z'
-updated_date: '2026-12-19T01:12:34Z'
+updated_date: '2026-12-23T06:40:53Z'
 labels:
   - storage
 dependencies: []
