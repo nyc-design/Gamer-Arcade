@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:34Z'
-updated_date: '2026-12-23T06:42:06Z'
+updated_date: '2026-12-23T06:59:23Z'
 labels:
   - storage
 dependencies: []
@@ -41,4 +41,6 @@ Trace the shared mount, flush, unmount and pending upload recovery path. Reuse t
 
 <!-- SECTION:NOTES:BEGIN -->
 Imported from c658f10: Partial. [#52](https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/arcade-status.md#webdav-read-buffers-2026-12-18) cut peak anonymous rclone memory from 1,958,820 to 60,780 KiB at equal RAM. A small guest recovered. Windows seeks, remounts and two failed uploads before success preserved data.
+
+At bff25ac the Windows guest returned flushed for an open save while the WebDAV mock had no file. The upload queue, in-progress count and error count were all zero. The disk metadata still said Dirty. Closing the file and flushing produced the correct bytes. The guarded disk was released. Reuse the metadata check to prevent premature success. Remote large-game throughput is not established.
 <!-- SECTION:NOTES:END -->
