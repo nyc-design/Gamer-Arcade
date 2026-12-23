@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:50Z'
-updated_date: '2026-12-23T05:01:24Z'
+updated_date: '2026-12-23T05:08:18Z'
 labels:
   - session
 dependencies: []
@@ -29,6 +29,12 @@ Host-derived sizing for a single environment does not establish safe admission u
 - [ ] #1 Verify low-memory refusal, second-environment admission and long-session cache use.
 - [ ] #2 Compare balloon cost in matched runs without host-specific tuning.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Work with TASK-53 on one branch. Resolve private storage ownership first. Serialize launches, measure live host resources at admission and refuse an unsafe second start without resizing the first VM. Keep one verified image. Test on Windows only after implementation. Record outstanding cache and matched balloon measurements separately.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
