@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-35-storage-accounting'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-22T10:06:01Z'
+updated_date: '2026-12-23T04:13:30Z'
 labels:
   - storage
 dependencies: []
@@ -35,6 +35,8 @@ A shrinking guest allocation does not guarantee space is returned on each host f
 
 <!-- SECTION:PLAN:BEGIN -->
 Implement the five approved safeguards in shared host test tooling. Measure host space and disk allocation around trials and cleanup, including failures. Keep failed and retained sessions intact. Recover offline test disks only by explicit request with full byte verification and atomic replacement. Restrict Docker retention to disposable Gamer builds, and report physical VM memory separately from the configured limit. Exercise local disposable fixtures, failure paths and existing suites. Do not run new guest trials or claim additional machine coverage.
+
+Use the authorized Windows PC for a native NTFS run at 7e51e01. Exercise the prepared mock and repeated VM boots, verify interrupted state and actual free space recovered, and use only fresh disposable fixtures. Preserve the existing disks and stop below 32 GiB.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
