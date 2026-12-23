@@ -1,10 +1,11 @@
 ---
 id: TASK-21
 title: 'C7: Keep both DeSmuME screens visible with shaders'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-20T16:57:55Z'
+updated_date: '2026-12-23T07:51:05Z'
 labels:
   - compatibility
 dependencies: []
