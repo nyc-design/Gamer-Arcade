@@ -1,6 +1,7 @@
 """Exercise disposable VM storage on the two test hosts using the pinned image and this checkout's procedures."""
 
 import atexit
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -38,9 +39,10 @@ if windows:
     manifest = json.loads((repository / 'testing/21-storage2.json').read_text())
     default_runtime = base.parent / 'runtimes' / manifest['targets']['windows-x86_64']['runtime']['version']
 runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', default_runtime)).resolve(strict=True)
+image = Path(os.environ.get('GAMER_TEST_IMAGE_DIR', base / 'image')).resolve(strict=True)
 
 parameters = state / 'parameters.json'
-parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime),
+parameters.write_text(json.dumps({'image_dir': str(image), 'runtime_dir': str(runtime),
                                   'data_disk_gb': 8, 'local_stream_only': True}))
 environment = dict(os.environ, GAMER_STATE_DIR=str(state), GAMER_PARAMETERS=str(parameters), PYTHONUTF8='1')
 descriptor = state / 'environment.json'
@@ -100,7 +102,11 @@ def procedure(name):
     while time.monotonic() < deadline:
         record = request('commands/' + command['command_id'])
         if record['finished'] is not None:
-            return subprocess.CompletedProcess([name], int(record['status'] != 'succeeded'), record['status'])
+            status = record['status']
+            if status != 'succeeded':
+                result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), {})
+                status = result.get('error', status)
+            return subprocess.CompletedProcess([name], int(record['status'] != 'succeeded'), status)
         time.sleep(0.5)
     sys.exit(name + ' timed out')
 
@@ -109,6 +115,13 @@ def guest(command):
     subprocess.run(['ssh', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', f'UserKnownHostsFile="{state / "vm/known_hosts"}"',
                     '-i', details['identity_file'], '-p', str(details['port']), 'gamer@127.0.0.1', command], check=True, timeout=60)
 
+
+# Exercise the same persistent directories as the package store and the unflushed WebDAV cache.
+package_hash = hashlib.sha256(b'trial package').hexdigest()
+package = f'packages/{package_hash}'
+cache = 'sessions/storage-test/cache'
+if windows:
+    identity = (state / 'enrolment.json').read_bytes()
 
 for cycle in range(3):
     if shutil.disk_usage(state).free < MIN_FREE:
@@ -128,7 +141,14 @@ for cycle in range(3):
             assert len(active) == 1 and active[0].stat().st_size > 0, 'snapshot not isolated'
         guest('mountpoint -q /var/lib/gamer && test ! -e /tmp/volatile-test && touch /tmp/volatile-test')
         if cycle == 0:
-            guest('echo persistent > /var/lib/gamer/keep-test; sync')
+            guest(f'''set -eu
+cd /var/lib/gamer
+mkdir -p {package} {cache}/vfs {cache}/vfsMeta
+printf 'trial package' > {package}/fixture
+touch {package}/.complete
+printf 'pending save' > {cache}/vfs/save
+printf '%s' '{{"Dirty":true}}' > {cache}/vfsMeta/save
+sync''')
             # A newly formatted ext4 volume can still allocate metadata during the first write test.
             deadline = time.monotonic() + 30
             previous = allocated(data)
@@ -141,7 +161,24 @@ for cycle in range(3):
             else:
                 sys.exit('Initial disk allocation did not settle before the sample')
         else:
-            guest('grep -qx persistent /var/lib/gamer/keep-test')
+            guest(f'''set -eu
+cd /var/lib/gamer
+test -f {package}/.complete
+echo '{package_hash}  {package}/fixture' | sha256sum -c --status
+grep -qx 'pending save' {cache}/vfs/save
+grep -Fxq '{{"Dirty":true}}' {cache}/vfsMeta/save''')
+            if windows and (state / 'enrolment.json').read_bytes() != identity:
+                sys.exit('Storage trial identity changed across boots.')
+            print('Verified package and pending save after boot', cycle + 1, flush=True)
+            if cycle == 2:
+                # Remove only the verified synthetic pending write. Unknown session data must prevent cleanup.
+                guest(f'''set -eu
+cd /var/lib/gamer
+rm {cache}/vfs/save {cache}/vfsMeta/save
+rmdir {cache}/vfs {cache}/vfsMeta {cache} sessions/storage-test
+test -z "$(ls -A sessions)"''')
+        if shutil.disk_usage(state).free < MIN_FREE + 128 * 2**20:
+            sys.exit('Not enough space above the 32 GiB reserve for the test write.')
         before = allocated(data)
         guest('dd if=/dev/urandom of=/var/lib/gamer/remove-test bs=1M count=128 conv=fsync status=none')
         written = allocated(data)

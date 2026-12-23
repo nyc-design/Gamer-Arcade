@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import contextmanager
+import heapq
 import json
 import os
 from pathlib import Path
@@ -19,7 +20,7 @@ from host_storage import MIN_FREE, allocated, measure
 
 def check_state(state):
     """Require an offline test identity in state. Pending commands are not permission to discard data."""
-    if not (state.name.startswith(('gamer-agent-', 'storage-test-')) or state.name == 'matrix-state' or '.trial' in state.parts):
+    if not (state.name.startswith(('gamer-agent-', 'storage-test-')) or state.name == 'matrix-state' or state.parent.name == '.trial'):
         raise RuntimeError('Expected a test state directory, not installed arcade state.')
     snapshots = state / 'vm/snapshots'
     if state.is_symlink() or os.path.lexists(state / 'environment.json') or (snapshots.exists() and any(snapshots.iterdir())):
@@ -47,6 +48,40 @@ def windows_open(path, flags):
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+
+
+# IMPLEMENTED: replace_disk
+def replace_disk(candidate, disk):
+    """Atomically replace disk with the verified candidate while the original remains exclusively open."""
+    # Windows requires POSIX rename semantics to replace an open destination without releasing our guard.
+    if os.name != 'nt':
+        os.replace(candidate, disk)
+        return
+
+    import ctypes
+    from ctypes import wintypes
+    destination = str(disk.absolute()).encode('utf-16-le')
+
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [('flags', wintypes.DWORD), ('root', wintypes.HANDLE), ('length', wintypes.DWORD),
+                    ('name', ctypes.c_ubyte * len(destination))]
+
+    replace_existing, posix_semantics = 1, 2
+    info = RenameInfo(replace_existing | posix_semantics, None, len(destination))
+    info.name[:] = destination
+
+    # Use the candidate handle for the rename and fail closed if the filesystem refuses the operation.
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    delete_access, open_existing, rename_info_ex = 0x10000, 3, 22
+    handle = wintypes.HANDLE(kernel.CreateFileW(str(candidate), delete_access, 0, None, open_existing, 0, None))
+    if handle.value == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel.SetFileInformationByHandle(handle, rename_info_ex, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def fingerprint(path):
@@ -125,38 +160,101 @@ def finish_trial(state, arcade):
         disk.unlink()
 
 
+# IMPLEMENTED: ranges
+def ranges(stream, size):
+    """Yield the byte ranges of stream that may contain data before the logical end at size."""
+    # On NTFS, ask the filesystem for allocated ranges through the already locked handle. Other hosts compare the whole file.
+    if os.name != 'nt':
+        yield 0, size
+        return
+
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    handle = wintypes.HANDLE(msvcrt.get_osfhandle(stream.fileno()))
+    query_allocated_ranges, more_data = 0x940CF, 234
+    extent = ctypes.c_int64 * 2
+    entries = (extent * 256)()
+    returned = wintypes.DWORD()
+    position = 0
+
+    # Continue a partial query at the first unchecked byte. Never interpret an error or an incomplete response as a hole.
+    while position < size:
+        request = extent(position, size - position)
+        done = kernel.DeviceIoControl(handle, query_allocated_ranges, ctypes.byref(request), ctypes.sizeof(request),
+                                      entries, ctypes.sizeof(entries), ctypes.byref(returned), None)
+        if not done and ctypes.get_last_error() != more_data:
+            raise ctypes.WinError(ctypes.get_last_error())
+        count, remainder = divmod(returned.value, ctypes.sizeof(extent))
+        if remainder or (not done and not count):
+            raise RuntimeError('Incomplete NTFS allocation map.')
+        for offset, length in entries[:count]:
+            if offset < position or length <= 0 or offset >= size:
+                raise RuntimeError('Invalid NTFS allocation map.')
+            position = min(size, offset + length)
+            yield offset, position
+        if done:
+            return
+
+
+def chunks(source, copy=None):
+    """Read source over the union of both allocation maps. When copy is None, use only the source map."""
+    size = os.fstat(source.fileno()).st_size
+    regions = ranges(source, size)
+    if copy is not None:
+        if os.fstat(copy.fileno()).st_size != size:
+            raise RuntimeError('Sparse copy has a different length.')
+        regions = heapq.merge(regions, ranges(copy, size))
+    position = 0
+    for start, end in regions:
+        position = max(start, position)
+        source.seek(position)
+        while position < end:
+            data = source.read(min(2**20, end - position))
+            if not data:
+                raise RuntimeError('The source disk ended unexpectedly.')
+            yield position, data
+            position += len(data)
+
+
 def sparse_copy(source, candidate):
     """Write source into candidate without allocating aligned zero ranges."""
     if os.name == 'nt':
         subprocess.run(['fsutil', 'sparse', 'setflag', candidate], check=True)
     zero_chunk = bytes(2**20)
     zero_block = bytes(16384)
+    size = os.fstat(source.fileno()).st_size
+    remaining = 0
     with candidate.open('r+b') as target:
-        while chunk := source.read(len(zero_chunk)):
-            if source.tell() % (128 * 2**20) == 0 and shutil.disk_usage(candidate.parent).free < MIN_FREE:
-                raise RuntimeError('Recovery reached the 32 GiB reserve. Keeping the original.')
+        # Extending a sparse file with truncate can allocate the entire trailing gap on Windows.
+        if size:
+            target.seek(size - 1)
+            target.write(b'\0')
+        for position, chunk in chunks(source):
+            if remaining <= 0:
+                if shutil.disk_usage(candidate.parent).free < MIN_FREE:
+                    raise RuntimeError('Recovery reached the 32 GiB reserve. Keeping the original.')
+                remaining = 128 * 2**20
+            remaining -= len(chunk)
             if chunk == zero_chunk[:len(chunk)]:
-                target.seek(len(chunk), os.SEEK_CUR)
                 continue
             for offset in range(0, len(chunk), len(zero_block)):
                 block = chunk[offset:offset + len(zero_block)]
                 if block != zero_block[:len(block)]:
+                    target.seek(position + offset)
                     target.write(block)
-                else:
-                    target.seek(len(block), os.SEEK_CUR)
-        target.truncate(source.tell())
         target.flush()
         os.fsync(target.fileno())
 
 
 def compare(source, candidate):
-    source.seek(0)
+    # Only a hole in both equal-length files is known to be zero without reading either file.
     with candidate.open('rb') as copy:
-        while chunk := source.read(2**20):
+        for position, chunk in chunks(source, copy):
+            copy.seek(position)
             if copy.read(len(chunk)) != chunk:
                 raise RuntimeError('Sparse copy differs from the original.')
-        if copy.read(1):
-            raise RuntimeError('Sparse copy has extra bytes.')
 
 
 # IMPLEMENTED: compact
@@ -188,7 +286,7 @@ def compact(state):
             if fingerprint(disk) != original or fingerprint(candidate) != staged:
                 raise RuntimeError('A disk changed during recovery. Refusing replacement.')
             # Release the old allocation before measuring the host. Remove only our staging file on failure.
-            os.replace(candidate, disk)
+            replace_disk(candidate, disk)
 
 
 if __name__ == '__main__':

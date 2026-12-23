@@ -73,7 +73,7 @@ class StorageTests(unittest.TestCase):
         identity = self.identity.read_bytes()
         original = host_storage.allocated(self.disk)
         # Concurrent activity on a shared CI volume can hide a real reduction in file allocation.
-        with patch('shutil.disk_usage', side_effect=[Mock(free=2**38), Mock(free=2**38), Mock(free=2**38 + 1)]):
+        with patch('shutil.disk_usage', side_effect=[Mock(free=2**38)] * 3 + [Mock(free=2**38 + 1)]):
             recover.compact(self.state)
         self.assertEqual(self.disk.read_bytes(), self.contents)
         self.assertLess(host_storage.allocated(self.disk), original)
@@ -84,10 +84,27 @@ class StorageTests(unittest.TestCase):
             recover.finish_trial(self.state, 'test')
         self.assertTrue(self.disk.exists())
 
+    def test_candidate_only_data_in_a_source_hole_is_not_ignored(self):
+        candidate = self.state / 'candidate'
+        candidate.write_bytes(b'cache' + b'bad' + bytes(len(self.contents) - 8))
+        with self.disk.open('rb') as source, patch.object(recover, 'ranges', side_effect=[[(0, 5)], [(0, 8)]]):
+            with self.assertRaisesRegex(RuntimeError, 'differs'):
+                recover.compare(source, candidate)
+
+    def test_large_trailing_hole_is_not_allocated(self):
+        with self.disk.open('r+b') as source:
+            source.truncate(32 * 2**20)
+            candidate = self.state / 'candidate'
+            candidate.touch()
+            with patch.object(recover, 'MIN_FREE', 0):
+                recover.sparse_copy(source, candidate)
+            recover.compare(source, candidate)
+            self.assertLess(host_storage.allocated(candidate), 2**20)
+
     def test_bad_copy_and_failed_replace_leave_original(self):
         inode = self.disk.stat().st_ino
         for failure in (patch.object(recover, 'sparse_copy', side_effect=lambda source, target: target.write_bytes(b'bad')),
-                        patch('os.replace', side_effect=PermissionError)):
+                        patch.object(recover, 'replace_disk', side_effect=PermissionError)):
             with failure, patch.object(recover, 'MIN_FREE', 0), self.assertRaises((RuntimeError, PermissionError)):
                 recover.compact(self.state)
             self.assertEqual(self.disk.stat().st_ino, inode)
