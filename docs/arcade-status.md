@@ -6,9 +6,11 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 ## Independent VM sessions, 2026-12-23
 
-On `21-sessions1` based on `ad2862e`, simulated Windows launches verified separate disks, boot keys and forwarded ports. Low available memory or commit refused a second launch without modifying the first. A failed graphics check released only the new reservation. Shutdown refused a different boot identity and preserved pending saves. Agent tests checked exact session selection and the forwarded port on retry.
+Windows at `aff0aed` used the matching agent, `21-sessions1` procedures, g11 image `401b6c33`, renderer `c6d303dc` and process-local Vulkan library `bcc242da`. Two signed boot requests arrived together. Both VMs passed the hardware check with a test limit of 3,072 MB each. The agent restarted and found the same two guests. Each guest wrote a different value to the same relative save path on its own mock WebDAV. Shutdown refused a mounted session even with `force`. With 1,440 MB available, a third boot failed for lack of memory. Local tests separately covered low commit and failed graphics admission.
 
-The [contract](../contract/README.md#running-in-the-environment) requires session IDs on boot and shutdown. The frozen matrix agent and the backend at `7f23f1d` do not implement that lifecycle together. These local checks do not establish simultaneous gameplay, pad and sound isolation, long-session cache pressure or balloon cost.
+Two mGBA `d1ffd5840` instances showed changing guest pictures at 1280×720 and 1024×768. Only the guest receiving streamed controller input reported a pad and buttons 304 and 305. Both clients decoded stereo Opus. Both guest audio monitors had non-silent game sound. With separate 797 Hz and 1327 Hz signals, the respective frequency amplitudes were 3021/36 on the first monitor and 246/3043 on the second. Stopping the first session and repeating its shutdown left the second game moving with sound. These checks did not measure client audio separation or verify two physical controllers.
+
+Both two-VM trials flushed, unmounted and reclaimed both disks. The three-boot storage check also recovered its synthetic pending save after interruption and reclaimed its disk. The short trials do not measure long-session cache growth or matched balloon cost. The [contract](../contract/README.md#running-in-the-environment) requires per-session boot, connection reporting and shutdown. The test used the signed mock because the backend at `7f23f1d` still uses arcade-wide lifecycle commands.
 
 ## Windows disk recovery, 2026-12-23
 
