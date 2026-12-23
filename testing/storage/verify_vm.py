@@ -39,9 +39,10 @@ if windows:
     manifest = json.loads((repository / 'testing/21-storage2.json').read_text())
     default_runtime = base.parent / 'runtimes' / manifest['targets']['windows-x86_64']['runtime']['version']
 runtime = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', default_runtime)).resolve(strict=True)
+image = Path(os.environ.get('GAMER_TEST_IMAGE_DIR', base / 'image')).resolve(strict=True)
 
 parameters = state / 'parameters.json'
-parameters.write_text(json.dumps({'image_dir': str(base / 'image'), 'runtime_dir': str(runtime),
+parameters.write_text(json.dumps({'image_dir': str(image), 'runtime_dir': str(runtime),
                                   'data_disk_gb': 8, 'local_stream_only': True}))
 environment = dict(os.environ, GAMER_STATE_DIR=str(state), GAMER_PARAMETERS=str(parameters), PYTHONUTF8='1')
 descriptor = state / 'environment.json'
@@ -101,7 +102,11 @@ def procedure(name):
     while time.monotonic() < deadline:
         record = request('commands/' + command['command_id'])
         if record['finished'] is not None:
-            return subprocess.CompletedProcess([name], int(record['status'] != 'succeeded'), record['status'])
+            status = record['status']
+            if status != 'succeeded':
+                result = next((marker['data'] for marker in reversed(record['markers']) if marker['kind'] == 'result'), {})
+                status = result.get('error', status)
+            return subprocess.CompletedProcess([name], int(record['status'] != 'succeeded'), status)
         time.sleep(0.5)
     sys.exit(name + ' timed out')
 

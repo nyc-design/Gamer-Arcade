@@ -49,7 +49,7 @@ def windows_open(path, flags):
     return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
 
 
-# OUTLINED: replace_disk
+# IMPLEMENTED: replace_disk
 def replace_disk(candidate, disk):
     """Atomically replace disk with the verified candidate while the original remains exclusively open."""
     # Windows requires POSIX rename semantics to replace an open destination without releasing our guard.
