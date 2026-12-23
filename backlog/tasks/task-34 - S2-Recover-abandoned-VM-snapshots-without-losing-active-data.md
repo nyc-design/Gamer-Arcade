@@ -1,11 +1,11 @@
 ---
 id: TASK-34
 title: 'S2: Recover abandoned VM snapshots without losing active data'
-status: In Review
+status: Done
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T07:14:37Z'
+updated_date: '2026-12-23T07:24:04Z'
 labels:
   - storage
 dependencies: []
@@ -67,5 +67,5 @@ The change in procedures/boot.py, shutdown.py and vm_slots.py preserves the SSH 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #103 at 10f3744 with evidence at 7190b9d passed 65 storage tests, 52 matrix tests and Windows hardware checks. Signed shutdown after cancellation worked before publication. Retrying either side of publication reused the active guest, disk and snapshot. Reboot preserved the marker and unrelated file. The three-boot test recovered a pending write and package and reclaimed the 22,544,384-byte crash snapshot. Live guests with no SSH pin still block reuse. The board remains In Review pending user merge.
+PR #103 merged into main at f2009ce. The merge tree matches 7190b9d, which adds evidence only to 10f3744. All 65 storage and 52 matrix tests passed. Windows signed shutdown worked after cancellation before publication. Retrying on either side of publication reused the live guest, disk and snapshot. Reboot preserved the marker and unrelated file. The three-boot test recovered a pending save and package and reclaimed the 22,544,384-byte crash snapshot. A live guest without an SSH pin still blocks reuse.
 <!-- SECTION:FINAL_SUMMARY:END -->
