@@ -10,4 +10,7 @@ author: Coder
 - [x] [compact()] checks offline test state and exclusive access, then stages a sparse copy on the same volume.
 - [x] [compact()] verifies every byte before atomic replacement and measures the free space after closing the original.
 
-[compact()]: ../../../../testing/storage/recover.py#L163
+[compact()] calls [replace_disk()] without releasing the original disk handle. Windows uses a POSIX rename because the normal Windows replacement rejects an open destination.
+
+[replace_disk()]: ../../../../testing/storage/recover.py#L53
+[compact()]: ../../../../testing/storage/recover.py#L197

@@ -87,7 +87,7 @@ class StorageTests(unittest.TestCase):
     def test_bad_copy_and_failed_replace_leave_original(self):
         inode = self.disk.stat().st_ino
         for failure in (patch.object(recover, 'sparse_copy', side_effect=lambda source, target: target.write_bytes(b'bad')),
-                        patch('os.replace', side_effect=PermissionError)):
+                        patch.object(recover, 'replace_disk', side_effect=PermissionError)):
             with failure, patch.object(recover, 'MIN_FREE', 0), self.assertRaises((RuntimeError, PermissionError)):
                 recover.compact(self.state)
             self.assertEqual(self.disk.stat().st_ino, inode)

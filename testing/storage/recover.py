@@ -19,7 +19,7 @@ from host_storage import MIN_FREE, allocated, measure
 
 def check_state(state):
     """Require an offline test identity in state. Pending commands are not permission to discard data."""
-    if not (state.name.startswith(('gamer-agent-', 'storage-test-')) or state.name == 'matrix-state' or '.trial' in state.parts):
+    if not (state.name.startswith(('gamer-agent-', 'storage-test-')) or state.name == 'matrix-state' or state.parent.name == '.trial'):
         raise RuntimeError('Expected a test state directory, not installed arcade state.')
     snapshots = state / 'vm/snapshots'
     if state.is_symlink() or os.path.lexists(state / 'environment.json') or (snapshots.exists() and any(snapshots.iterdir())):
@@ -47,6 +47,40 @@ def windows_open(path, flags):
     if handle == ctypes.c_void_p(-1).value:
         raise ctypes.WinError(ctypes.get_last_error())
     return msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
+
+
+# OUTLINED: replace_disk
+def replace_disk(candidate, disk):
+    """Atomically replace disk with the verified candidate while the original remains exclusively open."""
+    # Windows requires POSIX rename semantics to replace an open destination without releasing our guard.
+    if os.name != 'nt':
+        os.replace(candidate, disk)
+        return
+
+    import ctypes
+    from ctypes import wintypes
+    destination = str(disk.absolute()).encode('utf-16-le')
+
+    class RenameInfo(ctypes.Structure):
+        _fields_ = [('flags', wintypes.DWORD), ('root', wintypes.HANDLE), ('length', wintypes.DWORD),
+                    ('name', ctypes.c_ubyte * len(destination))]
+
+    replace_existing, posix_semantics = 1, 2
+    info = RenameInfo(replace_existing | posix_semantics, None, len(destination))
+    info.name[:] = destination
+
+    # Use the candidate handle for the rename and fail closed if the filesystem refuses the operation.
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    delete_access, open_existing, rename_info_ex = 0x10000, 3, 22
+    handle = wintypes.HANDLE(kernel.CreateFileW(str(candidate), delete_access, 0, None, open_existing, 0, None))
+    if handle.value == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel.SetFileInformationByHandle(handle, rename_info_ex, ctypes.byref(info), ctypes.sizeof(info)):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel.CloseHandle(handle)
 
 
 def fingerprint(path):
@@ -188,7 +222,7 @@ def compact(state):
             if fingerprint(disk) != original or fingerprint(candidate) != staged:
                 raise RuntimeError('A disk changed during recovery. Refusing replacement.')
             # Release the old allocation before measuring the host. Remove only our staging file on failure.
-            os.replace(candidate, disk)
+            replace_disk(candidate, disk)
 
 
 if __name__ == '__main__':

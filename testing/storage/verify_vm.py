@@ -1,6 +1,7 @@
 """Exercise disposable VM storage on the two test hosts using the pinned image and this checkout's procedures."""
 
 import atexit
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -110,6 +111,13 @@ def guest(command):
                     '-i', details['identity_file'], '-p', str(details['port']), 'gamer@127.0.0.1', command], check=True, timeout=60)
 
 
+# Exercise the same persistent directories as the package store and the unflushed WebDAV cache.
+package_hash = hashlib.sha256(b'trial package').hexdigest()
+package = f'packages/{package_hash}'
+cache = 'sessions/storage-test/cache'
+if windows:
+    identity = (state / 'enrolment.json').read_bytes()
+
 for cycle in range(3):
     if shutil.disk_usage(state).free < MIN_FREE:
         sys.exit('Need at least 32 GiB free for another boot.')
@@ -128,7 +136,14 @@ for cycle in range(3):
             assert len(active) == 1 and active[0].stat().st_size > 0, 'snapshot not isolated'
         guest('mountpoint -q /var/lib/gamer && test ! -e /tmp/volatile-test && touch /tmp/volatile-test')
         if cycle == 0:
-            guest('echo persistent > /var/lib/gamer/keep-test; sync')
+            guest(f'''set -eu
+cd /var/lib/gamer
+mkdir -p {package} {cache}/vfs {cache}/vfsMeta
+printf 'trial package' > {package}/fixture
+touch {package}/.complete
+printf 'pending save' > {cache}/vfs/save
+printf '%s' '{{"Dirty":true}}' > {cache}/vfsMeta/save
+sync''')
             # A newly formatted ext4 volume can still allocate metadata during the first write test.
             deadline = time.monotonic() + 30
             previous = allocated(data)
@@ -141,7 +156,24 @@ for cycle in range(3):
             else:
                 sys.exit('Initial disk allocation did not settle before the sample')
         else:
-            guest('grep -qx persistent /var/lib/gamer/keep-test')
+            guest(f'''set -eu
+cd /var/lib/gamer
+test -f {package}/.complete
+echo '{package_hash}  {package}/fixture' | sha256sum -c --status
+grep -qx 'pending save' {cache}/vfs/save
+grep -Fxq '{{"Dirty":true}}' {cache}/vfsMeta/save''')
+            if windows and (state / 'enrolment.json').read_bytes() != identity:
+                sys.exit('Storage trial identity changed across boots.')
+            print('Verified package and pending save after boot', cycle + 1, flush=True)
+            if cycle == 2:
+                # Remove only the verified synthetic pending write. Unknown session data must prevent cleanup.
+                guest(f'''set -eu
+cd /var/lib/gamer
+rm {cache}/vfs/save {cache}/vfsMeta/save
+rmdir {cache}/vfs {cache}/vfsMeta {cache} sessions/storage-test
+test -z "$(ls -A sessions)"''')
+        if shutil.disk_usage(state).free < MIN_FREE + 128 * 2**20:
+            sys.exit('Not enough space above the 32 GiB reserve for the test write.')
         before = allocated(data)
         guest('dd if=/dev/urandom of=/var/lib/gamer/remove-test bs=1M count=128 conv=fsync status=none')
         written = allocated(data)
