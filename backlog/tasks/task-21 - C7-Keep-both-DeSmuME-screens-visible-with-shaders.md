@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T08:09:48Z'
+updated_date: '2026-12-23T08:48:56Z'
 labels:
   - compatibility
 dependencies: []
@@ -56,6 +56,10 @@ Handoff on December 20, 2026. At 3940ea6 the pinned Windows guest DeSmuME packag
 On Windows x86-64 at f2009ce and 7d07b9f the pinned 0.9.13-2 AppImage opened a changing 1280×960 plain GTK window. This is not proof of both screens in play. Shaded launches failed before a window opened. The kernel logged a segmentation fault despite no coredump entry. A shader socket survived the failed process. The matching GL library directory still left the bundled libGL mapped. Switching to X11 or disabling GDK GL did not restore the window. Both disposable disks were reclaimed. No criteria passed.
 
 In the upstream release_0_9_13 source, desmume/src/frontend/posix/gtk/main.cpp:1316–1369 draws each final picture through Cairo. Core3D at lines 3462–3497 selects the 3D engine only. No alternate desmume CLI binary was found beside the launched binary. The CLI source lists only null and software cores. Do not shade the complete window or count a live 3D context as presentation. The official Win64 build instead uploads the combined picture separately from the HUD in frontend/windows/display.cpp:444–453, using legacy glBegin draws at line 315. The shared hook does not capture these draws today. This is a candidate, not a verified fix.
+
+At 18c6761 the official Win64 0.9.13 archive matched SHA-256 cbf710b8e6b29f0904e289a9b9a895548a2d7c7af5a3145c8279b97a69a09276 through two download paths. The Windows guest launched it under Proton Experimental in a fresh prefix without sign-in. The OpenGL hook stayed mapped with the GLX, Gallium and Venus libraries. The game window responded to pause and resume. Initial native captures were white even without the hook. A longer trial with a verified local input and the dynamic recompiler showed both game regions changing beyond the initial white frames. The opening ran very slowly. This is not gameplay acceptance. The preset reply remained unapplied.
+
+The independent testing/opengl-shader/legacy.py check at 18c6761 reused testing/image/texel_views.py and reproduced the missing tint without any emulator on hardware Zink/Venus. Both samples were (55,180,180), but the upper sample should have been (155,90,90). The border and overlay matched. Local image (15), matrix (53) and storage (72) tests passed. At 1f07753 the shared hook outline is comments only in opengl-shader/src/lib.rs. The linked checklist is attached to the regression file. Formatting and V-NOC checks passed. No runtime or image behavior has changed. All temporary disks and transfer archives were reclaimed. Windows released.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
@@ -67,6 +71,15 @@ created: 2026-12-23T08:06:32Z
 ---
 
 May I test the official standalone DeSmuME 0.9.13 Win64 release in an isolated guest Proton prefix and extend the shared OpenGL hook for legacy draws only if the complete picture reaches that path? The pinned GTK package stays intact.
+
+---
+
+author: @task-21-desmume
+created: 2026-12-23T08:48:56Z
+
+---
+
+Please review the shared legacy OpenGL draw flow at 1f07753. It covers context-local texture zero, replay only for measurement, and restoration before overlays. The separate slow startup and the four live preset transitions are still open.
 
 ---
 <!-- COMMENTS:END -->
