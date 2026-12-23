@@ -3,9 +3,9 @@ id: TASK-35
 title: 'S3: Verify disk reclamation across hosts and filesystems'
 status: In Progress
 assignee:
-  - '@task-35-storage-accounting'
+  - '@task-35-ntfs'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T04:13:30Z'
+updated_date: '2026-12-23T04:14:53Z'
 labels:
   - storage
 dependencies: []
@@ -37,6 +37,8 @@ A shrinking guest allocation does not guarantee space is returned on each host f
 Implement the five approved safeguards in shared host test tooling. Measure host space and disk allocation around trials and cleanup, including failures. Keep failed and retained sessions intact. Recover offline test disks only by explicit request with full byte verification and atomic replacement. Restrict Docker retention to disposable Gamer builds, and report physical VM memory separately from the configured limit. Exercise local disposable fixtures, failure paths and existing suites. Do not run new guest trials or claim additional machine coverage.
 
 Use the authorized Windows PC for a native NTFS run at 7e51e01. Exercise the prepared mock and repeated VM boots, verify interrupted state and actual free space recovered, and use only fresh disposable fixtures. Preserve the existing disks and stop below 32 GiB.
+
+Correct NTFS atomic replacement under the existing exclusive handle. Add checks of a hashed package and unsent test data across boot and interruption, then verify the final allocation and identity backup.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -51,4 +53,6 @@ The approved prevention changes are on task-35-storage-accounting at e6a9783. Co
 The user approved opening and merging PR #99. The PR covers the safeguards, not the additional host verification criteria.
 
 PR #99 merged at 7e51e01 and was verified on origin/main. GitHub reported no applicable checks or review threads. The 128 local tests and Linux recovery result apply to this merge. The additional native host and filesystem checks remain outstanding. Resume from origin/main, not the merged feature worktree.
+
+Windows NTFS at 7e51e01 exposed access denied during replacement with an open original. The original was preserved. A path guard test also depended on the temporary directory location.
 <!-- SECTION:NOTES:END -->
