@@ -4,6 +4,12 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 
 **The matrix uses `21-upgrades2` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
+## PS3 and Vita package checks, 2026-12-23
+
+At `9ae23ea` the [matrix runner](test-matrix.md#ps3-and-vita-inputs) added RPCS3 and Vita3K setup without changing the image or `21-upgrades2` procedures. A Linux check streamed all four upstream AppImages for RPCS3 `33afa21f` and Vita3K `7546104e` without executing them. Each SHA-256 matched its pin and each 64-bit ELF header identified the expected machine (62 for x86-64 or 183 for ARM64).
+
+All 62 matrix tests passed. The tests exercised guest setup with synthetic inputs and simulated installer processes. They covered missing system files and fonts after a zero exit, changed packages and firmware, title layout, renderer arguments and cleanup. No authorized firmware, guest startup, gameplay or clean-start Rice comparison was tested. Citra and the ARM64 Mupen64Plus and DeSmuME packages remain unverified.
+
 ## Verified VM upgrades and explicit rollback, 2026-12-23
 
 **TASK-43.** On Linux arm64, `5fa2e4b` passed 69 storage and 53 matrix tests. The 13 generated procedures matched `21-upgrades1` (`8ca58e5dd6a75d484821782bd153f285a9bbb32ef05a9aa744245e7c02997517`). Tests used real file downloads and extraction with simulated host, QEMU and SSH responses. They covered interrupted and corrupt downloads, changed cached files, a sibling session, a guest reporting the wrong version and explicit rollback. A failed upgrade never launched an older version.
