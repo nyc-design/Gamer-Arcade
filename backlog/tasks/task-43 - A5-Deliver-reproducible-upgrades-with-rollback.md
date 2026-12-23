@@ -1,11 +1,11 @@
 ---
 id: TASK-43
 title: 'A5: Deliver reproducible upgrades with rollback'
-status: In Review
+status: Done
 assignee:
   - '@task-43-upgrades'
 created_date: '2026-12-19T01:12:38Z'
-updated_date: '2026-12-23T07:51:30Z'
+updated_date: '2026-12-23T07:52:13Z'
 labels:
   - session
 dependencies: []
@@ -52,6 +52,8 @@ The approved upgrade implementation is pushed to task-43-upgrades at 5fa2e4b, wi
 PR #103 is still open and overlaps the boot and matrix code. After it merges, integrate origin/main, preserve both recovery and upgrade safeguards, assign a new combined procedure digest and candidate, refresh V-NOC links and rerun the affected suites. Ask before opening or merging the TASK-43 PR. Publication of new runtime and image releases and native verification remain outstanding. No hardware access or publication has been authorized. Neither desktop is reserved.
 
 PR #104 integrates #103 at b5cb16b. All 13 procedures match 21-upgrades2 with digest 01af1b4d97415af5aead7788809c4628f24d3b6c5cac3a53f6e9e8c45124c197. All 72 storage and 53 matrix tests passed, as did V-NOC and diff checks. A simulated interrupted boot rejected a different manifest and recovered the original guest with its rollback history. The earlier published-file trial preceded the final cleanup and reconnect guards.
+
+PR #104 merged at 7d07b9f on origin/main. The merged tree matched tested revision b5cb16b. No GitHub CI checks ran for these paths. Closed at the user’s request without counting the deferred publication and native checks as passes.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
