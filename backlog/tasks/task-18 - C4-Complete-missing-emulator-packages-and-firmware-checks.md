@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-18-packages'
 created_date: '2026-12-19T01:12:17Z'
-updated_date: '2026-12-23T09:16:27Z'
+updated_date: '2026-12-23T10:31:54Z'
 labels:
   - compatibility
 dependencies: []
@@ -49,4 +49,6 @@ Branch task-18-packages at b1b8e77 contains the proposed flow in testing/matrix/
 The user approved the proposed setup flow. Implementation 9ae23ea and evidence log eb65481 are pushed on task-18-packages. Updated testing/matrix/run.py and test_run.py, added console_setup.py and test_console_setup.py, and aligned AGENTS.md, docs/test-matrix.md, docs/arcade-status.md and the V-NOC review. No change to the image, platform procedures or shader handling. A Linux check streamed all four upstream RPCS3 33afa21f and Vita3K 7546104e AppImages without running them. Both architectures matched the pinned SHA-256 and ELF machine codes. All 62 matrix tests passed, including simulated firmware setup and failure cleanup. V-NOC and diff checks passed. No PC, real game or firmware was used. Still required: inventory authorized firmware, fonts and games, verify Citra and ARM64 Mupen64Plus and DeSmuME packages, test real guest installation and gameplay for E03, E07, E09, E14 and E16, and compare Rice from a clean start. Keep TASK-21 shader evidence separate. Ask before host access and before PR creation or merge.
 
 The user authorized read-only inventory on December 23, 2026. Compared to eb65481, RPCS3 matched both CPU pins. The x86-64 Mupen64Plus and DeSmuME pins matched. Both Vita3K executables target the correct CPU but differ from the pinned build. Vita system update headers passed preliminary checks. The separate Vita font update and PS3 firmware were absent from both inventories. Citra remains unavailable on both and Mupen64Plus and DeSmuME remain unavailable on ARM64. No installs, launches, streams or gameplay tests were performed. Preserve existing packages and obtain authorization before any staging or guest tests. All three criteria remain open.
+
+With staging approval, both hosts now have the Sony PS3 and Vita font updates. The PS3 and both Vita update headers passed local format checks. New downloads matched the checksums in the official paths and independent copies. Both versioned Vita3K packages match their pins and the previous copies remain unchanged. Revision 8c9daa4 selects those versioned filenames in testing/matrix/run.py with regression coverage in test_console_setup.py and updates docs/test-matrix.md and docs/arcade-status.md. All 63 local matrix tests, V-NOC and diff checks passed. Flathub Citra CLI candidates for both architectures, Flathub ARM64 DeSmuME with SoundTouch and the Fedora ARM64 Mupen64Plus package including Rice were staged separately and checked for architecture. Citra is archived. None of the isolated candidates are enabled. No games, guest launches, firmware installs or benchmarks were run. Remaining: guest dependencies, setup and launcher checks, clean-start Rice comparison and gameplay on all five emulators. Both hosts released. Ask before additional host access or PR creation.
 <!-- SECTION:NOTES:END -->
