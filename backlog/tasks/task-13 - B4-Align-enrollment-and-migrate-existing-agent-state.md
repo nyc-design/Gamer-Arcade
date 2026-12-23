@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-13-enrollment'
 created_date: '2026-12-19T01:12:13Z'
-updated_date: '2026-12-23T05:34:30Z'
+updated_date: '2026-12-23T06:14:41Z'
 labels:
   - platform
 dependencies: []
@@ -44,4 +44,6 @@ Imported from c658f10: Open. Frozen agent and mock use `enrol`. The integration 
 The task-13-enrollment branch is pushed at 5e2bf17. The implementation at 68e7ff4 aligns the CLI, tray and API, including arm64 rather than Rust’s aarch64. The agent moves a validated legacy credential without replacing a newer file. The mock validates requests before consuming codes and keeps the frozen clients compatible. See docs/arcade-status.md for the evidence. Modified files: .github/workflows/agent.yml, AGENTS.md, agent/README.md, agent/src/{agent,backend,environment,journal,main,state,tray}.rs, agent/tests/agent.rs, contract/README.md, docs/{arcade-status,networking,research/deferred-tasks}.md, hosts/README.md, testing/mock_backend/server.py, testing/session/run.py and testing/storage/{recover,test_host_storage,verify_vm}.py.
 
 Criterion 2 passed on Linux arm64. The built agent enrolled with the mock, migrated a credential and reconnected to Redis after restart. Rejected malformed, unknown and replayed requests did not replace credentials. Formatting, both Clippy runs, 33 default agent tests, 26 tray library tests, 57 storage tests, 52 matrix tests, V-NOC and diff checks passed. The real-systemd test remained ignored. No desktop or cloud tests ran. The temporary mock and GTK container stopped. Criterion 1 remains open: Gamer PR 29 at 7f23f1d still returns 501. Verify against the deployed handler when available. Await user approval before opening or merging a PR. TASK-53/56 touch separate lines in three shared agent files. Recheck before merging.
+
+On December 23, the user approved opening and merging the TASK-13 PR and closing the task after merge. Criterion 1 is waived for closure, not passed. The single PR slot is occupied by #101. Once #101 merges, integrate origin/main and keep the updated explanation of per-VM approval in docs/networking.md. Recheck the combined agent and storage changes, open the PR, verify checks and reviews, merge and confirm on origin/main before marking Done.
 <!-- SECTION:NOTES:END -->
