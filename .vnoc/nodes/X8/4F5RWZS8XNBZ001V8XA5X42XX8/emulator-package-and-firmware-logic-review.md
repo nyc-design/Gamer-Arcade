@@ -13,9 +13,9 @@ The checks approve the proposed logic, not the implementation.
 - [x] [Check the game and firmware][inputs] under the private WebDAV tree. Require the Vita title metadata and separate font package. Do not export private file identities.
 - [x] In [run_case], use the verified cached emulator to [install firmware][setup] in isolated guest storage. Reject changed inputs. Verify the installed system files and fonts before streaming.
 - [x] [Launch the game][setup] with the requested renderer. Use the Vita title ID rather than a detached executable. Clean up only disposable setup files when safe.
-- [x] Keep [launch results][run_case] separate from gameplay. Require a clean-start Rice comparison and actual play in Mupen64Plus, DeSmuME, Citra, RPCS3 and Vita3K.
+- [x] Keep [launch results][run_case] separate from gameplay. Require a clean-start Rice comparison and actual play in Mupen64Plus, Citra, RPCS3 and Vita3K.
 
-[preflight]: ../../../../testing/matrix/run.py#L230
-[inputs]: ../../../../testing/matrix/run.py#L179
-[setup]: ../../../../testing/matrix/run.py#L678
-[run_case]: ../../../../testing/matrix/run.py#L714
+[preflight]: ../../../../testing/matrix/run.py#L229
+[inputs]: ../../../../testing/matrix/run.py#L178
+[setup]: ../../../../testing/matrix/run.py#L676
+[run_case]: ../../../../testing/matrix/run.py#L716

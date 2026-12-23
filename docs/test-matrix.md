@@ -116,7 +116,7 @@ Stage the Linux AppImage under `Emulators` using `AMD64_FIXTURES` or `ARM64_FIXT
 
 Use only authorized private files in the matrix tree. Run `python -B testing/matrix/run.py check --only rpcs3 --lane gamer` or substitute `vita3k`. The check reads local package and firmware files without booting a VM. The runner checks the update headers and records digests so the guest can reject changed files. These checks do not establish firmware authenticity.
 
-- RPCS3 needs `Firmware/PS3 Firmware/PS3UPDAT.PUP` and the selected game ISO. The guest installs firmware with `--headless --installfw` and requires `dev_flash/sys/external/liblv2.sprx` before starting the game.
+- RPCS3 needs `Firmware/PS3 Firmware/PS3UPDAT.PUP` and the selected game ISO. The guest installs firmware with `--headless --installfw` and requires `dev_flash/sys/external/liblv2.sprx` before starting the game. Build `33afa21f` can exit 143 during process teardown. Only the exact teardown diagnostic plus a fresh RPCS3 installation success log and the installed library allow setup to continue with a warning. Recheck and remove this exception when updating RPCS3.
 - Vita3K needs separate `PSVUPDAT.PUP` and `PSP2UPDAT.PUP` files in `Firmware/PS Vita Firmware/`. Keep `eboot.bin`, `sce_sys/param.sfo` and the rest of the title together. The guest checks system files and installed fonts, then copies the title into the private profile and launches `PCSE00755`. Allow free space for the full title and firmware during play.
 
 The [guest setup script](../testing/matrix/console_setup.py) removes disposable installations after a confirmed stop or failed setup. If the stop is uncertain, inspect the trial before reuse. A successful installation does not prove the game started or used the requested renderer.

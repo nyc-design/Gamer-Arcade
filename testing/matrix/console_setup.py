@@ -20,6 +20,10 @@ vita = home / 'vita'
 title = vita / 'ux0/app' / Path(game).parent.name
 # Do not remove the whole profile. The emulator may have written saves alongside its installed files.
 disposable = [flash] if name == 'rpcs3' else [title, *(vita / part for part in ('os0', 'pd0', 'vs0', 'sa0', 'PUP_DEC'))]
+install_log = home / '.cache/rpcs3/RPCS3.log'
+if not cleanup and name == 'rpcs3' and (flash.exists() or install_log.exists()):
+    raise ValueError('RPCS3 setup requires a fresh profile')
+teardown_error = False
 status = 'failed'
 try:
     if not cleanup:
@@ -48,9 +52,17 @@ try:
                         status = 'changed'
                         break
                 result = subprocess.run([*installer, local], cwd=home, env=environment, timeout=180,
-                                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                                        stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                                        stdout=subprocess.PIPE if name == 'rpcs3' else subprocess.DEVNULL)
                 if result.returncode:
-                    break
+                    # RPCS3 33afa21f can fail in the object destructor after InstallPup reports success.
+                    # Never accept exit 143 alone or reuse evidence from an earlier installation.
+                    teardown_error = (name == 'rpcs3' and result.returncode == 143
+                                      and b'33afa21f' in result.stdout
+                                      and b'Emulation object is unavailable (process teardown)' in result.stdout
+                                      and b'GUI: Successfully installed PS3 firmware version ' in install_log.read_bytes())
+                    if not teardown_error:
+                        break
         else:
             # Both command-line installers can exit zero when required files are still missing.
             if name == 'rpcs3':
@@ -76,4 +88,4 @@ finally:
                     raise ValueError('Redirected console setup directory')
                 shutil.rmtree(folder)
 
-print('::result:: ' + json.dumps({'status': 'released' if cleanup else status}))
+print('::result:: ' + json.dumps({'status': 'released' if cleanup else status, 'teardown_error': teardown_error}))

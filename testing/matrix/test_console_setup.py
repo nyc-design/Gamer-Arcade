@@ -20,6 +20,7 @@ class ConsoleSetupTests(unittest.TestCase):
         self.enterContext(patch.dict(run.AMD64_FIXTURES))
         self.enterContext(patch.dict(run.ARM64_FIXTURES))
         self.installers = []
+        self.teardown = None
         self.missing = set()
 
     def stage(self, name, fixtures):
@@ -115,6 +116,12 @@ class ConsoleSetupTests(unittest.TestCase):
             output = cwd / outputs[command[-1].name]
             output.parent.mkdir(parents=True)
             output.write_bytes(b'installed')
+        if self.teardown:
+            code, message, log = self.teardown
+            destination = cwd / '.cache/rpcs3/RPCS3.log'
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(log)
+            return subprocess.CompletedProcess(command, code, stdout=message)
         return subprocess.CompletedProcess(command, 0)
 
     def procedure(self, kind, parameters=None, *, script=None, **options):
@@ -153,6 +160,29 @@ class ConsoleSetupTests(unittest.TestCase):
         self.assertIn('Renderer: OpenGL', Path(argv[argv.index('--config') + 1]).read_text())
         self.assertFalse((self.profile / '.config/rpcs3/dev_flash').exists())
         self.assertTrue(game.is_file())
+
+    def test_ps3_teardown_requires_the_pinned_failure_and_a_complete_install(self):
+        self.stage('rpcs3', run.AMD64_FIXTURES)
+        _, inventory = run.preflight('windows-x86_64', ['rpcs3'])
+        message = b'Emulation object is unavailable (process teardown)\nBuild: 0.0.44-20769-33afa21f Alpha'
+        success = b'GUI: Successfully installed PS3 firmware version 4.93.'
+        self.teardown = (143, message, success)
+        with redirect_stdout(io.StringIO()) as output:
+            self.launch('rpcs3', 'vulkan', inventory)
+        self.assertIn('exit 143', output.getvalue())
+        with (patch.object(run, 'run', side_effect=self.procedure), self.assertRaisesRegex(ValueError, 'fresh profile'),
+              run.prepare_console('rpcs3', inventory['rpcs3'][0], self.profile.as_posix(), 'emulator', 'vulkan', {})):
+            self.fail('A stale installation log must not qualify a second attempt')
+        self.assertEqual(len(self.installers), 1)
+        for code, diagnostic, log in [(1, message, success), (143, b'33afa21f', success),
+                                      (143, message.replace(b'33afa21f', b'other'), success), (143, message, b'')]:
+            self.teardown = (code, diagnostic, log)
+            with self.assertRaisesRegex(run.InvalidRun, 'rpcs3 firmware'):
+                self.launch('rpcs3', 'vulkan', inventory)
+        self.teardown = (143, message, success)
+        self.missing = {'PS3UPDAT.PUP'}
+        with self.assertRaisesRegex(run.InvalidRun, 'rpcs3 firmware'):
+            self.launch('rpcs3', 'vulkan', inventory)
 
     def test_vita_launch_preserves_nested_title_and_releases_only_disposable_files(self):
         game = self.stage('vita3k', run.ARM64_FIXTURES)

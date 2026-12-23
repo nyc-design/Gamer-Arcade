@@ -691,6 +691,10 @@ def prepare_console(name, paths, profile, executable, api, session):
                    'fonts': 'Vita fonts missing after installation'}
         raise InvalidRun(reasons.get(result.get('status'), f'{name} firmware or game setup failed'))
 
+    if result.get('teardown_error'):
+        print('RPCS3 reported firmware installation success and the system library was verified. '
+              'The installer failed during process teardown (exit 143).', flush=True)
+
     # Keep the title and its metadata together under the Vita title ID. Give RPCS3 the selected game path and keep renderer settings and writes in the private profile.
     try:
         if name == 'vita3k':
