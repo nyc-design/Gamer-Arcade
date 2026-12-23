@@ -1,11 +1,11 @@
 ---
 id: TASK-21
 title: 'C7: Keep both DeSmuME screens visible with shaders'
-status: In Review
+status: Done
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T18:12:47Z'
+updated_date: '2026-12-23T18:15:26Z'
 labels:
   - compatibility
   - deferred
@@ -110,5 +110,5 @@ May I evaluate the DeSmuME libretro core with the existing RetroArch frontend, h
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #105 at 74c15de removes DeSmuME from testing/matrix/run.py and docs/test-matrix.md. The regression in testing/matrix/test_run.py preserves melonDS and the E07 identifier. All 53 local matrix tests passed, and --only desmume is rejected before preflight. Only the removal is in review. The original gameplay and shader criteria remain unverified.
+The owner withdrew DeSmuME support. PR #105 merged as 09108a8 on December 23, 2026. Verified that origin/main contains 74c15de and the three merged files match the tested revision. The runner and workload documentation no longer require DeSmuME. E07 remains reserved and melonDS retains E06. All 53 matrix tests passed locally and the CLI rejected --only desmume. This task closes by scope decision, not by a gameplay or shader pass. Leave the original criteria unchecked.
 <!-- SECTION:FINAL_SUMMARY:END -->
