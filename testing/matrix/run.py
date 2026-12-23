@@ -81,7 +81,7 @@ CASES = {
     'sameboy': ('E01', BLUE), 'mgba': ('E02', 'Pokemon - Ruby Version (USA, Europe).gba'),
     'mupen64plus': ('E03', STADIUM), 'dolphin': ('E04', 'Pokemon Colosseum (USA).iso'),
     'cemu': ('E05', 'POKKÉN TOURNAMENT (USA) (v64).wua'), 'melonds': ('E06', PLATINUM),
-    'desmume': ('E07', PLATINUM), 'azahar': ('E08', 'Pokemon X (USA) (En,Ja,Fr,De,Es,It,Ko).3ds'),
+    'azahar': ('E08', 'Pokemon X (USA) (En,Ja,Fr,De,Es,It,Ko).3ds'),
     'citra': ('E09', 'Pokemon X (USA) (En,Ja,Fr,De,Es,It,Ko).3ds'),
     'eden': ('E10', 'Pokemon Legends Z-A.nsp'), 'ryujinx': ('E11', 'Pokemon Legends Z-A.nsp'),
     'duckstation': ('E12', 'Digimon World (USA).cue'), 'pcsx2': ('E13', 'Digimon World 4 (USA).iso'),
@@ -96,7 +96,7 @@ ALL_CASES = {**CASES, 'mgba-dev': CASES['mgba']}
 GUEST_GL_FIXTURES = {'mgba-dev'}
 FAST = {'control': DUAL, 'dolphin': DUAL, 'eden': ('vulkan',), 'azahar': ('opengl',)}
 SINGLE = {'sameboy': 'opengl', 'mgba': 'opengl', 'mgba-dev': 'opengl', 'melonds': 'opengl', 'ares': 'opengl', 'ryujinx': 'vulkan',
-          'mupen64plus': 'opengl', 'desmume': 'opengl'}
+          'mupen64plus': 'opengl'}
 EDEN_HASHES = {
     'aarch64': '39cf550de230dd9c5d3a3098e7d91cd62bb0b0b933dddfc30f83525f6cd16718',
     'amd64': '8de81388d027f34e97f870639869a52d9b211fbd00827a5fa610d3f746e81650',
@@ -110,7 +110,6 @@ MUPEN_BUNDLE = 'mupen64plus-bundle-linux64-2.6.0'
 AMD64_FIXTURES = {
     'mgba-dev': ('mGBA-0.11-9234-d1ffd5840-x64.AppImage', '8b426aa532addf97bd9c9d1960af8d2da7e5a2855f148b09295fcb5e152ba2e2'),
     'mupen64plus': (MUPEN_BUNDLE + '.tar.gz', '37675357fb85f62e0875a75248437a211e8b89a4ce286826ef287ab750d13e3b'),
-    'desmume': ('DeSmuME-0.9.13-2-anylinux-x86_64.AppImage', '87f91fac1701706a010b7e961c27da316e968a0b0e333ff99998e64464712149'),
 }
 CORES = {'retroarch': 'Cores/gambatte_libretro.so', 'retroarch32': 'Cores/sameboy-1.0.5_libretro.so'}
 RETROARCH_HASHES = {
@@ -476,7 +475,6 @@ def recipe(name, api, speed):
         # SDLC uses logical SDL controller buttons, not the raw joystick indices in 0.10.5's SDLB section.
         'mgba-dev': ('.config/mgba/config.ini', '[gba.input.SDLC]\nkeyA=0\nkeyB=1\nkeySelect=4\nkeyStart=6\n'
                      'keyL=9\nkeyR=10\nkeyUp=11\nkeyDown=12\nkeyLeft=13\nkeyRight=14\n'),
-        'desmume': ('.config/desmume/config.cfg', '[Config]\nCore3D=2\n'),
         'eden': ('.config/eden/qt-config.ini', f'[Renderer]\nbackend\\default=false\nbackend={int(vulkan)}\n'),
         'azahar': ('.config/azahar-emu/qt-config.ini', f'[Renderer]\ngraphics_api={2 if vulkan else 1}\ngraphics_api\\default=false\n'),
         'ppsspp': ('.config/ppsspp/PSP/SYSTEM/ppsspp.ini', '[General]\nFirstRun = False\n[Graphics]\nGraphicsBackend = ' + ('3 (VULKAN)' if vulkan else '0 (OPENGL)') + '\n'),
