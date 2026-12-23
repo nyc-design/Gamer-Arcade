@@ -144,6 +144,79 @@ class LifecycleTests(unittest.TestCase):
         self.assertIn('StrictHostKeyChecking=yes', self.commands.call_args.args[0])
         self.assertEqual(self.commands.call_count, 4)
 
+    def test_concurrent_windows_sessions_have_independent_disks_and_lifetimes(self):
+        success = subprocess.CompletedProcess([], 0, 'first-draw-ok', '')
+        self.windows_boot(success)
+        os.environ['GAMER_SESSION_ID'] = 'One'
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        first = json.loads(self.descriptor.read_text())['sessions']['One']
+        self.assertEqual((first['slot'], first['stream_port']), (0, 9777))
+        self.assertIn(str(self.disk), str(self.launch.call_args.args[0]))
+        first_pin = (self.state / 'vm/known_hosts').read_bytes()
+
+        def respond(text):
+            return subprocess.CompletedProcess([], 0, text, '')
+
+        # Reconnecting to the same game must not launch or resize another VM.
+        self.commands.side_effect = [respond(first['boot_id'])]
+        with self.assertRaises(SystemExit) as already:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(already.exception.code, 0)
+        self.launch.assert_called_once()
+        os.environ['GAMER_SESSION_ID'] = 'one'
+        second = self.state / 'slots/1'
+        facts = dict(hypervisor=True, session=1, commit=8192, available=8192, page_file_automatic=False,
+                     total=16384, cores=8)
+        for resource in ['available', 'commit']:
+            self.commands.side_effect = [respond(json.dumps({**facts, resource: 4500}))]
+            with self.assertRaises(SystemExit) as refused:
+                runpy.run_path(str(SCRIPTS / 'boot.py'))
+            self.assertEqual(refused.exception.code, 1)
+            self.assertIn('Too little free memory', sys.stdout.getvalue())
+            self.assertFalse((second / 'data.img').exists())
+            self.assertEqual(json.loads(self.descriptor.read_text())['sessions'], {'One': first})
+        self.launch.assert_called_once()
+
+        (second / 'vm/key').touch()
+        (second / 'vm/key.pub').touch()
+        (second / 'data.img').write_bytes(b'second disk')
+        self.launch.return_value.pid = 43
+        self.commands.side_effect = [respond(json.dumps(facts)), respond('second ssh-ed25519 key2'), respond('image'), success]
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        current = json.loads(self.descriptor.read_text())['sessions']
+        self.assertEqual(current['One'], first)
+        other = current['one']
+        self.assertEqual(other['slot'], 1)
+        self.assertNotEqual(other['identity_file'], first['identity_file'])
+        self.assertNotEqual(other['stream_port'], first['stream_port'])
+        self.assertIn(str(second / 'data.img'), str(self.launch.call_args.args[0]))
+        self.assertIn(f"udp:127.0.0.1:{other['stream_port']}-:9777", str(self.launch.call_args.args[0]))
+        self.assertEqual(self.launch.call_args.kwargs['env']['TMP'], str(second / 'vm/snapshots'))
+        self.assertEqual((self.state / 'vm/known_hosts').read_bytes(), first_pin)
+        self.assertIn('gamer-second ssh-ed25519 key2', (second / 'vm/known_hosts').read_text())
+
+        for identity, remaining in [('wrong', ''), ('second', 'pending save')]:
+            self.commands.side_effect = [respond('43'), respond(identity), respond(remaining)]
+            with self.assertRaises(SystemExit) as refused:
+                runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+            self.assertEqual(refused.exception.code, 1)
+            self.assertEqual(json.loads(self.descriptor.read_text())['sessions'], current)
+        self.commands.side_effect = [respond(value) for value in ('43', 'second', '', '', 'trimmed', '', '')]
+        runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+        self.assertEqual(json.loads(self.descriptor.read_text())['sessions'], {'One': first})
+        self.assertEqual((second / 'data.img').read_bytes(), b'second disk')
+        self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+        self.commands.reset_mock()
+        with self.assertRaises(SystemExit) as stale:
+            runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+        self.assertEqual(stale.exception.code, 0)
+        os.environ.pop('GAMER_SESSION_ID')
+        with self.assertRaises(SystemExit) as unscoped:
+            runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+        self.assertEqual(unscoped.exception.code, 1)
+        self.commands.assert_not_called()
+        self.assertEqual(json.loads(self.descriptor.read_text())['sessions'], {'One': first})
+
     def test_windows_legacy_vm_requires_shutdown_without_killing_it(self):
         self.windows_boot(None)
         self.write_descriptor()
@@ -168,6 +241,29 @@ class LifecycleTests(unittest.TestCase):
         self.launch.return_value.kill.assert_not_called()
         self.assertFalse(self.descriptor.exists())
         self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+
+    def test_failed_admission_releases_only_the_new_session(self):
+        self.windows_boot(subprocess.TimeoutExpired('ssh', 30))
+        os.environ['GAMER_SESSION_ID'] = 'new'
+        original = {'sessions': {'other': {'slot': 1, 'pid': 100, 'boot_id': 'other'}}}
+        self.descriptor.write_text(json.dumps(original))
+        with self.assertRaises(SystemExit):
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(json.loads(self.descriptor.read_text()), original)
+        self.launch.return_value.wait.assert_called_once()
+
+    def test_interrupted_start_releases_only_a_dead_non_recovery_slot(self):
+        self.windows_boot(None)
+        os.environ['GAMER_SESSION_ID'] = 'new'
+        for recovery, running in [(True, False), (False, True), (False, False)]:
+            pending = {'slot': 0, 'pid': 42, 'recovery': recovery}
+            self.descriptor.write_text(json.dumps({'sessions': {'new': pending}}))
+            self.commands.side_effect = [subprocess.CompletedProcess([], 0, '42' if running else '', '')]
+            with self.assertRaises(SystemExit) as stopped:
+                runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+            self.assertEqual(stopped.exception.code, int(running or recovery))
+            self.assertEqual(self.descriptor.exists(), running or recovery)
+            self.assertEqual(self.disk.read_bytes(), b'cache and saves')
 
     def test_windows_draw_timeout_cannot_publish_a_descriptor(self):
         self.windows_boot(subprocess.TimeoutExpired('ssh', 30))

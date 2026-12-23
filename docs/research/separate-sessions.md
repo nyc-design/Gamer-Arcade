@@ -78,11 +78,10 @@ The median and frame count do not move. The 99th percentile was about 1 ms highe
 
 Not tested: `boot.py` on Windows after this change (only its memory query was run there, and returned 7241 MB available and 7269 MB of commit); stream latency with the device on Windows; a refusal caused by a real first session; memory the guest uses as file cache, which is not handed back; two environments that both grow after they have started.
 
-**`boot.py` still starts only one environment.** It has one `environment.json`, one data disk and UDP port 9777. A second environment needs a name for each of these and a way for the agent to address it, which is item 3 below.
+## Independent sessions on one account, 2026-12-23
 
-## Still to check before building
+The [signed session ID](../../contract/README.md#running-in-the-environment) selects a VM, not a player or a device. Boot and shutdown share a lock. Boot checks current resources after the previous admission finishes. Starting another session never resizes a running VM.
 
-1. The comparison above, and the same experiment on the Windows PC.
-2. On a Linux arcade the environments are containers on one kernel. A pad that one Punktfunk host creates is a kernel device that the other container may see. Check that each pad broker takes only its own session's pads.
-3. Each environment needs its own data disk (pairing, Tailscale identity) and its own ports. Decide how the agent names the environment a command is for; `runs_on` in the contract has only `host` and `environment` today.
-4. How much memory each environment gets, and when the launcher refuses a further session.
+Slot zero keeps the original `data.img` and UDP 9777. Each additional VM has its own disk, pairing state, SSH key, logs and snapshots in `slots/<n>`. The host forwards a separate UDP port to guest port 9777. Boot reuses the lowest idle slot. Only slot zero retains inactive packages. A failed recovery keeps the original disk assigned until the same session can recover its writes.
+
+The backend must supply the ID throughout the lifecycle and return the correct connection details. Linux refuses a second session until the host service can isolate another desktop and its kernel input devices. A VM boot alone does not prove independent sound, pads, gameplay, sustained memory use or stream cost.

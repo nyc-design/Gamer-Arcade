@@ -2,7 +2,13 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-sessions1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Independent VM sessions, 2026-12-23
+
+On `21-sessions1` based on `ad2862e`, simulated Windows launches verified separate disks, boot keys and forwarded ports. Low available memory or commit refused a second launch without modifying the first. A failed graphics check released only the new reservation. Shutdown refused a different boot identity and preserved pending saves. Agent tests checked exact session selection and the forwarded port on retry.
+
+The [contract](../contract/README.md#running-in-the-environment) requires session IDs on boot and shutdown. The frozen matrix agent and the backend at `7f23f1d` do not implement that lifecycle together. These local checks do not establish simultaneous gameplay, pad and sound isolation, long-session cache pressure or balloon cost.
 
 ## Windows disk recovery, 2026-12-23
 

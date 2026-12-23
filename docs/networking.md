@@ -4,9 +4,9 @@ Decided with the user on 2026-12-14. The measure is the user's own setup: Tailsc
 
 ## The design
 
-Tailscale runs inside the Gamer environment and joins **the user's own tailnet**. A player's device that is in the same tailnet reaches the arcade at one address from anywhere: with the Punktfunk client, with Moonlight, or with a browser. Tailscale chooses the path itself (the local network, a direct connection across the internet, or Tailscale's own relays), so Gamer has no path logic.
+Tailscale runs inside the Gamer environment and joins **the user's own tailnet**. A player's device in the same tailnet reaches the selected environment at its own address from anywhere: with the Punktfunk client, with Moonlight, or with a browser. Tailscale chooses the path itself (the local network, a direct connection across the internet, or Tailscale's own relays), so Gamer has no path logic.
 
-- **Joining.** The `network` procedure starts the login and reports the address at which the user approves the arcade. The app shows that link once, during enrolment. Afterwards the procedure reports the arcade's tailnet name and addresses, which the backend stores and hands to clients with the pairing PIN.
+- **Joining.** The `network` procedure starts the login and reports the address at which the user approves the arcade. Each new VM disk needs its own approval. Never copy an active guest's identity to another disk. Afterwards the procedure reports the arcade's tailnet name and addresses, which the backend stores and hands to clients with the pairing PIN.
 - **Identity.** Tailscale's state is on the data disk (`/var/lib/gamer/tailscale`), so an image update does not ask for approval again. A tailnet's key expiry (180 days unless the user turns it off for the machine) does.
 - **Nothing on the host.** Tailscale is in the image, the same on Mac, Windows and Linux arcades. It only dials out, so the guest needs no inbound port forward from the host.
 - **DNS.** The environment does not take the tailnet's DNS settings (`--accept-dns=false`); its own resolver serves the session WebDAV.
@@ -17,7 +17,7 @@ A program in the environment that listens on all interfaces is reachable at the 
 
 - The emulator's config must turn the port on and must not bind it to `127.0.0.1` only. That config comes from the session's configuration, not from the image.
 - These protocols have no authentication. Every device in the tailnet, and every user the machine is shared with, can reach them unless the tailnet's access rules say otherwise.
-- A port that is fixed in the emulator is shared by two sessions on one arcade.
+- Separate VMs can listen on the same guest port because each VM has its own tailnet address. For a local stream through the host, use the [forwarded port for that session](../contract/README.md#running-in-the-environment).
 
 ## Tested
 

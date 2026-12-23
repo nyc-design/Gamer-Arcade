@@ -57,6 +57,8 @@ class SessionStorageTests(unittest.TestCase):
             reply = json.dumps(self.queue)
         elif 'vfs/stats' in command:
             reply = json.dumps(self.stats)
+        elif command[:4] == ['punktfunk-host', 'ctl', 'pair', 'arm']:
+            reply = 'pin mock'
         elif command[0] == 'grim':
             Path(command[-1]).write_bytes(b'guest pixels')
         elif command[0] == 'hyprctl' and 'monitors' in command:
@@ -89,6 +91,15 @@ class SessionStorageTests(unittest.TestCase):
 
     def package(self, path='/games/game.rom'):
         return dict(path=path, sha256=hashlib.sha256(self.content).hexdigest())
+
+    def test_additional_vm_releases_active_game_without_a_second_retention_budget(self):
+        with patch.dict(os.environ, GAMER_VM_SLOT='1'):
+            package = self.package()
+            result = self.invoke('cache', packages=[package], store_budget_gb=40)
+            self.assertEqual(result['excess_bytes'], len(self.content))
+            self.assertTrue((self.store / package['sha256']).exists())
+            self.invoke('unmount')
+            self.assertFalse((self.store / package['sha256']).exists())
 
     def test_oversize_is_temporary_and_shared_until_last_release(self):
         package = self.package()
@@ -195,6 +206,12 @@ class SessionStorageTests(unittest.TestCase):
         for capture in (first, second):
             self.assertEqual((self.session / 'mount' / capture).read_bytes(), b'guest pixels')
         self.invoke('flush', False)
+
+    def test_stream_reports_forwarded_and_direct_guest_ports(self):
+        self.assertEqual(self.invoke('stream')['port'], 9777)
+        with patch.dict(os.environ, GAMER_STREAM_PORT='41022'):
+            result = self.invoke('stream')
+        self.assertEqual((result['port'], result['guest_port']), (41022, 9777))
 
     def test_concurrent_storage_does_not_grant_control_of_another_desktop(self):
         (self.state / 'sessions/two/work').mkdir(parents=True)

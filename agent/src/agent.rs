@@ -355,7 +355,13 @@ impl Agent {
             if tracked.report().await {
                 let _ = std::fs::remove_dir_all(self.state_dir.work_dir(&tracked.entry.command_id));
                 if let Some(unit) = &tracked.entry.unit {
-                    environment::clean_up(&self.state_dir, unit, &*self.make_exec).await;
+                    environment::clean_up(
+                        &self.state_dir,
+                        tracked.entry.session_id.as_deref(),
+                        unit,
+                        &*self.make_exec,
+                    )
+                    .await;
                 }
             }
         }
@@ -417,7 +423,10 @@ impl Agent {
                 }
             };
             if envelope.runs_on == RunsOn::Environment
-                && self.state_dir.load_environment().is_none()
+                && self
+                    .state_dir
+                    .environment_for(envelope.session_id.as_deref())
+                    .is_none()
             {
                 let why = "refused: the environment is not running";
                 self.report_unstarted(&command_id, Reason::Refused, why)
