@@ -1,8 +1,18 @@
-# Arcade evidence log · 2026-12-22
+# Arcade evidence log · 2026-12-23
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
 **The matrix uses `21-scanline1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Windows disk recovery, 2026-12-23
+
+**TASK-35.** The Windows NTFS run of [verify_vm.py](../testing/storage/verify_vm.py) at `e60c4de` passed three boots on the Ryzen 5800H. Two image 21 attempts failed during startup. The successful run used the verified local g11 guest, renderer `52fe127` and process-local Vulkan manifest. The loaded renderer path and hash matched. This is not a pass for image 21.
+
+The first clean shutdown reduced allocation from 341,311,488 to 206,831,616 bytes. Interrupting the second boot left 341,245,952 bytes allocated and a 22,806,528-byte snapshot. The third boot recovered the snapshot. Both restarts preserved enrollment, the cached test package digest and the synthetic pending save with its dirty marker. The last shutdown reduced allocation from 341,311,488 to 206,962,688 bytes. Removing the fresh disk returned exactly 206,962,688 bytes to the host. Both identity backups matched. No trial VM, mock, command or snapshot remained active.
+
+The original NTFS replacement failed with access denied under lock. At `e01f0d3`, both retained 8 GiB test disks passed the logical comparison and kept their identities. NTFS reported 6,356,992 allocated bytes each instead of 207,159,296. Host space varied independently. The second replacement recorded a net loss of 782,336 free bytes, so the guard did not count that operation as verified host reclamation.
+
+An independent full SHA-256 check on a 301-range NTFS fixture preserved the disk, configuration, enrollment and pending command. Allocation fell by 67,108,864 bytes and host free space rose by 20,332,544 bytes. On Linux ext4 a separate offline fixture returned 33,538,048 bytes with matching hashes. All 16 Windows host-storage tests and 56 Linux storage tests passed. The new three-boot check has not run on macOS.
 
 ## Host storage accounting, 2026-12-22
 

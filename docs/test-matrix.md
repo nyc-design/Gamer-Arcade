@@ -69,6 +69,8 @@ Confirm the selected application renderer, the VM's actual encoder input, hardwa
 
 ## Trial storage and recovery
 
+Run `python -B testing/storage/verify_vm.py` on a prepared Mac or Windows host. The default image and runtime come from the baseline. For a verified alternative, set `GAMER_TEST_IMAGE_DIR` and `GAMER_TEST_RUNTIME_DIR` together and record both identities. Do not disable hardware admission. The three boots check a package digest and synthetic pending save after restart. The Windows run also interrupts the second boot and checks enrollment across boots.
+
 The matrix, session and storage runners print JSON measurements to standard error. Keep the log with private results. `free_delta_bytes` is positive when the host gained space. `allocation_delta_bytes` is negative when the guest disk shrank. Other programs can change the volume during a sample, so report both values. A missing final record means the run was interrupted before accounting finished. Investigate Mac free space at or below 100 GB even if the 32 GiB boot minimum passes.
 
 For a private driver use `python3 testing/host_storage.py STATE COMMAND [ARGS...]` with the real VM state directory. For the storage test against an existing guest, pass `--state-dir STATE` to `testing/storage/run.py` to measure the guest disk as well as the temporary mock volume. Use the [Docker build wrapper](../image/README.md#building) for local image and compiler trials.
@@ -76,6 +78,8 @@ For a private driver use `python3 testing/host_storage.py STATE COMMAND [ARGS...
 A failed session or `--keep` retains the disk and mock tree. Stop the trial agent and VM and resolve any remaining descriptor or snapshot through normal shutdown before recovery. Do not start another trial on that state during recovery. With explicit approval, run `python3 testing/storage/recover.py STATE` on one offline test directory. The command accepts the local mock identity and test key in matrix, session or `.trial` state, or a disposable storage fixture. It does not recover installed arcade state.
 
 Recovery needs space for a copy above the 32 GiB reserve. The command skips zero blocks and compares every logical byte before atomic replacement. It leaves pending commands, packages, saves and evidence in place. It will not reclaim nonzero data from a deleted guest file. If the allocation falls but free space does not rise, the command reports that reclamation was not verified. Check for other writers and filesystem snapshots instead of deleting more disks.
+
+NTFS recovery uses the allocation maps of both files. The comparison checks the logical size and reads every range allocated in either file. A hole in both files contains zeros in both. The verified file replaces the original while its handle is still open. A failed host space check after replacement does not mean the original allocation is still present. Inspect the measurements before attempting another recovery.
 
 ## Run the harness
 

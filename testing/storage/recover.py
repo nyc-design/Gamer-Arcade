@@ -160,7 +160,7 @@ def finish_trial(state, arcade):
         disk.unlink()
 
 
-# OUTLINED: ranges
+# IMPLEMENTED: ranges
 def ranges(stream, size):
     """Yield the byte ranges of stream that may contain data before the logical end at size."""
     # On NTFS, ask the filesystem for allocated ranges through the already locked handle. Other hosts compare the whole file.
