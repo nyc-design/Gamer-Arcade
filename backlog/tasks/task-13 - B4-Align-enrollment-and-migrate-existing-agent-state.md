@@ -1,10 +1,11 @@
 ---
 id: TASK-13
 title: 'B4: Align enrollment and migrate existing agent state'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-13-enrollment'
 created_date: '2026-12-19T01:12:13Z'
-updated_date: '2026-12-19T01:12:14Z'
+updated_date: '2026-12-23T05:06:04Z'
 labels:
   - platform
 dependencies: []
