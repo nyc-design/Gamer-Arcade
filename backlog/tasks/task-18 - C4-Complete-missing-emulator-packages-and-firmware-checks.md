@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-18-packages'
 created_date: '2026-12-19T01:12:17Z'
-updated_date: '2026-12-23T09:10:01Z'
+updated_date: '2026-12-23T09:16:27Z'
 labels:
   - compatibility
 dependencies: []
@@ -47,4 +47,6 @@ Claimed from origin/main at 7d07b9f. RPCS3 and Vita3K were permanently blocked b
 Branch task-18-packages at b1b8e77 contains the proposed flow in testing/matrix/run.py and .vnoc/nodes/X8/4F5RWZS8XNBZ001V8XA5X42XX8/emulator-package-and-firmware-logic-review.md. The 53 existing matrix tests, V-NOC and diff checks passed. The outline does not enable new launches. Await approval of the firmware preparation flow before implementation. Remaining work includes verifying private inputs, finding trustworthy Citra and ARM packages, implementing and testing launch preparation, the clean-start Rice comparison and actual play on all five titles.
 
 The user approved the proposed setup flow. Implementation 9ae23ea and evidence log eb65481 are pushed on task-18-packages. Updated testing/matrix/run.py and test_run.py, added console_setup.py and test_console_setup.py, and aligned AGENTS.md, docs/test-matrix.md, docs/arcade-status.md and the V-NOC review. No change to the image, platform procedures or shader handling. A Linux check streamed all four upstream RPCS3 33afa21f and Vita3K 7546104e AppImages without running them. Both architectures matched the pinned SHA-256 and ELF machine codes. All 62 matrix tests passed, including simulated firmware setup and failure cleanup. V-NOC and diff checks passed. No PC, real game or firmware was used. Still required: inventory authorized firmware, fonts and games, verify Citra and ARM64 Mupen64Plus and DeSmuME packages, test real guest installation and gameplay for E03, E07, E09, E14 and E16, and compare Rice from a clean start. Keep TASK-21 shader evidence separate. Ask before host access and before PR creation or merge.
+
+The user authorized read-only inventory on December 23, 2026. Compared to eb65481, RPCS3 matched both CPU pins. The x86-64 Mupen64Plus and DeSmuME pins matched. Both Vita3K executables target the correct CPU but differ from the pinned build. Vita system update headers passed preliminary checks. The separate Vita font update and PS3 firmware were absent from both inventories. Citra remains unavailable on both and Mupen64Plus and DeSmuME remain unavailable on ARM64. No installs, launches, streams or gameplay tests were performed. Preserve existing packages and obtain authorization before any staging or guest tests. All three criteria remain open.
 <!-- SECTION:NOTES:END -->
