@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:50Z'
-updated_date: '2026-12-23T05:08:18Z'
+updated_date: '2026-12-23T05:12:10Z'
 labels:
   - session
 dependencies: []
@@ -33,7 +33,7 @@ Host-derived sizing for a single environment does not establish safe admission u
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Work with TASK-53 on one branch. Resolve private storage ownership first. Serialize launches, measure live host resources at admission and refuse an unsafe second start without resizing the first VM. Keep one verified image. Test on Windows only after implementation. Record outstanding cache and matched balloon measurements separately.
+One account owns the arcade. Use one VM per independent live session, not per device or account. Keep the first session’s resources intact. Serialize admission and check actual memory, commit and disk headroom. Share the verified image, never a live writable disk. Reuse clean idle storage under one arcade budget. Preserve pending uploads and recovery state. Verify on Windows at the end.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
