@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T06:40:53Z'
+updated_date: '2026-12-23T06:42:05Z'
 labels:
   - storage
 dependencies: []
@@ -41,6 +41,8 @@ Interrupted boots can leave large snapshots. Only the identity and pending-write
 Check cancellation around environment publication and protection of active or uncertain state. The current named scratch file cleanup is exclusive to Windows. Restrict this block to shared session safety and portable checks. Do not change platform-specific virtualization or claim Windows snapshot verification without a separate authorized host run.
 
 Resume only with an authorized Windows test window in isolated disposable state. Cancel a real boot after QEMU starts but before its environment descriptor is published, then separately after publication. Retry with the detached VM alive and verify no active disk is removed and no duplicate VM starts. After verified exit, reboot and check that only abandoned scratch snapshots are reclaimed, even on repeat. Verify persistent data and pending writes survive. Stop without cleanup if ownership or pending writes are uncertain. Do not repeat the guest save tests as a substitute.
+
+Work from bff25ac in isolated Windows test state. Trace the new session registry through interrupted boot, active retry and shutdown. Fix only demonstrated safety gaps and cover them in the existing storage suite. Keep release artifact handling separate from TASK-43. Check both cancellation points and verify that only abandoned scratch files are reclaimed. Stop on uncertain disk ownership or insufficient space.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
