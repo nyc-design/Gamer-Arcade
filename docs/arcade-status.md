@@ -12,7 +12,11 @@ All 62 matrix tests passed. The tests exercised guest setup with synthetic input
 
 A later staging check on both hosts verified the existing RPCS3 and versioned Vita3K AppImage hashes. The original Vita3K packages were preserved. The PS3, Vita system and Vita font update headers passed the local format checks. The two new updates matched the checksums in the published download paths and the independently downloaded copies. This does not verify installation. All 63 matrix tests passed with the versioned Vita3K selection, including the case where the original file is also present.
 
-The archived Flathub Citra binaries for both architectures, the ARM64 DeSmuME binary and SoundTouch library, and the Fedora ARM64 Mupen64Plus package passed architecture checks only. The matrix still blocks these inputs pending guest library and launch checks. No games were started.
+The PS3 system and Vita font downloads used HTTP after certificate name mismatches. Matching download checksums and independent copies do not authenticate the transport. The original Vita system update was already present.
+
+At `8c9daa4` a Windows-hosted x86-64 guest on the g11 image installed Vita3K system files and fonts. The guest verified the staged title and removed the disposable files. The archived Citra CLI linked and returned help with exit 0. Mupen64Plus and its bundled plugins, including Rice, had no missing linked libraries. Its help command returned 1 with output. Neither command tested gameplay. Citra is not enabled. ARM64 Citra and Fedora Mupen64Plus have only passed package architecture checks. E07 is retired under PR #105, not a pass.
+
+RPCS3 `33afa21f` wrote the system library and logged successful installation of firmware 4.93, then failed during process teardown with exit 143. At `bbe8b32` the Windows guest verified a fresh installation with the [narrow teardown warning](test-matrix.md#ps3-and-vita-inputs) and removed the disposable files. The installer still exits abnormally. All 64 local matrix tests passed, including rejection of stale logs, other builds and missing library files. All four Windows trials flushed, unmounted and shut down. The guard reclaimed their disks. No game, stream, clean-start Rice comparison or ARM64 guest check ran.
 
 ## Verified VM upgrades and explicit rollback, 2026-12-23
 
