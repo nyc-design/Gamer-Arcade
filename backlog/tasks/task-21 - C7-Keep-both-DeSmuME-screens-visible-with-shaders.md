@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T08:52:17Z'
+updated_date: '2026-12-23T09:54:25Z'
 labels:
   - compatibility
 dependencies: []
@@ -62,6 +62,8 @@ In the upstream release_0_9_13 source, desmume/src/frontend/posix/gtk/main.cpp:1
 At 18c6761 the official Win64 0.9.13 archive matched SHA-256 cbf710b8e6b29f0904e289a9b9a895548a2d7c7af5a3145c8279b97a69a09276 through two download paths. The Windows guest launched it under Proton Experimental in a fresh prefix without sign-in. The OpenGL hook stayed mapped with the GLX, Gallium and Venus libraries. The game window responded to pause and resume. Initial native captures were white even without the hook. A longer trial with a verified local input and the dynamic recompiler showed both game regions changing beyond the initial white frames. The opening ran very slowly. This is not gameplay acceptance. The preset reply remained unapplied.
 
 The independent testing/opengl-shader/legacy.py check at 18c6761 reused testing/image/texel_views.py and reproduced the missing tint without any emulator on hardware Zink/Venus. Both samples were (55,180,180), but the upper sample should have been (155,90,90). The border and overlay matched. Local image (15), matrix (53) and storage (72) tests passed. At 1f07753 the shared hook outline is comments only in opengl-shader/src/lib.rs. The linked checklist is attached to the regression file. Formatting and V-NOC checks passed. No runtime or image behavior has changed. All temporary disks and transfer archives were reclaimed. Windows released.
+
+At 1f07753 on Windows x86-64 the unshaded Win64 release on Proton Experimental 11.0 advanced from frame 1 to 10 in about 9.5 seconds. DirectDraw had no visible counter or picture. The Wine trace showed 830–877 ms between the overlay glTexImage2D entry and glBegin on successive updates after startup. The main thread repeatedly timed out after about 500 ms during that interval. The normal wait is in frontend/windows/main.cpp:1321 in release_0_9_13, separate from Lua. Disabling audio, the limiter or threaded dispatch, changing the 3D core and changing presentation or submission settings did not restore responsive play. A standalone hardware EGL control and a mapped GLX window both uploaded BGRA twice to texture zero with a blended second draw. The seven GLX second uploads took 1.3–15.2 ms. Neither control reproduces the long delay. This does not yet distinguish Wine from the application. No shared driver change is justified. The approved review is recorded in abc706c. Both criteria remain open.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
