@@ -1,11 +1,11 @@
 ---
 id: TASK-38
 title: 'S6: Bound WebDAV memory and recover interrupted uploads'
-status: In Progress
+status: Done
 assignee:
   - '@task-34-38-storage-recovery'
 created_date: '2026-12-19T01:12:34Z'
-updated_date: '2026-12-23T07:24:04Z'
+updated_date: '2026-12-23T07:44:13Z'
 labels:
   - storage
 dependencies: []
@@ -49,3 +49,9 @@ PR #103 tests 10f3744 with evidence at 7190b9d. The shared procedures/flush.py a
 
 PR #103 merged into main at f2009ce. The open-save and interrupted-upload fixes are on main. Only the remote large-game WebDAV checks remain. Use an authorized remote test share and confirm host availability before measuring cold and warm reads, stalls and memory.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The owner requested closure after PR #103 merged into main at f2009ce. Windows at 10f3744 refused to confirm an open save and recovered a 4 MiB upload after an offline mount interruption. The server and fresh mount matched the original SHA-256. The existing read buffer limit is unchanged. Cold and warm large-game reads, stalls and memory measurements on real remote WebDAV are deferred to final testing, not counted as passes.
+<!-- SECTION:FINAL_SUMMARY:END -->
