@@ -265,6 +265,59 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(self.descriptor.exists(), running or recovery)
             self.assertEqual(self.disk.read_bytes(), b'cache and saves')
 
+    def test_cancelled_graphics_check_can_resume_only_the_pinned_guest(self):
+        success = subprocess.CompletedProcess([], 0, 'first-draw-ok', '')
+        self.windows_boot(success)
+        os.environ['GAMER_SESSION_ID'] = 'game'
+        reservations = []
+        original = Path.replace
+
+        def publish(path, target):
+            if target == self.descriptor:
+                reservations.append(json.loads(path.read_text()))
+            return original(path, target)
+
+        with patch.object(Path, 'replace', publish):
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        ready = json.loads(self.descriptor.read_text())
+        interrupted = reservations[-2]
+        self.assertNotIn('boot_id', interrupted['sessions']['game'])
+        self.descriptor.write_text(json.dumps(interrupted))
+        active = self.snapshots / 'vl.abc123'
+        active.write_bytes(b'active')
+        running = subprocess.CompletedProcess([], 0, '42', '')
+        identity = subprocess.CompletedProcess([], 0, 'boot-id', '')
+        wrong = subprocess.CompletedProcess([], 0, 'another-guest', '')
+        failure = subprocess.CompletedProcess([], 1, '', 'First point or sample count failed')
+        pending = interrupted['sessions']['game']
+        self.assertEqual(pending['pinned']['boot_id'], 'boot-id')
+        for field, value in [('slot', 4), ('pid', 44), ('host_key', ''), ('identity_file', 'another-key')]:
+            replacement = {**pending, 'pinned': {**pending['pinned'], field: value}}
+            self.descriptor.write_text(json.dumps({'sessions': {'game': replacement}}))
+            for kind in ('boot', 'shutdown'):
+                with self.assertRaises(SystemExit) as rejected:
+                    runpy.run_path(str(SCRIPTS / f'{kind}.py'))
+                self.assertEqual(rejected.exception.code, 1)
+        self.descriptor.write_text(json.dumps(interrupted))
+        remaining = subprocess.CompletedProcess([], 0, 'pending save', '')
+        for replies in ([running, wrong], [running, identity, remaining]):
+            self.commands.side_effect = replies
+            with self.assertRaises(SystemExit) as refused:
+                runpy.run_path(str(SCRIPTS / 'shutdown.py'))
+            self.assertEqual(refused.exception.code, 1)
+            self.assertEqual(json.loads(self.descriptor.read_text()), interrupted)
+        for replies in ([running, wrong], [running, identity, failure], [running, identity, success]):
+            self.commands.side_effect = replies
+            with self.assertRaises(SystemExit) as result:
+                runpy.run_path(str(SCRIPTS / 'boot.py'))
+            resumed = replies[-1] is success
+            self.assertEqual(result.exception.code, 0 if resumed else 1)
+            self.assertEqual(json.loads(self.descriptor.read_text()), ready if resumed else interrupted)
+            self.assertEqual(active.read_bytes(), b'active')
+            self.assertEqual(self.disk.read_bytes(), b'cache and saves')
+            self.launch.assert_called_once()
+            self.launch.return_value.kill.assert_not_called()
+
     def test_windows_draw_timeout_cannot_publish_a_descriptor(self):
         self.windows_boot(subprocess.TimeoutExpired('ssh', 30))
         with self.assertRaises(SystemExit):

@@ -67,6 +67,13 @@ def select_vm(root: Path, session_id: str | None, starting: bool):
     disk = directory / "data.img"
     if disk.exists() and (not disk.is_file() or disk.stat().st_nlink != 1):
         fail("The environment needs an independent writable disk")
+    if descriptor and "pinned" in descriptor:
+        pinned = descriptor["pinned"]
+        if (set(descriptor) != {"slot", "pid", "recovery", "pinned"} or not isinstance(pinned, dict)
+                or pinned.get("slot") != slot or pinned.get("pid") != descriptor["pid"]
+                or pinned.get("host") != "127.0.0.1" or pinned.get("identity_file") != str(directory / "vm" / "key")
+                or not pinned.get("host_key") or not pinned.get("boot_id")):
+            fail("The pending VM does not match its reservation")
     return sessions, slot, directory, descriptor
 
 

@@ -109,6 +109,8 @@ For independent sessions, sign `boot`, every environment command and `shutdown` 
 
 The host stores `environment.json` locally. For example, `{"sessions":{"game-a":{…},"game-b":{…}}}` maps each ID to a descriptor with a unique integer `slot`. Boot reserves the slot before publishing the SSH endpoint. The agent refuses missing, pending and ambiguous destinations. Shutdown removes only the named entry. After an unexpected exit, boot the same session to recover its disk before releasing the slot.
 
+If boot is cancelled after SSH pinning but before publication, retry `boot` with the same session ID to finish admission or use `shutdown` to end the unused guest. Both operations verify the pinned guest identity. A live reservation without an SSH pin stays blocked because a process ID alone cannot establish identity.
+
 VM commands receive `GAMER_VM_SLOT` and `GAMER_STREAM_PORT`. Pair the boot result's `stream_address` with `stream_port` (also `port` in the stream result). For a direct tailnet connection use that guest's own address and the stream result's `guest_port` instead. Linux currently admits only one session.
 
 An unscoped boot keeps the legacy single descriptor below. It supports existing session commands but cannot coexist with the registry. An unscoped shutdown cannot stop a registered session.

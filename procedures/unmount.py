@@ -53,9 +53,7 @@ try:
         fail("the session directory is still mounted")
     if not discard:
         # A writer may have closed a file between the queue check and stopping rclone.
-        for metadata in (current.cache / "vfsMeta").rglob("*"):
-            if metadata.is_file() and json.loads(metadata.read_bytes()).get("Dirty") is not False:
-                fail("the stopped mount still has unsaved changes; remount the session to retry")
+        check_write_cache(current)
     release_packages(current)
 except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
     fail("could not verify a clean unmount; keeping the session for retry")
