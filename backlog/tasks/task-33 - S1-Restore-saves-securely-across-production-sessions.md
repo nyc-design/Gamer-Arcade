@@ -1,11 +1,10 @@
 ---
 id: TASK-33
 title: 'S1: Restore saves securely across production sessions'
-status: In Progress
-assignee:
-  - '@task-33-production-saves'
+status: To Do
+assignee: []
 created_date: '2026-12-19T01:12:30Z'
-updated_date: '2026-12-23T07:48:43Z'
+updated_date: '2026-12-23T07:51:04Z'
 labels:
   - storage
 dependencies: []
