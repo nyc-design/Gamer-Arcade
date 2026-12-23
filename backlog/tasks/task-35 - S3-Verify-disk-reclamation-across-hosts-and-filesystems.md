@@ -1,17 +1,18 @@
 ---
 id: TASK-35
 title: 'S3: Verify disk reclamation across hosts and filesystems'
-status: In Progress
+status: In Review
 assignee:
   - '@task-35-ntfs'
 created_date: '2026-12-19T01:12:31Z'
-updated_date: '2026-12-23T04:51:14Z'
+updated_date: '2026-12-23T05:00:51Z'
 labels:
   - storage
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/blob/c658f10/docs/gaps.md#L114
   - https://github.com/nyc-design/Gamer-Arcade/pull/99
+  - https://github.com/nyc-design/Gamer-Arcade/pull/100
 documentation:
   - https://github.com/nyc-design/Gamer-Arcade/blob/main/AGENTS.md
   - >-
@@ -58,3 +59,9 @@ Windows NTFS at 7e51e01 exposed access denied during replacement with an open or
 
 Windows verification and fixes are pushed to task-35-ntfs at bf9c7ab. The Windows run at e60c4de passed three boots, including interrupted shutdown, on NTFS with the verified g11 image, renderer 52fe127 and a process-local driver. Both image 21 starts failed. Clean shutdown shrank allocation by 134,479,872 and 134,348,800 bytes. Both restarts preserved enrollment, package hash and synthetic pending save with dirty marker. Cleanup returned all 206,962,688 remaining disk bytes, and both identity backups matched. No live test processes remain. At e01f0d3, 16 Windows and 56 Linux tests passed. Both failed 8 GiB disks were compacted without losing logical contents. One replacement did not show an immediate host gain and was correctly flagged. A separate 301-range NTFS fixture passed full SHA-256 and recovered host space. Linux ext4 recovered 33,538,048 bytes offline with matching hashes. See testing/storage/recover.py, test_host_storage.py, verify_vm.py, docs/test-matrix.md, docs/arcade-status.md and AGENTS.md. The Windows assignment is verified. Criterion 1 calls for additional machines and filesystems. Only Windows had new repeated boots, not Linux or a second new machine. Await user decision on coverage and PR approval.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+PR #99 introduced host accounting, guarded cleanup and explicit recovery. PR #100 fixes NTFS replacement and sparse copying and checks package, pending write and identity preservation across an interrupted VM boot. All three Windows boots passed with g11 and renderer 52fe127. The Linux ext4 and Windows NTFS fixtures matched by SHA-256. The user accepted current coverage for closure on December 23, 2026. The remaining part of criterion 1, repeated boots on further machines and filesystems, is waived rather than passed. Image 21 startup is not a pass.
+<!-- SECTION:FINAL_SUMMARY:END -->
