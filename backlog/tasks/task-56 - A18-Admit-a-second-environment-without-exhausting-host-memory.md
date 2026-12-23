@@ -1,10 +1,11 @@
 ---
 id: TASK-56
 title: 'A18: Admit a second environment without exhausting host memory'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:50Z'
-updated_date: '2026-12-19T01:12:50Z'
+updated_date: '2026-12-23T05:01:24Z'
 labels:
   - session
 dependencies: []
