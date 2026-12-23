@@ -2,7 +2,7 @@
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-upgrades1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-upgrades2` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
 
 ## Verified VM upgrades and explicit rollback, 2026-12-23
 
@@ -11,6 +11,16 @@ Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tre
 The manifest checks at `4fd41fb` reproduced the previous manifest bytes for images 21 and 38 with Windows runtime `fec7df5`. A separate Linux run during implementation downloaded the published amd64 files into an empty temporary cache. Selecting image 21 downloaded four files including the runtime. Selecting 38 downloaded three image files. Selecting 21 again reused the verified installation without downloading any payload files. The trial removed its cache afterward. This run preceded the final cleanup and reconnect guards.
 
 The release selections came from local test parameters. These results do not establish backend deployment, native VM startup, or publication of a new release. No desktop or cloud host was used.
+
+The combined procedures after PR #103 use `21-upgrades2` (`01af1b4d97415af5aead7788809c4628f24d3b6c5cac3a53f6e9e8c45124c197`). All 72 storage tests and 53 matrix tests passed. A simulated interruption after SSH pinning rejected a retry with a different manifest. Retrying the original manifest recovered the same guest and recorded its installations for rollback. The startup time added by hashing cached files was not measured.
+
+## Interrupted boot and open saves, 2026-12-23
+
+Windows compared `bff25ac` with `10f3744` (`21-storage4`) using the `aff0aed` agent and the same g11 image, renderer and process-local driver as the [independent session trials](#independent-vm-sessions-2026-12-23). The signed test boot paused immediately before or after endpoint publication so the mock could cancel the real agent job. Before the change, cancellation just before publication left a detached guest that neither boot nor shutdown could recover. The test had to power it off through its pinned SSH connection.
+
+With the changed procedures, signed shutdown stopped an unpublished guest. In separate cancellations, boot retry kept the same guest, active disk and snapshot on both sides of publication. The pending guest passed graphics admission before becoming available. A persistent marker and an unrelated file survived reboot. Without an SSH pin, a live reservation still blocks reuse. The separate three-boot storage check recovered a package and pending save after a forced exit left a 22,544,384-byte scratch file. No snapshot remained after shutdown.
+
+With a synthetic save held open, rclone reported no queued uploads, active uploads or errors. The server had no file, but the old flush reported success. The new flush refused while the file was dirty and succeeded after close. A separate 4 MiB upload remained cached when the mock went offline and the test stopped rclone abruptly. Unmount refused while offline. After recovery the server and a fresh mount both matched the original SHA-256. All five disposable disks were released and their identity backups verified. These local checks do not measure cold and warm reads, stalls or memory use for a large game over remote WebDAV.
 
 ## Independent VM sessions, 2026-12-23
 

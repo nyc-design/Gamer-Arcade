@@ -136,6 +136,21 @@ def pending_uploads(current: Session, timeout: float = 60) -> list[dict]:
     return queue
 
 
+def check_write_cache(current: Session, deadline: float | None = None) -> None:
+    """Check the current session's write metadata until the flush deadline. None means the mount has already stopped."""
+    # An open save can be dirty before rclone queues the upload on close.
+    metadata = current.cache / "vfsMeta"
+    if not metadata.exists():
+        return
+    for folder, _, files in metadata.walk(on_error=lambda _: fail("could not inspect the write cache")):
+        for name in files:
+            if deadline is not None and time.monotonic() >= deadline:
+                fail("the flush deadline expired while checking for unsaved changes")
+            record = json.loads((folder / name).read_bytes())
+            if not isinstance(record, dict) or record.get("Dirty") is not False:
+                fail("the session still has unsaved changes; close writers and retry")
+
+
 # IMPLEMENTED: confirm_uploads
 def confirm_uploads(current: Session, timeout: float = 10) -> None:
     """Require positive evidence that `current` has no unfinished writes before reporting success."""

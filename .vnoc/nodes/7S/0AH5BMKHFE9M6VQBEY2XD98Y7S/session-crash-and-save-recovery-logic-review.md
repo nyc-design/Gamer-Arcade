@@ -17,5 +17,5 @@ Checks approve the logic, not its implementation.
 [launch]: ../../../../procedures/launch.py#L32
 [stop]: ../../../../procedures/stop.py#L27
 [flush]: ../../../../procedures/flush.py#L21
-[confirm]: ../../../../procedures/gamer_lib.py#L140
+[confirm]: ../../../../procedures/gamer_lib.py#L155
 [unmount]: ../../../../procedures/unmount.py#L21

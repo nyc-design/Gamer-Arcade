@@ -79,7 +79,7 @@ with lock_arcade(root):
     if descriptor is None:
         mark("result", status="stopped", already=True)
         sys.exit(0)
-    pending = session_id and set(descriptor) == {"slot", "pid", "recovery"}
+    pending = session_id and set(descriptor) - {"pinned"} == {"slot", "pid", "recovery"}
     if not pending and (descriptor.get("transport") != "ssh" or "linux_instance" in descriptor):
         fail("Expected a virtual machine descriptor")
 
@@ -92,7 +92,9 @@ with lock_arcade(root):
         mark("result", status="stopped", already=True)
         sys.exit(0)
     if pending:
-        fail("The previous launch has not exited. Keep its disk reserved until it stops.")
+        if "pinned" not in descriptor:
+            fail("The previous launch has not exited. Keep its disk reserved until it stops.")
+        descriptor = descriptor["pinned"]
 
     if session_id:
         identity = guest("cat /proc/sys/kernel/random/boot_id")

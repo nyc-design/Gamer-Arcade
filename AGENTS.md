@@ -37,6 +37,8 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 - Run the [Linux Cage trial](docs/test-matrix.md#linux-spot-prerequisites) only inside a fresh isolated image, never on a host desktop. Use `--cage BINARY --prepare` for unpaid payload checks. Add `--client PROBE` for two fresh sessions instead of packet loopback. Check shared reservation memories and `--budget` before paid work. A missing ledger is not a fresh budget.
 - Run `python3 procedures/build.py` before an `--endpoint BUILDS` preview. Only the isolated service test exercises the agent. A working foreground Cage session is not a systemd endpoint.
 - Test [independent sessions](contract/README.md#running-in-the-environment) with a matching agent and signed session IDs on boot and shutdown. The frozen matrix agent only understands a single descriptor.
+- Cancel the signed boot through the mock backend on both sides of endpoint publication. A Python exception runs cleanup that a cancelled Windows job skips.
+- Hold a save open through the first flush. An empty upload queue does not prove that rclone sent an open file.
 - For shared session changes, run `python3 -B -m unittest discover -s testing/storage -b`. Check an Azahar restore with the full save tree. A matching main file alone can still start a new game.
 - Reassess the [E10 OpenGL exclusion](docs/arcade-status.md#eden-station-gameplay-2026-12-22) in `testing/matrix/run.py` when updating Eden. The exception covers only gameplay on Mac and Windows.
 - Stage both [scanline files](shader-common/presets/) together over WebDAV. Check alternating rows at 1:1 because a preset can load successfully and show only a brightness gradient.

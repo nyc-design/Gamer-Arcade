@@ -289,6 +289,17 @@ class SessionStorageTests(unittest.TestCase):
         self.invoke('unmount')
         self.assertFalse(self.session.exists())
 
+    def test_flush_refuses_an_open_save_even_when_the_upload_queue_is_empty(self):
+        metadata = self.session / 'cache/vfsMeta/session/saves/held.bin'
+        metadata.parent.mkdir(parents=True)
+        for content in ('{"Dirty": true}', '{}', 'null', '{'):
+            with self.subTest(content=content):
+                metadata.write_text(content)
+                self.invoke('flush', False)
+                self.assertEqual(metadata.read_text(), content)
+        metadata.write_text('{"Dirty": false}')
+        self.assertEqual(self.invoke('flush')['status'], 'flushed')
+
     def test_dirty_write_during_stop_and_inactive_mount_keep_session(self):
         metadata = self.session / 'cache/vfsMeta/save'
         metadata.parent.mkdir(parents=True)

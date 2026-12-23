@@ -349,6 +349,15 @@ def check_windows_graphics(descriptor: dict, driver: Path | None) -> None:
             raise RuntimeError("QEMU did not load exactly the verified Vulkan driver. Check driver discovery before retrying.")
 
 
+def verify_windows_guest(descriptor: dict, driver: Path | None) -> None:
+    """Mark descriptor ready only after the hardware check with the selected driver or default discovery for None."""
+    try:
+        check_windows_graphics(descriptor, driver)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as problem:
+        fail(str(problem) if isinstance(problem, RuntimeError) else "Could not verify Windows VM graphics before startup.")
+    descriptor["first_draw_verified"] = True
+
+
 def download(url: str, target, sha256: str) -> None:
     """Append one part from url to the staging stream target and reject a mismatch with sha256."""
     digest = hashlib.sha256()
@@ -502,6 +511,10 @@ def prune_artifacts(booted: dict, sessions: dict) -> None:
         raise ValueError('Redirected boot history')
     history = json.loads(record.read_bytes()) if record.exists() else {}
     for kind, name in booted.items():
+        if kind not in ('runtime', 'image') or not INSTALLATION_NAME.fullmatch(name):
+            raise ValueError('Invalid installation in the VM reservation')
+        if (record.parent / kind).resolve() != root.resolve() / 'artifacts' / kind:
+            raise ValueError('Redirected release cache')
         previous = history.get(kind, [])
         if not isinstance(previous, list) or any(not INSTALLATION_NAME.fullmatch(item) for item in previous):
             raise ValueError('Invalid boot history')
@@ -532,6 +545,23 @@ def prune_artifacts(booted: dict, sessions: dict) -> None:
                 shutil.rmtree(folder)
 
 
+def check_running_release(descriptor: dict) -> None:
+    """Reject a running guest whose descriptor does not match the requested manifest."""
+    if values.get('manifest_url') and (not values.get('manifest_sha256') or descriptor.get('manifest_sha256') != values['manifest_sha256']):
+        fail('This guest is already running. Stop it before selecting a different release.')
+
+
+def publish_ready(descriptor: dict, sessions: dict) -> None:
+    """Publish the verified descriptor in sessions and record the installations available for rollback."""
+    booted = descriptor.pop('installations', {})
+    publish_vm(descriptor_file, sessions, session_id, descriptor)
+    # A cache maintenance error must not turn a published, running VM into a failed boot.
+    try:
+        prune_artifacts(booted, sessions)
+    except (OSError, ValueError, TypeError, AttributeError):
+        mark('progress', stage='Release cleanup deferred. Check cache permissions and boot history.')
+
+
 with lock_arcade(root):
     sessions, slot, state, descriptor = select_vm(root, session_id, starting=True)
     vm = state / "vm"
@@ -544,8 +574,7 @@ with lock_arcade(root):
         if answer.returncode == 0 and answer.stdout.strip() == descriptor["boot_id"]:
             if host_os == "Windows" and descriptor.get("first_draw_verified") is not True:
                 fail("This Windows VM predates the hardware first-draw check. Shut it down before starting a new session.")
-            if values.get('manifest_url') and (not values.get('manifest_sha256') or descriptor.get('manifest_sha256') != values['manifest_sha256']):
-                fail('This guest is already running. Stop it before selecting a different release.')
+            check_running_release(descriptor)
             mark("result", status="ready", already=True, stream_address=descriptor.get("stream_address"),
                  stream_port=descriptor.get("stream_port", 9777))
             sys.exit(0)
@@ -554,7 +583,19 @@ with lock_arcade(root):
         if not session_id:
             descriptor_file.unlink()
     elif descriptor and descriptor.get("pid") and process_runs(descriptor["pid"]):
-        fail("The previous launch has not exited. Keep its disk reserved until it stops.")
+        # Cancellation can leave a detached guest between SSH pinning and the hardware check.
+        pinned = descriptor.get("pinned")
+        if not pinned:
+            fail("The previous launch has not exited. Keep its disk reserved until it stops.")
+        answer = guest(pinned, "cat /proc/sys/kernel/random/boot_id")
+        if answer.returncode or answer.stdout.strip() != pinned["boot_id"]:
+            fail("The running VM does not match this session. Keeping its disk reserved.")
+        check_running_release(pinned)
+        if host_os == "Windows":
+            verify_windows_guest(pinned, windows_vulkan_driver(dict(os.environ)))
+        publish_ready(pinned, sessions)
+        mark("result", status="ready", already=True, stream_address=pinned["stream_address"], stream_port=pinned["stream_port"])
+        sys.exit(0)
 
     if host_os == "Windows":
         # Reclaim interrupted snapshots before checking free space. A live QEMU holds a Windows sharing lock.
@@ -714,13 +755,14 @@ with lock_arcade(root):
             fail('The guest did not report the image version selected by the signed manifest')
         if values.get('manifest_url'):
             descriptor['manifest_sha256'] = values['manifest_sha256']
+        descriptor['installations'] = {kind: path.relative_to(root / 'artifacts' / kind).parts[0]
+                                       for kind, path in selected.items() if f'{kind}_dir' not in values}
+        if session_id:
+            # Keep the pin private to the reservation. The agent only routes to a top-level boot_id.
+            publish_vm(descriptor_file, sessions, session_id, {**sessions[session_id], "pinned": descriptor})
         if host_os == "Windows":
-            try:
-                check_windows_graphics(descriptor, driver)
-            except (RuntimeError, OSError, subprocess.SubprocessError) as problem:
-                fail(str(problem) if isinstance(problem, RuntimeError) else "Could not verify Windows VM graphics before startup.")
-            descriptor["first_draw_verified"] = True
-        publish_vm(descriptor_file, sessions, session_id, descriptor)
+            verify_windows_guest(descriptor, driver)
+        publish_ready(descriptor, sessions)
     except BaseException:
         # fail() exits via SystemExit. Stop only this unpublished child before undoing its reservation.
         if qemu.poll() is None:
@@ -739,11 +781,4 @@ with lock_arcade(root):
         if host_os == "Windows":
             remove_windows_snapshots(state)
         raise
-    # A cache maintenance error must not turn a published, running VM into a failed boot.
-    try:
-        booted = {kind: path.relative_to(root / 'artifacts' / kind).parts[0]
-                  for kind, path in selected.items() if f'{kind}_dir' not in values}
-        prune_artifacts(booted, sessions)
-    except (OSError, ValueError, TypeError, AttributeError):
-        mark('progress', stage='Release cleanup deferred. Check cache permissions and boot history.')
     mark("result", status="ready", memory_mb=memory_mb, cpus=cpus, stream_address=address, stream_port=stream_port)
