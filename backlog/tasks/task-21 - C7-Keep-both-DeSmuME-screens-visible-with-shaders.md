@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T08:06:32Z'
+updated_date: '2026-12-23T08:09:48Z'
 labels:
   - compatibility
 dependencies: []
@@ -40,6 +40,8 @@ Check the ARM fixture and supported renderer before attempting the missing dual-
 Resume on an authorized x86-64 host with the pinned package, or after a supported ARM64 package is staged. Start from the GTK profile rather than the rejected command-line option. Verify the actual renderer and a live moving scene first. Resolve the early exit before checking both DS pictures with tint, disabled, scanlines and restoration. No Vulkan recipe is validated. Do not substitute melonDS results.
 
 The user reassigned this task for Windows x86-64. Use the pinned standalone DeSmuME and the existing GTK profile on the prepared VM. Check the actual presentation API, mapped libraries and guest journal. Resolve the first failed step using supported settings or a shared fix. Verify both screens during play and the live tint, off, scanline and restored sequence. Preserve original inputs and reclaim only guarded disposable state. No Mac, benchmark or substitute emulator.
+
+The user approved the official Win64 standalone trial in an isolated Proton prefix. Reuse the existing runtime without touching Steam profiles. Keep all package configuration in test inputs. Require a separate application-independent regression before any shared OpenGL change. No emulator-specific shader or image logic.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
