@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T07:51:05Z'
+updated_date: '2026-12-23T07:51:06Z'
 labels:
   - compatibility
 dependencies: []
@@ -38,6 +38,8 @@ The Windows plain session reached a stream but shaded launches exited before a w
 Check the ARM fixture and supported renderer before attempting the missing dual-screen transitions. Do not run Windows or substitute unrelated DS results.
 
 Resume on an authorized x86-64 host with the pinned package, or after a supported ARM64 package is staged. Start from the GTK profile rather than the rejected command-line option. Verify the actual renderer and a live moving scene first. Resolve the early exit before checking both DS pictures with tint, disabled, scanlines and restoration. No Vulkan recipe is validated. Do not substitute melonDS results.
+
+The user reassigned this task for Windows x86-64. Use the pinned standalone DeSmuME and the existing GTK profile on the prepared VM. Check the actual presentation API, mapped libraries and guest journal. Resolve the first failed step using supported settings or a shared fix. Verify both screens during play and the live tint, off, scanline and restored sequence. Preserve original inputs and reclaim only guarded disposable state. No Mac, benchmark or substitute emulator.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
