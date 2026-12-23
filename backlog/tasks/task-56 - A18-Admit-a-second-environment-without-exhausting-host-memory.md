@@ -1,11 +1,11 @@
 ---
 id: TASK-56
 title: 'A18: Admit a second environment without exhausting host memory'
-status: In Review
+status: Done
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:50Z'
-updated_date: '2026-12-23T06:04:32Z'
+updated_date: '2026-12-23T06:37:52Z'
 labels:
   - session
 dependencies: []
@@ -50,5 +50,5 @@ At aff0aed two simultaneous Windows boot commands each received 3072 MB with an 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
-PR #101 is ready for review of admission and resource isolation. The tested code at aff0aed passed 62 storage and 52 matrix tests, local Rust checks and four agent CI jobs. Windows hardware results are recorded in docs/arcade-status.md at dc25c85. This review is for the implementation, not closure of the deferred performance and endurance gates.
+PR #101 merged into main at bff25ac. The owner requested closure of the implementation and deferred remaining testing. At aff0aed, Windows admitted two 3072 MB guests under a test cap and refused a third at 1440 MB available without resizing the others. All four implementation CI jobs, 62 storage tests and 52 matrix tests passed. Only the evidence log changed at dc25c85. GitHub could not allocate a macOS runner for that repeat. Long-session cache use and a matched balloon comparison remain unverified. Confirm an idle host before benchmarking.
 <!-- SECTION:FINAL_SUMMARY:END -->
