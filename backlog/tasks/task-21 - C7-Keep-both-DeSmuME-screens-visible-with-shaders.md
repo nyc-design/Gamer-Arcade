@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-21-desmume'
 created_date: '2026-12-19T01:12:20Z'
-updated_date: '2026-12-23T10:31:12Z'
+updated_date: '2026-12-23T18:08:59Z'
 labels:
   - compatibility
 dependencies: []
@@ -46,6 +46,8 @@ The user approved the official Win64 standalone trial in an isolated Proton pref
 User approved the shared OpenGL outline at 1f07753 and prioritized slow emulation first. Isolate the delay without shaders on Windows before implementing the hook. Require changing screen content with a responsive game. Keep package settings in test inputs only and use no emulator-specific shader or image logic.
 
 Use a temporary Linux MinGW toolchain, approved for this test only. Time an independent Win64 WGL picture and overlay through the same guest Proton and hardware graphics stack. Compare reuse, explicit completion and separate textures before deciding whether a shared change is justified.
+
+The user dropped DeSmuME support for now. Remove E07 from active runner selection, staging and workload requirements on a clean branch from main. Keep the standalone experiment at abc706c separate. Preserve historical IDs, the other DS workload and prior evidence. No libretro trial or shader changes.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
