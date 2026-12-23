@@ -38,6 +38,7 @@ try:
             fail("files are still waiting to upload", pending_count=remaining)
         remaining = expire_and_count()
     confirm_uploads(current, timeout=remaining_seconds())
+    check_write_cache(current, deadline)
 except (OSError, subprocess.SubprocessError, ValueError):
     fail("could not confirm uploads; keeping the session for retry")
 mark("result", status="flushed", files=total)

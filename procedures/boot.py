@@ -345,6 +345,15 @@ def check_windows_graphics(descriptor: dict, driver: Path | None) -> None:
             raise RuntimeError("QEMU did not load exactly the verified Vulkan driver. Check driver discovery before retrying.")
 
 
+def verify_windows_guest(descriptor: dict, driver: Path | None) -> None:
+    """Mark descriptor ready only after the hardware check with the selected driver or default discovery for None."""
+    try:
+        check_windows_graphics(descriptor, driver)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as problem:
+        fail(str(problem) if isinstance(problem, RuntimeError) else "Could not verify Windows VM graphics before startup.")
+    descriptor["first_draw_verified"] = True
+
+
 def download(url: str, target: Path, sha256: str) -> None:
     """Downloads `url` to `target` and fails the command unless the bytes hash to `sha256`."""
     digest = hashlib.sha256()
@@ -420,7 +429,18 @@ with lock_arcade(root):
         if not session_id:
             descriptor_file.unlink()
     elif descriptor and descriptor.get("pid") and process_runs(descriptor["pid"]):
-        fail("The previous launch has not exited. Keep its disk reserved until it stops.")
+        # Cancellation can leave a detached guest between SSH pinning and the hardware check.
+        pinned = descriptor.get("pinned")
+        if not pinned:
+            fail("The previous launch has not exited. Keep its disk reserved until it stops.")
+        answer = guest(pinned, "cat /proc/sys/kernel/random/boot_id")
+        if answer.returncode or answer.stdout.strip() != pinned["boot_id"]:
+            fail("The running VM does not match this session. Keeping its disk reserved.")
+        if host_os == "Windows":
+            verify_windows_guest(pinned, windows_vulkan_driver(dict(os.environ)))
+        publish_vm(descriptor_file, sessions, session_id, pinned)
+        mark("result", status="ready", already=True, stream_address=pinned["stream_address"], stream_port=pinned["stream_port"])
+        sys.exit(0)
 
     if host_os == "Windows":
         # Reclaim interrupted snapshots before checking free space. A live QEMU holds a Windows sharing lock.
@@ -578,12 +598,11 @@ with lock_arcade(root):
         (vm / "known_hosts").write_text(pin)
         descriptor.update(boot_id=boot_id, host_key=f"{key_type} {key_data}")
         descriptor["image_version"] = guest(descriptor, "cat /etc/gamer-image-version").stdout.strip()
+        if session_id:
+            # Keep the pin private to the reservation. The agent only routes to a top-level boot_id.
+            publish_vm(descriptor_file, sessions, session_id, {**sessions[session_id], "pinned": descriptor})
         if host_os == "Windows":
-            try:
-                check_windows_graphics(descriptor, driver)
-            except (RuntimeError, OSError, subprocess.SubprocessError) as problem:
-                fail(str(problem) if isinstance(problem, RuntimeError) else "Could not verify Windows VM graphics before startup.")
-            descriptor["first_draw_verified"] = True
+            verify_windows_guest(descriptor, driver)
         publish_vm(descriptor_file, sessions, session_id, descriptor)
     except BaseException:
         # fail() exits via SystemExit. Stop only this unpublished child before undoing its reservation.

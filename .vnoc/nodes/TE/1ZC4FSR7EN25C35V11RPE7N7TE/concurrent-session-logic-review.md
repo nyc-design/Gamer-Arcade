@@ -17,8 +17,8 @@ The checks reflect the approved session plan, not a review of the implementation
 
 [Lock the arcade]: ../../../../procedures/vm_slots.py#L5
 [select storage]: ../../../../procedures/vm_slots.py#L32
-[Boot]: ../../../../procedures/boot.py#L403
-[Publish]: ../../../../procedures/vm_slots.py#L74
-[Route commands]: ../../../../agent/src/state.rs#L129
+[Boot]: ../../../../procedures/boot.py#L412
+[Publish]: ../../../../procedures/vm_slots.py#L81
+[Route commands]: ../../../../agent/src/state.rs#L154
 [Cache]: ../../../../procedures/cache.py#L48
 [Shutdown]: ../../../../procedures/shutdown.py#L77
