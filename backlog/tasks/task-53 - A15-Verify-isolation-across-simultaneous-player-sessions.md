@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-56-53-session-isolation'
 created_date: '2026-12-19T01:12:47Z'
-updated_date: '2026-12-23T05:08:19Z'
+updated_date: '2026-12-23T05:12:10Z'
 labels:
   - session
 dependencies: []
@@ -34,7 +34,7 @@ The environment, delivery path, network and input stack must keep different play
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-Work with TASK-56. Review the lifetime of player-owned state and coordinate signed environment selection, session shutdown and stream endpoint reporting with the Arcade API owner. Isolate command routing, guest disks, pairing, displays, sound, controls, recovery and teardown. Reuse A3, A5, A11 and A14 where applicable. Verify on Windows only after implementation.
+The user confirmed that simultaneous sessions belong to the same Gamer account. Use the signed session ID for routing. Keep the VM mapping local to the arcade. Isolate displays, sound, controllers, working files, pairing and teardown. Coordinate per-session shutdown and connection reporting with the Arcade API owner. Reuse A3, A5, A11 and A14 where applicable. Verify on Windows at the end. Cross-account support is out of scope.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
