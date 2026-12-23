@@ -65,11 +65,18 @@ fn command_id_of(command: &Value) -> String {
     envelope["command_id"].as_str().unwrap().to_string()
 }
 
-async fn enrol(State(fake): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
+async fn enroll(State(fake): State<Shared>, Json(body): Json<Value>) -> (StatusCode, Json<Value>) {
     let fake = fake.lock().unwrap();
     if body["code"] != "GOOD-CODE"
-        || body["os"].as_str().is_none()
-        || body["agent_version"].as_str().is_none()
+        || body["name"] != "Test PC"
+        || body["os"] != std::env::consts::OS
+        || body["arch"]
+            != if cfg!(target_arch = "aarch64") {
+                "arm64"
+            } else {
+                "x86_64"
+            }
+        || body["agent_version"] != env!("CARGO_PKG_VERSION")
     {
         return (StatusCode::FORBIDDEN, Json(json!({})));
     }
@@ -230,7 +237,7 @@ impl Harness {
             ..Fake::default()
         }));
         let router = Router::new()
-            .route("/api/arcades/enrol", post(enrol))
+            .route("/api/arcades/enroll", post(enroll))
             .route("/api/arcades/{arcade}/commands/claim", post(claim))
             .route(
                 "/api/arcades/{arcade}/commands/{command}/markers",
@@ -265,7 +272,7 @@ impl Harness {
             &json!({"uv": uv, "test_keys": {"test-1": public_key}}),
         );
         harness.write(
-            "enrolment.json",
+            "enrollment.json",
             &json!({"backend": harness.backend_url, "arcade_id": ARCADE,
             "credential": CREDENTIAL, "redis_url": redis_url, "redis_channel": channel}),
         );
@@ -434,14 +441,14 @@ time.sleep(300)
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
-async fn enrols_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
+async fn enrolls_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
     let mut harness = Harness::new(redis_url()).await;
-    std::fs::remove_file(harness.state_dir().join("enrolment.json")).unwrap();
-    let enrol = |code: &str| {
+    std::fs::remove_file(harness.state_dir().join("enrollment.json")).unwrap();
+    let enroll = |code: &str| {
         harness
             .agent_command()
             .args([
-                "enrol",
+                "enroll",
                 "--backend",
                 &harness.backend_url,
                 "--code",
@@ -454,11 +461,15 @@ async fn enrols_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
             .status()
             .unwrap()
     };
-    assert!(!enrol("WRONG").success());
-    assert!(enrol("GOOD-CODE").success());
-    let enrolment_file = harness.state_dir().join("enrolment.json");
+    let enrollment_file = harness.state_dir().join("enrollment.json");
+    assert!(!enroll("WRONG").success());
+    assert!(!enrollment_file.exists());
+    assert!(enroll("GOOD-CODE").success());
+    let saved = std::fs::read(&enrollment_file).unwrap();
+    assert!(!enroll("WRONG").success());
+    assert!(std::fs::read(&enrollment_file).unwrap() == saved);
     assert_eq!(
-        std::fs::metadata(&enrolment_file)
+        std::fs::metadata(&enrollment_file)
             .unwrap()
             .permissions()
             .mode()
@@ -485,6 +496,54 @@ async fn enrols_then_claims_on_start_and_on_nudge_but_not_on_a_timer() {
         .await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(harness.fake(|fake| fake.claims), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn migrates_credentials_once_and_claims_after_restart() {
+    let mut harness = Harness::new(redis_url()).await;
+    let current = harness.state_dir().join("enrollment.json");
+    let legacy = harness.state_dir().join("enrolment.json");
+    let saved = std::fs::read(&current).unwrap();
+    std::fs::rename(&current, &legacy).unwrap();
+
+    harness.start_agent();
+    harness
+        .wait_for("claim after migration", |fake| {
+            (fake.claims >= 1).then_some(())
+        })
+        .await;
+    harness.kill_agent();
+    assert!(!legacy.exists());
+    assert!(std::fs::read(&current).unwrap() == saved);
+    assert_eq!(
+        std::fs::metadata(&current).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+
+    // A stale file must not replace the working credential, even after a process kill.
+    std::fs::write(&legacy, b"stale").unwrap();
+    let before = harness.fake(|fake| fake.claims);
+    harness.start_agent();
+    harness
+        .wait_for("claim after restart", |fake| {
+            (fake.claims > before).then_some(())
+        })
+        .await;
+    assert!(std::fs::read(&current).unwrap() == saved);
+    assert_eq!(std::fs::read(&legacy).unwrap(), b"stale");
+}
+
+#[test]
+fn invalid_legacy_enrollment_is_not_replaced_or_disclosed() {
+    let folder = tempfile::tempdir().unwrap();
+    let state = gamer_arcade_agent::state::StateDir::new(Some(folder.path().to_owned()));
+    let legacy = folder.path().join("enrolment.json");
+    std::fs::write(&legacy, br#""private-test-value""#).unwrap();
+    let error = state.migrate_enrollment().unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!error.to_string().contains("private-test-value"));
+    assert!(!state.enrollment_file().exists());
+    assert_eq!(std::fs::read(&legacy).unwrap(), br#""private-test-value""#);
 }
 
 #[tokio::test(flavor = "multi_thread")]

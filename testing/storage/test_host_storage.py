@@ -140,6 +140,16 @@ class StorageTests(unittest.TestCase):
             recover.compact(self.state)
         self.assertEqual(self.disk.read_bytes(), self.contents)
 
+    def test_new_identity_takes_precedence_over_frozen_trial(self):
+        current = self.state / 'enrollment.json'
+        current.write_text(json.dumps(dict(backend='http://127.0.0.1:18780', arcade_id='current')))
+        with self.assertRaisesRegex(RuntimeError, 'identity'):
+            recover.finish_trial(self.state, 'test')
+        self.assertTrue(self.disk.exists())
+        with patch('shutil.disk_usage', side_effect=[Mock(free=10), Mock(free=20)]):
+            recover.finish_trial(self.state, 'current')
+        self.assertEqual((self.state / 'identity-backup' / current.name).read_bytes(), current.read_bytes())
+
     def test_clean_trial_requires_identity_and_backups(self):
         with self.assertRaisesRegex(RuntimeError, 'identity'):
             recover.finish_trial(self.state, 'other')

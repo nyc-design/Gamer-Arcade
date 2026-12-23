@@ -1,4 +1,4 @@
-//! The state folder: where the agent keeps its enrolment, configuration, journal and work files.
+//! The state folder: where the agent keeps its enrollment, configuration, journal and work files.
 
 use std::collections::HashMap;
 use std::fs;
@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-/// The answer of the enrol endpoint, plus the backend address the agent enrolled with.
+/// The answer of the enroll endpoint, plus the backend address the agent enrolled with.
 #[derive(Serialize, Deserialize, Clone)]
-pub struct Enrolment {
+pub struct Enrollment {
     pub backend: String,
     pub arcade_id: String,
     pub credential: String,
@@ -32,6 +32,10 @@ pub struct Config {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 pub struct EnvironmentDescriptor {
     pub boot_id: String,
+    /// The host storage slot belongs to one live session. Legacy descriptors omit it.
+    pub slot: Option<u32>,
+    /// UDP port forwarded by the host. The guest always listens on its own port.
+    pub stream_port: Option<u16>,
     pub transport: Transport,
     /// The host service invocation that owns this Linux environment. VM descriptors omit it.
     pub linux_instance: Option<String>,
@@ -80,8 +84,33 @@ impl StateDir {
         }
     }
 
-    pub fn enrolment_file(&self) -> PathBuf {
-        self.root.join("enrolment.json")
+    pub fn enrollment_file(&self) -> PathBuf {
+        self.root.join("enrollment.json")
+    }
+
+    /// Moves an older agent's enrollment without replacing a newer credential.
+    pub fn migrate_enrollment(&self) -> io::Result<()> {
+        let current = self.enrollment_file();
+        let legacy = self.root.join("enrolment.json");
+        if current.try_exists()? || !legacy.try_exists()? {
+            return Ok(());
+        }
+
+        // Leave unreadable state in place rather than treating the arcade as new.
+        if !legacy.symlink_metadata()?.is_file() {
+            return Err(io::Error::other("expected a regular enrollment file"));
+        }
+        serde_json::from_slice::<Enrollment>(&fs::read(&legacy)?)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid legacy enrollment"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&legacy, fs::Permissions::from_mode(0o600))?;
+        }
+
+        // Unlike rename, a hard link cannot overwrite a concurrent enrollment. A restart with both names uses the new one.
+        fs::hard_link(&legacy, current)?;
+        fs::remove_file(legacy)
     }
 
     pub fn config_file(&self) -> PathBuf {
@@ -116,9 +145,35 @@ impl StateDir {
         Ok(read_json(&self.config_file())?.unwrap_or_default())
     }
 
-    /// Returns `None` when the environment is not running or the descriptor cannot be read.
+    /// Read only a legacy, unscoped endpoint.
     pub fn load_environment(&self) -> Option<EnvironmentDescriptor> {
-        let descriptor: EnvironmentDescriptor = read_json(&self.environment_file()).ok()??;
+        self.environment_for(None)
+    }
+
+    /// Resolve the exact signed session on every lookup, including journal recovery.
+    pub fn environment_for(&self, session_id: Option<&str>) -> Option<EnvironmentDescriptor> {
+        let mut record: serde_json::Value = read_json(&self.environment_file()).ok()??;
+        let descriptor: EnvironmentDescriptor = if record.get("sessions").is_some() {
+            if record.as_object()?.len() != 1 {
+                return None;
+            }
+            let sessions = record.get_mut("sessions")?.as_object_mut()?;
+            let selected = sessions.remove(session_id?)?;
+            let slot = selected.get("slot")?.as_u64()?;
+            if sessions
+                .values()
+                .any(|other| other["slot"].as_u64() == Some(slot))
+            {
+                return None;
+            }
+            serde_json::from_value(selected).ok()?
+        } else {
+            let legacy: EnvironmentDescriptor = serde_json::from_value(record).ok()?;
+            if legacy.slot.is_some() {
+                return None;
+            }
+            legacy
+        };
         if descriptor.linux_instance.is_some() {
             #[cfg(target_os = "linux")]
             {
@@ -127,6 +182,9 @@ impl StateDir {
                 let path = PathBuf::from(format!("/run/gamer-linux-{uid}/endpoint.json"));
                 let mut active: EnvironmentDescriptor = read_json(&path).ok()??;
                 active.identity_file = descriptor.identity_file.clone();
+                if descriptor.slot == Some(0) {
+                    active.slot = Some(0);
+                }
                 if active != descriptor {
                     return None;
                 }
@@ -138,7 +196,7 @@ impl StateDir {
     }
 }
 
-/// Returns the name that an arcade enrols with when the user gives none: the host name.
+/// Returns the name that an arcade enrolls with when the user gives none: the host name.
 pub fn default_arcade_name() -> String {
     sysinfo::System::host_name().unwrap_or_else(|_| "arcade".to_string())
 }

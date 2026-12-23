@@ -18,6 +18,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from host_storage import MIN_FREE, allocated, measure
 
 
+def enrollment_file(state):
+    """Return the current identity path in state, or the frozen agent's path for older trials."""
+    current = state / 'enrollment.json'
+    return current if os.path.lexists(current) else state / 'enrolment.json'
+
+
 def check_state(state):
     """Require an offline test identity in state. Pending commands are not permission to discard data."""
     if not (state.name.startswith(('gamer-agent-', 'storage-test-')) or state.name == 'matrix-state' or state.parent.name == '.trial'):
@@ -25,8 +31,8 @@ def check_state(state):
     snapshots = state / 'vm/snapshots'
     if state.is_symlink() or os.path.lexists(state / 'environment.json') or (snapshots.exists() and any(snapshots.iterdir())):
         raise RuntimeError('Stop the trial and resolve snapshots before recovery.')
-    enrollment = state / 'enrolment.json'
-    if not enrollment.exists() and state.name.startswith('storage-test-'):
+    enrollment = enrollment_file(state)
+    if not os.path.lexists(enrollment) and state.name.startswith('storage-test-'):
         parameters = json.loads((state / 'parameters.json').read_text())
         if parameters.get('data_disk_gb') == 8 and parameters.get('local_stream_only') is True:
             return
@@ -143,15 +149,16 @@ def finish_trial(state, arcade):
     check_state(state)
     if any((state / folder).exists() and any((state / folder).iterdir()) for folder in ('commands', 'sessions')):
         raise RuntimeError('Trial has commands or sessions. Keeping the disk.')
+    enrollment = enrollment_file(state)
     if arcade is None:
-        if not state.name.startswith('storage-test-') or (state / 'enrolment.json').exists():
+        if not state.name.startswith('storage-test-') or os.path.lexists(enrollment):
             raise RuntimeError('Not a fresh storage fixture.')
     else:
-        if not state.name.startswith(('gamer-agent-', 'storage-test-')) or json.loads((state / 'enrolment.json').read_text())['arcade_id'] != arcade:
+        if not state.name.startswith(('gamer-agent-', 'storage-test-')) or json.loads(enrollment.read_text())['arcade_id'] != arcade:
             raise RuntimeError('Unexpected trial identity.')
         backup = state / 'identity-backup'
         backup.mkdir(mode=0o700)
-        for name in ('enrolment.json', 'config.json'):
+        for name in (enrollment.name, 'config.json'):
             shutil.copy2(state / name, backup / name)
             if (backup / name).read_bytes() != (state / name).read_bytes():
                 raise RuntimeError('Could not verify the test identity backup.')

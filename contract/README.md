@@ -6,17 +6,20 @@ Version 1 differs from the stubs in Gamer pull request 23 in three ways, all agr
 
 - A command carries a fixed procedure script and its values as separate JSON. The values are no longer written into the script text.
 - The signature covers one JSON text, the envelope, exactly as the server sent it.
-- An arcade enrols with a one-time code and then calls with its own credential.
+- An arcade enrolls with a one-time code and then calls with its own credential.
 
-## Enrolment
+## Enrollment
 
 ```
-POST /api/arcades/enrol
+POST /api/arcades/enroll
 {"code": "K7M2-9QXD", "name": "Living room PC", "os": "windows", "arch": "x86_64", "agent_version": "0.1.0"}
 
 200 {"arcade_id": "a1", "credential": "<opaque>", "redis_url": "rediss://…", "redis_channel": "arcade:a1"}
 403 when the code is unknown, used or expired
+422 when a required field is missing or has the wrong type, or the host platform is unsupported
 ```
+
+All five request fields are strings. `os` is `linux`, `macos` or `windows`. `arch` is `x86_64` or `arm64` and describes the host, not the guest. Validate the request before consuming the code. A rejected request with status `422` leaves the code usable. The agent sends the code only to `/api/arcades/enroll`.
 
 The agent stores the answer in its state folder, readable only by its own user. Every later call sends `Authorization: Bearer <credential>`. An answer of `401` means the user revoked the arcade: the agent stops asking and logs that the arcade must be enrolled again.
 
@@ -102,7 +105,13 @@ Both endpoints answer `404` for a command the arcade does not hold as claimed. T
 
 ## Running in the environment
 
-The boot procedure writes `environment.json` into the agent's state folder when the environment is ready, and the shutdown procedure removes it:
+For independent sessions, sign `boot`, every environment command and `shutdown` with the same case-sensitive `session_id`. Devices joining a game use that game's ID. After the last device leaves, stop the game, flush writes, unmount and shut down just that session. Do not wait for the entire arcade to become idle.
+
+The host stores `environment.json` locally. For example, `{"sessions":{"game-a":{…},"game-b":{…}}}` maps each ID to a descriptor with a unique integer `slot`. Boot reserves the slot before publishing the SSH endpoint. The agent refuses missing, pending and ambiguous destinations. Shutdown removes only the named entry. After an unexpected exit, boot the same session to recover its disk before releasing the slot.
+
+VM commands receive `GAMER_VM_SLOT` and `GAMER_STREAM_PORT`. Pair the boot result's `stream_address` with `stream_port` (also `port` in the stream result). For a direct tailnet connection use that guest's own address and the stream result's `guest_port` instead. Linux currently admits only one session.
+
+An unscoped boot keeps the legacy single descriptor below. It supports existing session commands but cannot coexist with the registry. An unscoped shutdown cannot stop a registered session.
 
 ```json
 {"boot_id": "…", "transport": "ssh", "host": "127.0.0.1", "port": 2224, "user": "gamer",

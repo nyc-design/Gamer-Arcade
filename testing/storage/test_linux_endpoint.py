@@ -74,6 +74,19 @@ class EndpointTests(unittest.TestCase):
             runpy.run_path(str(PROCEDURES / 'dist' / (name + '.py')))
         self.assertEqual(result.exception.code, expected)
 
+    def test_single_linux_endpoint_refuses_a_second_game(self):
+        os.environ['GAMER_SESSION_ID'] = 'one'
+        self.procedure('boot')
+        self.procedure('boot')
+        first = self.saved.read_bytes()
+        with patch.dict(os.environ, GAMER_SESSION_ID='two'):
+            self.procedure('boot', 1)
+            self.procedure('shutdown')
+        self.assertEqual(self.saved.read_bytes(), first)
+        self.assertEqual(self.actions, ['start'])
+        self.procedure('shutdown')
+        self.assertFalse(self.saved.exists())
+
     def test_reuse_and_pending_mount(self):
         self.procedure('boot')
         self.procedure('boot')
