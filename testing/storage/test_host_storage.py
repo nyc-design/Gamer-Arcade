@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -13,6 +14,118 @@ from unittest.mock import Mock, patch
 import recover
 import host_storage
 import build
+
+
+class TrialTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name) / 'gamer-build'
+        self.root.mkdir()
+        self.marker = self.root / '.trial-pending.json'
+        self.enterContext(patch.object(host_storage, 'BUILD', self.root))
+        self.enterContext(patch.object(host_storage, 'TRIAL_RESERVE', 1))
+        self.log = self.enterContext(patch('sys.stderr', new_callable=io.StringIO))
+
+    def test_repeated_success_retires_only_scratch_recordings(self):
+        evidence = self.root / 'evidence.hevc'
+        evidence.write_bytes(b'preserve')
+        disk = self.root / 'data.img'
+        disk.write_bytes(b'identity')
+        for number in range(3):
+            with host_storage.trial(self.root, str(number)) as scratch:
+                (scratch / 'probe.hevc').write_bytes(bytes(65536))
+                with self.assertRaisesRegex(RuntimeError, 'unresolved'):
+                    with host_storage.trial(self.root, 'another checkout'):
+                        self.fail('Unexpected second admission')
+            self.assertFalse(scratch.exists())
+            self.assertFalse(self.marker.exists())
+            self.assertEqual(json.loads(self.log.getvalue().splitlines()[-1])['allocation_delta_bytes'], 0)
+        self.assertEqual(disk.read_bytes(), b'identity')
+        self.assertEqual(evidence.read_bytes(), b'preserve')
+
+    def test_failed_or_interrupted_trial_preserves_state_and_blocks_next_run(self):
+        with self.assertRaises(KeyboardInterrupt), host_storage.trial(self.root, 'aborted') as scratch:
+            (scratch / 'failed.hevc').write_bytes(b'evidence')
+            raise KeyboardInterrupt
+        self.assertTrue(self.marker.is_file())
+        self.assertEqual((scratch / 'failed.hevc').read_bytes(), b'evidence')
+        self.assertIn('after', json.loads(self.log.getvalue().splitlines()[-1]))
+        with self.assertRaisesRegex(RuntimeError, 'unresolved'), host_storage.trial(self.root, 'next'):
+            self.fail('The previous run needs recovery')
+
+    def test_replaced_scratch_does_not_delete_someone_elses_recording(self):
+        with self.assertRaisesRegex(RuntimeError, 'replaced'), host_storage.trial(self.root, 'replacement') as scratch:
+            scratch.rename(self.root / 'original')
+            scratch.mkdir()
+            (scratch / 'other.hevc').write_bytes(b'other')
+        self.assertEqual((scratch / 'other.hevc').read_bytes(), b'other')
+
+    def test_wrapper_exit_codes_and_hard_interruptions(self):
+        command = [sys.executable, '-B', host_storage.__file__, str(self.root), sys.executable, '-c']
+        home = str(self.root.parent)
+        environment = dict(os.environ, HOME=home, USERPROFILE=home)
+        for code in ('raise SystemExit(7)', 'import os; os._exit(7)'):
+            result = subprocess.run([*command, code], env=environment, capture_output=True)
+            if b'free bytes on the trial volume' in result.stderr:
+                self.skipTest('Test volume has less free space than the trial reserve.')
+            self.assertEqual(result.returncode, 7, result.stderr)
+            self.assertTrue(self.marker.exists())
+            self.marker.unlink()
+
+    def test_new_disk_and_unknown_scratch_files_need_review(self):
+        with self.assertRaisesRegex(RuntimeError, 'new trial disk'), host_storage.trial(self.root, 'failed cleanup'):
+            (self.root / 'data.img').write_bytes(b'pending')
+        self.assertTrue(self.marker.is_file())
+        self.marker.unlink()
+        with self.assertRaisesRegex(RuntimeError, 'Unexpected scratch'), host_storage.trial(self.root, 'unknown') as scratch:
+            (scratch / 'save').write_bytes(b'pending')
+        self.assertEqual((scratch / 'save').read_bytes(), b'pending')
+        self.assertTrue(self.marker.exists())
+
+    def test_matrix_can_create_its_named_disk(self):
+        disk = self.root / 'data.img'
+        with host_storage.trial(self.root, 'matrix', reusable=disk):
+            disk.write_bytes(b'matrix')
+        self.assertFalse(self.marker.exists())
+
+    def test_cross_checkout_limits_and_reserve(self):
+        sibling = self.root.with_name('gamer-shader-test')
+        sibling.mkdir()
+        clip = sibling / 'output.hevc'
+        clip.write_bytes(bytes(65536))
+        os.link(clip, self.root / 'copy.hevc')
+        totals, _ = host_storage.inventory()
+        self.assertEqual(totals['total'], host_storage.allocated(clip))
+        with (patch.dict(host_storage.LIMITS, recordings=totals['recordings']),
+              self.assertRaisesRegex(RuntimeError, 'recordings'), host_storage.trial(self.root, 'blocked')):
+            self.fail('Retained recordings must count across checkouts')
+        with (patch('shutil.disk_usage', return_value=Mock(free=0)),
+              self.assertRaisesRegex(RuntimeError, 'free bytes'), host_storage.trial(self.root, 'low')):
+            self.fail('The reserve must stop the trial')
+        self.assertFalse(self.marker.exists())
+
+    def test_postflight_rejects_build_overflow(self):
+        with (patch.dict(host_storage.LIMITS, builds=1), self.assertRaisesRegex(RuntimeError, 'builds'),
+              host_storage.trial(self.root, 'oversized')):
+            (self.root / 'rootfs.qcow2.part00').write_bytes(bytes(65536))
+        self.assertTrue(self.marker.exists())
+
+    def test_cache_reuses_verified_input_and_never_evicts_rollback(self):
+        source = self.root / 'rollback.zip'
+        source.write_bytes(b'rollback')
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        path = host_storage.cache_artifact(source, digest)
+        self.assertEqual(host_storage.cache_artifact(self.root / 'absent', digest), path)
+        with self.assertRaisesRegex(RuntimeError, 'digest mismatch'):
+            host_storage.cache_artifact(source, 'a' * 64)
+        with patch.object(host_storage, 'CACHE_LIMIT', 1), self.assertRaisesRegex(RuntimeError, 'cache full'):
+            host_storage.cache_artifact(source, 'b' * 64)
+        self.assertEqual(source.read_bytes(), b'rollback')
+        self.assertEqual(list(path.parent.iterdir()), [path])
+        path.write_bytes(b'changed')
+        with self.assertRaisesRegex(RuntimeError, 'Corrupt'):
+            host_storage.cache_artifact(source, digest)
 
 
 class StorageTests(unittest.TestCase):
@@ -32,15 +145,20 @@ class StorageTests(unittest.TestCase):
         script = Path(__file__).resolve().parents[1] / 'session/run.py'
         tree = self.state / 'mock'
         tree.mkdir()
+        (self.state / 'scratch').mkdir()
         with (patch.object(sys, 'argv', [str(script), '--agent', 'test']),
-              patch('tempfile.mkdtemp', side_effect=[str(self.state), str(tree)]),
+              patch.object(host_storage, 'BUILD', self.state),
+              patch('tempfile.mkdtemp', side_effect=[str(self.state / 'scratch'), str(self.state), str(tree)]),
               patch('shutil.disk_usage', return_value=Mock(free=2**38)),
               patch('atexit.register') as register, patch('subprocess.run'),
               patch('subprocess.Popen', side_effect=OSError('mock startup')),
               patch('sys.stderr', new_callable=io.StringIO) as log):
             with self.assertRaisesRegex(OSError, 'mock startup'):
                 runpy.run_path(str(script))
-            register.call_args.args[0]()
+            for callback in reversed(register.call_args_list):
+                function, *arguments = callback.args
+                function(*arguments)
+            self.assertTrue((self.state / '.trial-pending.json').exists())
             self.assertIn('after', json.loads(log.getvalue().splitlines()[-1]))
         self.assertTrue(tree.exists())
         self.assertEqual(self.disk.read_bytes(), self.contents)

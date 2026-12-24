@@ -21,7 +21,7 @@ import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from host_storage import watch
+from host_storage import BUILD, begin_trial, watch
 
 arguments = argparse.ArgumentParser()
 arguments.add_argument('--state-dir', type=Path, help='Host state directory for the already running guest.')
@@ -94,10 +94,11 @@ def refused_writes() -> list:
 
 
 # --- the session's tree on the server ---
-watch(Path(tempfile.gettempdir()), 'storage mock')
+complete, _ = begin_trial(options.state_dir or BUILD, 'storage mock')
+watch(BUILD, 'storage mock')
 if options.state_dir:
     watch(options.state_dir, 'storage guest', options.state_dir / 'data.img')
-tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-"))
+tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-", dir=BUILD))
 for folder in ("emulators/dolphin/1", "games/pikmin", "configs/dolphin", "users/dolphin/GC", "users/dolphin/Config", "outputs/captures", "scripts"):
     (tree / folder).mkdir(parents=True)
 game = os.urandom(3_000_000)
@@ -215,7 +216,9 @@ try:
     case("unmount removes the session", code == 0 and gone and mounted == "0", json.dumps(result))
 finally:
     mock.terminate()
-    shutil.rmtree(tree, ignore_errors=True)
 
+if not failures:
+    shutil.rmtree(tree)
+    complete()
 print(f"{len(failures)} failed" if failures else "all passed")
 sys.exit(1 if failures else 0)

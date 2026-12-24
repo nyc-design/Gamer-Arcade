@@ -15,7 +15,7 @@ import time
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from host_storage import MIN_FREE, allocated, watch
+from host_storage import TRIAL_RESERVE, allocated, begin_trial, watch
 from storage.recover import enrollment_file, finish_trial
 
 if platform.system() not in ('Windows', 'Darwin'):
@@ -25,11 +25,10 @@ base = Path.home() / 'gamer-build/baseline-21'
 repository = Path(__file__).resolve().parents[2]
 windows = os.name == 'nt'
 # Keep the test state for inspection if boot or shutdown fails. Never point this script at a live state folder.
+complete, _ = begin_trial(base, 'storage VM')
 state = Path(tempfile.mkdtemp(prefix='storage-test-', dir=base))
 watch(base, 'storage VM', state / 'data.img')
 print('Private test state:', state.name, flush=True)
-if shutil.disk_usage(state).free < MIN_FREE:
-    sys.exit('Need at least 32 GiB free on the guest state volume.')
 subprocess.run([sys.executable, '-X', 'utf8', repository / 'procedures/build.py'], check=True, capture_output=True)
 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as check:
     check.bind(('127.0.0.1', 9777))
@@ -124,8 +123,8 @@ if windows:
     identity = enrollment_file(state).read_bytes()
 
 for cycle in range(3):
-    if shutil.disk_usage(state).free < MIN_FREE:
-        sys.exit('Need at least 32 GiB free for another boot.')
+    if shutil.disk_usage(state).free < TRIAL_RESERVE:
+        sys.exit(f'Need at least {TRIAL_RESERVE} free bytes for another boot.')
     if windows and cycle == 0:
         snapshots.mkdir(parents=True)
         (snapshots / 'vl.Abc123').touch()
@@ -177,8 +176,8 @@ cd /var/lib/gamer
 rm {cache}/vfs/save {cache}/vfsMeta/save
 rmdir {cache}/vfs {cache}/vfsMeta {cache} sessions/storage-test
 test -z "$(ls -A sessions)"''')
-        if shutil.disk_usage(state).free < MIN_FREE + 128 * 2**20:
-            sys.exit('Not enough space above the 32 GiB reserve for the test write.')
+        if shutil.disk_usage(state).free < TRIAL_RESERVE + 128 * 2**20:
+            sys.exit('Not enough space above the trial reserve for the test write.')
         before = allocated(data)
         guest('dd if=/dev/urandom of=/var/lib/gamer/remove-test bs=1M count=128 conv=fsync status=none')
         written = allocated(data)
@@ -213,4 +212,5 @@ if windows:
     worker.wait(timeout=15)
     stop_mock()
 finish_trial(state, state.name if windows else None)
+complete()
 print('Clean shutdown and persistence checks passed.')
