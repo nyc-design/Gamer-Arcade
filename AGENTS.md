@@ -36,6 +36,7 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 
 - Run the [Linux Cage trial](docs/test-matrix.md#linux-spot-prerequisites) only inside a fresh isolated image, never on a host desktop. Use `--cage BINARY --prepare` for unpaid payload checks. Add `--client PROBE` for two fresh sessions instead of packet loopback. Check shared reservation memories and `--budget` before paid work. A missing ledger is not a fresh budget.
 - Run `python3 procedures/build.py` before an `--endpoint BUILDS` preview. Only the isolated service test exercises the agent. A working foreground Cage session is not a systemd endpoint.
+- Keep [Windows probes](docs/networking.md#windows-stream-access) on loopback. Check the actual runner import and boot procedure in private drivers. Never launch a pre-loopback runner or rely on an existing firewall exception to test first use.
 - Test [independent sessions](contract/README.md#running-in-the-environment) with a matching agent and signed session IDs on boot and shutdown. The frozen matrix agent only understands a single descriptor.
 - Cancel the signed boot through the mock backend on both sides of endpoint publication. A Python exception runs cleanup that a cancelled Windows job skips.
 - Hold a save open through the first flush. An empty upload queue does not prove that rclone sent an open file.
@@ -60,7 +61,6 @@ Keep one image. Fix shared causes, not individual applications. Launchers derive
 - Check the number of matched host timings in each comparison window. A full recording with zero mismatches can still have no late timing samples.
 - Keep matrix output separate from VM state. Wrap private trials with [host accounting](docs/test-matrix.md#trial-storage-and-recovery) and local Docker builds with the [build wrapper](image/README.md#building). Never delete a reused disk at shutdown.
 - Leave room above the Windows space threshold for the guest to boot. The runner checks free space again before game launch, after the new disk has grown.
-- Keep [Windows probes](docs/networking.md#windows-stream-access) on loopback. Check the actual runner import and boot procedure in private drivers. Never launch a pre-loopback runner or rely on an existing firewall exception to test first use.
 - For [storage checks](docs/test-matrix.md#trial-storage-and-recovery), pair `GAMER_TEST_IMAGE_DIR` with `GAMER_TEST_RUNTIME_DIR` when the pinned baseline fails hardware admission. Keep the original disk handle open during NTFS replacement.
 - Build arm64 on the Mac and amd64 on Windows with Docker Desktop when authorized. Reserve CI for published images. Create rootfs symlinks in `image/Dockerfile`, not Git. Kernel patches rebuild only `virtio-gpu`. For Mesa patch changes, bump `MESA_BUILD` in the same commit and run `Gamer guest Mesa packages` before the image build. Never overwrite release assets.
 - For headless pacing changes, run `sh scripts/research/guest-bench/headless-pace.sh 60` as root in an idle guest. Keep VSync enabled for gameplay because uncapped rendering can hide a slow display clock.
