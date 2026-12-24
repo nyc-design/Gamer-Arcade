@@ -14,6 +14,6 @@ author: Coder
 
 [ranges()] identifies NTFS allocation through the open handle. Verification reads both files anywhere either file has allocated data. Only holes shared by both files are known to contain identical zeros.
 
-[ranges()]: ../../../../testing/storage/recover.py#L164
-[replace_disk()]: ../../../../testing/storage/recover.py#L54
-[compact()]: ../../../../testing/storage/recover.py#L261
+[ranges()]: ../../../../testing/storage/recover.py#L172
+[replace_disk()]: ../../../../testing/storage/recover.py#L60
+[compact()]: ../../../../testing/storage/recover.py#L269

@@ -68,13 +68,14 @@ def replace_disk(candidate, disk):
     from ctypes import wintypes
     destination = str(disk.absolute()).encode('utf-16-le')
 
+    # Reserve a UTF-16 terminator even when alignment leaves no padding. FileNameLength excludes it.
     class RenameInfo(ctypes.Structure):
         _fields_ = [('flags', wintypes.DWORD), ('root', wintypes.HANDLE), ('length', wintypes.DWORD),
-                    ('name', ctypes.c_ubyte * len(destination))]
+                    ('name', ctypes.c_ubyte * (len(destination) + 2))]
 
     replace_existing, posix_semantics = 1, 2
     info = RenameInfo(replace_existing | posix_semantics, None, len(destination))
-    info.name[:] = destination
+    info.name[:len(destination)] = destination
 
     # Use the candidate handle for the rename and fail closed if the filesystem refuses the operation.
     kernel = ctypes.WinDLL('kernel32', use_last_error=True)

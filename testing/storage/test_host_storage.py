@@ -202,6 +202,19 @@ class StorageTests(unittest.TestCase):
             recover.finish_trial(self.state, 'test')
         self.assertTrue(self.disk.exists())
 
+    @unittest.skipUnless(os.name == 'nt', 'Windows variable-length rename buffer')
+    def test_locked_replacement_at_each_utf16_alignment(self):
+        for length in range(4):
+            target = self.state / ('x' * length + 'data.img')
+            candidate = self.state / 'candidate'
+            target.write_bytes(b'original')
+            candidate.write_bytes(b'verified')
+            with self.subTest(length=length), recover.exclusive(target) as original:
+                recover.replace_disk(candidate, target)
+                self.assertEqual(original.read(), b'original')
+                self.assertEqual(target.read_bytes(), b'verified')
+                self.assertFalse(candidate.exists())
+
     def test_candidate_only_data_in_a_source_hole_is_not_ignored(self):
         candidate = self.state / 'candidate'
         candidate.write_bytes(b'cache' + b'bad' + bytes(len(self.contents) - 8))
