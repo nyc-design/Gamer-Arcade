@@ -1,9 +1,11 @@
 ---
 id: TASK-83
 title: Prevent Windows firewall prompts during arcade launches and tests
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@task-83-windows-network'
 created_date: '2026-12-24T08:00:53Z'
+updated_date: '2026-12-24T08:04:24Z'
 labels:
   - windows
 dependencies: []
@@ -26,3 +28,9 @@ Windows registered separate firewall entries for copies of QEMU. A legacy test p
 - [ ] #3 The production launcher preserves same-host and guest tailnet access and handles direct LAN access explicitly without disabling notifications, requiring elevation at launch or adding broad rules.
 - [ ] #4 Regression checks cover concurrent sessions and verify the selected address and port without relying on a previously allowed executable.
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Use loopback by default on Windows. Preserve guest tailnet access. Verify explicit LAN permission before listening, and reject unsafe legacy launchers. Test address selection, concurrent sessions and rejected requests without launching a guest on the personal PC. Verify new paths and first use only on isolated Windows.
+<!-- SECTION:PLAN:END -->
