@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-28-windows-delivery'
 created_date: '2026-12-19T01:12:25Z'
-updated_date: '2026-12-23T21:00:14Z'
+updated_date: '2026-12-24T03:53:10Z'
 labels:
   - performance
 dependencies: []
@@ -34,6 +34,8 @@ Previous rendering counts exceeded delivered frames but did not use matched timi
 
 <!-- SECTION:PLAN:BEGIN -->
 Reuse the existing Windows replay, receipt, encoder and GPU records. Compare only matching time windows and distinct source pictures. Identify the first loss and make a shared fix only where the evidence supports one. Keep the accepted latency configuration and unmodified Punktfunk. Require idle approval for new benchmarks. Verify matched delivery, cadence, quality and latency independently before claiming 95%.
+
+The user approved a new private battle replay and live Windows window-only comparison. Keep the old recordings and native helper intact. Use fresh profiles and only the verified new game process. Require battle evidence and hardware loopback verification before timing. Do not call local UDP equivalent to Punktfunk or certify 165 Hz on a slower host output.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
