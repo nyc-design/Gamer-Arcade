@@ -24,7 +24,7 @@ from pathlib import Path
 
 TESTING = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTING))
-from host_storage import MIN_FREE, measure
+from host_storage import TRIAL_RESERVE, measure, trial
 FIELDS = (TESTING / 'results.csv').read_text().strip().split(',')
 WINDOWS = sys.platform == 'win32'
 MAC = sys.platform == 'darwin'
@@ -39,7 +39,7 @@ DEFAULT_RUNTIME = BUILD / 'runtimes' / TARGETS['windows-x86_64']['runtime']['ver
 RUNTIME = Path(os.environ.get('GAMER_TEST_RUNTIME_DIR', DEFAULT_RUNTIME)).resolve()
 SOURCE = TESTING.parent
 STATE = BASE / 'matrix-state'
-MIN_FREE_GIB = MIN_FREE // 2**30
+MIN_FREE_GIB = (TRIAL_RESERVE + 2**30 - 1) // 2**30
 SPACE_WARNING = f'need at least {MIN_FREE_GIB} GiB free on the guest state volume'
 DOLPHIN_DIR = BUILD / 'native/Dolphin-2609b'
 NATIVE_DOLPHIN = Path(os.environ.get('MATRIX_DOLPHIN', DOLPHIN_DIR / 'Dolphin.app/Contents/MacOS/Dolphin' if MAC else
@@ -1063,4 +1063,9 @@ def run_matrix():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    if 'check' in sys.argv[1:] or any(flag in sys.argv for flag in ('-h', '--help')):
+        sys.exit(main())
+    with trial(STATE, 'matrix', reusable=STATE / 'data.img'):
+        status = main()
+        if status:
+            sys.exit(status)

@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from host_storage import measure
+from host_storage import measure, trial
 
 
 LABEL = 'io.gamer.disposable'
@@ -142,4 +142,9 @@ if __name__ == '__main__':
     options = parser.parse_args()
     if options.action == 'run' and not options.command:
         parser.error('Supply a build command.')
-    sys.exit(maintain(options))
+    if options.action != 'run':
+        sys.exit(maintain(options))
+    with trial(options.volume, 'local build'):
+        status = maintain(options)
+        if status:
+            sys.exit(status)

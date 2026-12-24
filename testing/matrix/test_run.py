@@ -21,7 +21,7 @@ class MatrixTests(unittest.TestCase):
     def test_guest_space_check_uses_the_writable_disk_volume(self):
         with (tempfile.TemporaryDirectory() as directory, patch.object(run, 'STATE', Path(directory) / 'state'),
               patch('shutil.disk_usage') as usage):
-            usage.return_value.free = 32 * 2**30
+            usage.return_value.free = run.MIN_FREE_GIB * 2**30
             self.assertTrue(run.storage_ready())
             usage.assert_called_once_with(run.STATE.parent)
             run.STATE.mkdir()
@@ -31,7 +31,7 @@ class MatrixTests(unittest.TestCase):
 
     def test_low_space_stops_direct_trials_before_starting_services(self):
         with patch.object(run, 'storage_ready', return_value=False), patch.object(run, 'start') as start:
-            with self.assertRaisesRegex(run.InvalidRun, '32 GiB'):
+            with self.assertRaisesRegex(run.InvalidRun, f'{run.MIN_FREE_GIB} GiB'):
                 run.connect(None, {})
             start.assert_not_called()
 

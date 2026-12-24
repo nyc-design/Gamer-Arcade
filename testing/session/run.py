@@ -45,7 +45,7 @@ options = arguments.parse_args()
 
 repository = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(repository / 'testing'))
-from host_storage import MIN_FREE, watch
+from host_storage import BUILD, begin_trial, watch
 from storage.recover import finish_trial
 backend = f"http://127.0.0.1:{options.backend_port}"
 arcade = "arcade-test"
@@ -132,11 +132,10 @@ def end_session(session: str, after: list[str]) -> dict:
 
 
 # --- the session's tree on the server, with a package that stands in for an emulator ---
-state = Path(tempfile.mkdtemp(prefix="gamer-agent-"))
+complete, scratch = begin_trial(BUILD, 'session')
+state = Path(tempfile.mkdtemp(prefix="gamer-agent-", dir=BUILD))
 watch(state.parent, 'session', state / 'data.img')
-if not sys.platform.startswith('linux') and shutil.disk_usage(state).free < MIN_FREE:
-    sys.exit('Need at least 32 GiB free on the guest state volume.')
-tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-"))
+tree = Path(tempfile.mkdtemp(prefix="gamer-webdav-", dir=BUILD))
 for folder in ("emulators/test/1", "configs/dolphin", "users/dolphin/GC", "users/dolphin/Config", "outputs/captures"):
     (tree / folder).mkdir(parents=True)
 (tree / "configs/dolphin/Dolphin.ini").write_text("[Core]\nfrom = server\n")
@@ -242,7 +241,7 @@ try:
         fingerprint = next((word for word in (paired.stdout + paired.stderr).split() if len(word) == 64 and all(character in "0123456789abcdef" for character in word)), None)
         if step("the client pairs with the PIN from the stream procedure", fingerprint is not None, (paired.stdout + paired.stderr)[-300:]):
             probe_log = (state / "probe.log").open("w")
-            probe = subprocess.Popen([options.probe, "--connect", address, "--pin", fingerprint, "--mode", options.probe_mode, "--codec", "hevc", "--seconds", str(options.probe_seconds), "--out", str(state / "probe.hevc")], stdout=probe_log, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1"})
+            probe = subprocess.Popen([options.probe, "--connect", address, "--pin", fingerprint, "--mode", options.probe_mode, "--codec", "hevc", "--seconds", str(options.probe_seconds), "--out", str(scratch / "probe.hevc")], stdout=probe_log, stderr=subprocess.STDOUT, env={**os.environ, "NO_COLOR": "1"})
             time.sleep(6)
             launch_parameters = {"argv": ["vkcube", "--wsi", "wayland"]}
             if options.emulator:
@@ -289,6 +288,7 @@ finally:
 if not options.keep and not failures:
     finish_trial(state, arcade)
     shutil.rmtree(tree)
+    complete()
 
 print(f"{len(failures)} failed" if failures else "all passed")
 sys.exit(1 if failures else 0)
