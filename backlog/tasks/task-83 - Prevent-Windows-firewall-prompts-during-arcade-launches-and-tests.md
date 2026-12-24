@@ -1,16 +1,17 @@
 ---
 id: TASK-83
 title: Prevent Windows firewall prompts during arcade launches and tests
-status: In Progress
+status: Done
 assignee:
   - '@task-83-windows-network'
 created_date: '2026-12-24T08:00:53Z'
-updated_date: '2026-12-24T08:25:45Z'
+updated_date: '2026-12-24T08:30:13Z'
 labels:
   - windows
 dependencies: []
 references:
   - https://github.com/nyc-design/Gamer-Arcade/tree/task-83-windows-network
+  - https://github.com/nyc-design/Gamer-Arcade/pull/107
 documentation:
   - docs/networking.md
 modified_files:
@@ -70,3 +71,9 @@ The user approved direct LAN opt-in on Windows. Branch task-83-windows-network a
 
 Linux passed 76 storage and 53 matrix tests. The Windows-only check and five other focused tests passed on Windows. Both hosts produced the same 21-winlocal1 procedure digest. Actual policy refusal and simulated grants were checked without launching a VM. Verify fresh and changed paths with no exceptions in isolated Windows before resuming VM trials. Confirm live guest tailnet and LAN behavior. Coordinate the separate procedure copy and nullable stream_address with the owner of Gamer PR 29 before deployment. PR 106 holds the shared slot. No additional PR or merge.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The user requested closure after review of the remaining verification limits. PR #107 merged at 4ebb65e on December 24, 2026. The merged procedures, scripts and tests match the tested branch. Windows defaults to loopback. Direct LAN starts require explicit permission and a matching active rule. Local and native checks are recorded in the implementation notes. GitHub reported no CI checks or review threads. Criteria 1 and 3 remain unverified on live systems: clean Windows first use and path changes, live LAN and tailnet access, and integration of the separately maintained backend procedure. Closure does not certify those results.
+<!-- SECTION:FINAL_SUMMARY:END -->
