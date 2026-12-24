@@ -485,7 +485,7 @@ function Get-NetFirewallInterfaceTypeFilter { @{InterfaceType='Any'} }
         runpy.run_path(str(SCRIPTS / 'boot.py'))
         first = json.loads(self.descriptor.read_text())['sessions']['One']
         self.assertEqual((first['slot'], first['stream_port'], first['stream_address']), (0, 9777, '127.0.0.1'))
-        self.assertIn(str(self.disk), str(self.launch.call_args.args[0]))
+        self.assertIn(f'file={self.disk},', ' '.join(self.launch.call_args.args[0]))
         first_pin = (self.state / 'vm/known_hosts').read_bytes()
 
         def respond(text):
@@ -523,7 +523,7 @@ function Get-NetFirewallInterfaceTypeFilter { @{InterfaceType='Any'} }
         self.assertEqual(other['slot'], 1)
         self.assertNotEqual(other['identity_file'], first['identity_file'])
         self.assertNotEqual(other['stream_port'], first['stream_port'])
-        self.assertIn(str(second / 'data.img'), str(self.launch.call_args.args[0]))
+        self.assertIn(f"file={second / 'data.img'},", ' '.join(self.launch.call_args.args[0]))
         self.assertIn(f"udp:127.0.0.1:{other['stream_port']}-:9777", str(self.launch.call_args.args[0]))
         self.assertEqual(self.launch.call_args.kwargs['env']['TMP'], str(second / 'vm/snapshots'))
         self.assertEqual((self.state / 'vm/known_hosts').read_bytes(), first_pin)
