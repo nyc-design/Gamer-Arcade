@@ -1,7 +1,7 @@
 # Checks gamer-launch.ps1 -Stop while a client is streaming: the guest should end the session, power off,
 # and the launcher and QEMU should exit without manual cleanup.
 $root = $PSScriptRoot; Set-Location $root; $Tag = 'stop1'
-$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like 'Ethernet*' -and $_.IPAddress -notlike '169.*' } | Select-Object -First 1).IPAddress
+$ip = '127.0.0.1'
 $launcher = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\launch-$Tag.out" -ArgumentList @('-NoProfile','-File',"$root\gamer-launch.ps1",'-Tag',$Tag,'-Seconds','900')
 $pin = ''
 for ($i = 0; $i -lt 60 -and -not $pin; $i++) { Start-Sleep 5; $pin = [regex]::Match((Get-Content -Raw "$root\launch-$Tag.out" -ErrorAction SilentlyContinue), 'with PIN\s+(\d+)').Groups[1].Value }

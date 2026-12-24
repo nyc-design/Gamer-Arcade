@@ -11,6 +11,16 @@ Tailscale runs inside the Gamer environment and joins **the user's own tailnet**
 - **Nothing on the host.** Tailscale is in the image, the same on Mac, Windows and Linux arcades. It only dials out, so the guest needs no inbound port forward from the host.
 - **DNS.** The environment does not take the tailnet's DNS settings (`--accept-dns=false`); its own resolver serves the session WebDAV.
 
+## Windows stream access
+
+By default QEMU forwards SSH and the stream only on `127.0.0.1`. A client on the PC uses the [session's forwarded port](../contract/README.md#running-in-the-environment). Another device uses the guest's tailnet address and guest port, even on the same Wi-Fi. The Windows boot result does not publish loopback as a LAN address.
+
+For direct LAN access, the host operator can set `GAMER_WINDOWS_LAN_STREAM=1` in the agent's launch environment. This applies only to manifest releases without local image or runtime overrides. `local_stream_only: true` always takes precedence. Stop the guest before changing network modes.
+
+Boot checks Windows' active policy without changing it. The selected adapter must be on a Private network. Slot zero requires an existing inbound allow rule named `GamerArcade-UDP-9777` for the exact QEMU executable, that adapter's IPv4 address and UDP port 9777. Each additional slot uses 9777 plus the slot number in both the name and port. The rule must be enabled and enforced only on the Private profile. Limit remote addresses to the local subnet. Leave remote ports, services and interface filters unrestricted. A path change requires rechecking the rule for the new release. If verification fails, the launcher refuses the LAN start before binding. Leave the setting unset to use the guest tailnet without host rules.
+
+Local tests must use the current runner and procedure together. Retire copies that cannot request loopback. Never disable firewall notifications or create exceptions for test copies. Verify first use on an isolated Windows host without previous exceptions, including a repeat launch and a changed executable path. Check the actual listeners and firewall events as well as the absence of dialogs.
+
 ## Ports of an emulator
 
 A program in the environment that listens on all interfaces is reachable at the arcade's tailnet address without any forwarding. That is how another application in the user's tailnet, such as ChromaCatch, reaches an emulator's own network port (Azahar's RPC server, RetroArch's network commands). Three things to know:

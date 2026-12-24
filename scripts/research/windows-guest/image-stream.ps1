@@ -1,12 +1,10 @@
 # One probe stream from a guest booted with image-boot.ps1, with uncapped moving content (vkcube),
 # to measure the frame rate and encode time of the Gamer guest image. Pairs the probe first, because
 # every boot of the image starts from a clean disk and so has a new Punktfunk identity.
-param([string]$Tag = 'img165', [string]$Mode = '2400x1504x165', [int]$Seconds = 40, [string]$HostAddress = '',
+param([string]$Tag = 'img165', [string]$Mode = '2400x1504x165', [int]$Seconds = 40, [ValidateSet('127.0.0.1')][string]$HostAddress = '127.0.0.1',
   [string]$Content = 'vkcube --wsi wayland')
 $root = $PSScriptRoot; Set-Location $root
 $env:PATH += ";$env:SystemRoot\System32\OpenSSH"; $env:NO_COLOR = '1'
-. "$root\host-settings.ps1"
-if (-not $HostAddress) { $HostAddress = Get-GamerHostAddress }
 # Guest scripts go over ssh as base64 so PowerShell does not alter their quoting.
 function Invoke-Guest([string]$script) {
   [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($script -replace "`r", ''))) |
