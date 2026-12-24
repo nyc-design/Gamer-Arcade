@@ -4,8 +4,9 @@
 # The disk is opened through a throwaway overlay, so every boot starts from the published image.
 # Stop the guest with:  ssh -p 2224 -i vmkey root@127.0.0.1 poweroff
 param([string]$ImageDir = "$PSScriptRoot\img1", [string]$Runtime = 'r31g5', [string]$Tag = 'image',
-  # Empty or 0 means: derive the value from this host (see host-settings.ps1).
-  [string]$BindIp = '', [string]$Memory = '', [int]$Cpus = 0,
+  [ValidateSet('127.0.0.1')][string]$BindIp = '127.0.0.1',
+  # Derive memory and CPU defaults from this host.
+  [string]$Memory = '', [int]$Cpus = 0,
   # -ShowWindow keeps QEMU's window on screen for debugging.
   [switch]$ShowWindow,
   # -KeepOverlay boots the previous run's disk changes again, to keep test builds made in the guest.
@@ -18,8 +19,6 @@ $env:PATH = "$bin;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\Syste
 . "$root\host-settings.ps1"
 $problems = @(Test-GamerHost)
 if ($problems) { $problems; exit 1 }
-if (-not $BindIp) { $BindIp = Get-GamerHostAddress }
-if (-not $BindIp) { 'No network adapter with a default route found; pass -BindIp'; exit 1 }
 if (-not $Memory) {
   $guestMb = Get-GamerGuestMemoryMb
   if (-not $guestMb) { 'Too little free memory for the guest (it needs about 4.5 GB available); close other programs'; exit 1 }

@@ -15,7 +15,7 @@ The checks approve the proposed logic, not the implementation.
 - [x] [Check both the runtime and image][prepare] before launch. Verify the guest's reported image version and existing readiness checks before [recording success][retain]. Keep the previous working release. Skip removal when another session might use the files.
 - [x] On failure, keep the current game and user data intact. Report the failure instead of silently booting a different version. [Select the previous release][prepare] only when another signed boot command requests it.
 
-[prepare]: ../../../../procedures/boot.py#L398
-[fetch]: ../../../../procedures/boot.py#L443
-[download]: ../../../../procedures/boot.py#L361
-[retain]: ../../../../procedures/boot.py#L504
+[prepare]: ../../../../procedures/boot.py#L458
+[fetch]: ../../../../procedures/boot.py#L503
+[download]: ../../../../procedures/boot.py#L421
+[retain]: ../../../../procedures/boot.py#L564

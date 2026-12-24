@@ -11,7 +11,7 @@ function Offset([string]$label) {
   $t1 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
   "offset[$label] guest-minus-windows=$([int64]$g[0] - [int64](($t0+$t1)/2)) ms rtt=$($t1-$t0) ms clocksource=$($g[1])"
 }
-$ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like 'Ethernet*' -and $_.IPAddress -notlike '169.*' } | Select-Object -First 1).IPAddress
+$ip = '127.0.0.1'
 $launcher = Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput "$root\launch-$Tag.out" -ArgumentList @('-NoProfile','-File',"$root\gamer-launch.ps1",'-Tag',$Tag,'-Extra','vkcube','-Seconds','900')
 $pin = ''
 for ($i = 0; $i -lt 60 -and -not $pin; $i++) { Start-Sleep 5; $pin = [regex]::Match((Get-Content -Raw "$root\launch-$Tag.out" -ErrorAction SilentlyContinue), 'with PIN\s+(\d+)').Groups[1].Value }

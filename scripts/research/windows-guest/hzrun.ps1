@@ -1,7 +1,7 @@
 # Gamer Windows test path: one probe stream with uncapped moving content, to find the pipeline's frame-rate limit.
 # Needs a running guest (gamer-launch.ps1) serving Punktfunk, and pfprobe\fp.txt from a paired probe.
 # vkcube is started beside the session's Dolphin, so the screen changes on every refresh of the requested mode.
-param([string]$Tag = 'hz165', [string]$Mode = '2400x1504x165', [int]$Seconds = 40, [string]$HostAddress = '192.168.7.248')
+param([string]$Tag = 'hz165', [string]$Mode = '2400x1504x165', [int]$Seconds = 40, [ValidateSet('127.0.0.1')][string]$HostAddress = '127.0.0.1')
 $root = 'C:\Users\neil\gamer-shader-test\winq'; Set-Location $root
 $fp = (Get-Content pfprobe\fp.txt).Trim()
 # Guest scripts go over ssh as base64 so PowerShell does not alter their quoting.

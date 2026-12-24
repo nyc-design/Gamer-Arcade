@@ -1,8 +1,8 @@
 # Gamer Windows test path: boots the Arch guest on the Gamer-built TryOmarchy runtime (QEMU + WHPX +
 # virtio-gpu/Venus, renderer g4), serves unmodified Punktfunk from it, and prints the pairing PIN.
-# Connect a Punktfunk client to <BindIp>:9777 by hand (discovery does not cross QEMU's user network).
+# Connect a Punktfunk client on this PC to 127.0.0.1:9777.
 # Stop: close the client, then run  gamer-launch.ps1 -Stop  (or close the QEMU window).
-param([string]$BindIp = '', [int]$Seconds = 3600, [string]$Extra = '', [string]$Tag = 'launch', [switch]$Stop,
+param([ValidateSet('127.0.0.1')][string]$BindIp = '127.0.0.1', [int]$Seconds = 3600, [string]$Extra = '', [string]$Tag = 'launch', [switch]$Stop,
   [string]$Runtime = 'r31g4')
 $root = $PSScriptRoot
 # $Runtime is the folder holding the runtime, e.g. r31g5 for the build with renderer patch 0015.
@@ -10,11 +10,6 @@ $bin = "$root\$Runtime\rt\bin"
 $env:PATH = "$bin;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\OpenSSH"
 $ssh = @('-p','2223','-i',"$root\vmkey",'-o','StrictHostKeyChecking=no','-o','UserKnownHostsFile=NUL','-o','ConnectTimeout=5','-o','BatchMode=yes','-o','LogLevel=ERROR','arch@127.0.0.1')
 if ($Stop) { & ssh @ssh 'touch ~/gateE/stop'; 'stop requested'; exit 0 }
-if (-not $BindIp) {
-  # The wired adapter, so the stream is not also offered on Wi-Fi, VPN or virtual adapters.
-  $BindIp = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.InterfaceAlias -like 'Ethernet*' -and $_.IPAddress -notlike '169.*' } | Select-Object -First 1).IPAddress
-}
-if (-not $BindIp) { 'No wired IPv4 address found; pass -BindIp'; exit 1 }
 # Encode is advertised only with WINQ_VAAPI=1. GAMER_VKR_HIDE_UNIMPORTABLE avoids the Venus BAR-memory freeze.
 $env:WINQ_VAAPI = '1'; $env:GAMER_VKR_HIDE_UNIMPORTABLE = '1'; $env:VIRGL_LOG_LEVEL = 'info'
 $env:VIRGL_LOG_FILE = "$root\virgl-$Tag.log"; $env:GAMER_VKR_LOG_FILE = "$root\vkr-$Tag.log"

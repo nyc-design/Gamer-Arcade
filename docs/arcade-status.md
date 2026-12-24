@@ -1,8 +1,14 @@
-# Arcade evidence log · 2026-12-23
+# Arcade evidence log · 2026-12-24
 
 Use the [shared Backlog.md board](https://github.com/nyc-design/Gamer-Arcade/tree/backlog/backlog/tasks) for current status, assignments and acceptance criteria. This log records evidence at specific revisions. Earlier links to `gaps.md` refer to the archived tracker. Follow [AGENTS.md](../AGENTS.md) and the [test matrix](test-matrix.md) rather than historical instructions.
 
-**The matrix uses `21-upgrades2` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+**The matrix uses `21-winlocal1` for local session tests, not for performance acceptance.** Image 21, the original agents and the frozen Mac runtime are unchanged. Use the [Gamer-Arcade Windows release](https://github.com/nyc-design/Gamer-Arcade/releases/tag/gamer-runtime-windows-fec7df5) and build the procedures from the runner's checkout. Keep `21-loopback1` at `e80cfa3` for replay. Keep earlier [matrix](test-matrix.md#run-the-harness) rows separate. The [cross-host decision](gaps.md#cross-host-decision-december-17-2026) authorized shared platform fixes. Keep `21-storage2` and `21-storage3` unchanged as references.
+
+## Windows stream access, 2026-12-24
+
+**TASK-83.** At `5e1eb2a`, Linux passed 76 storage tests and 53 matrix tests. One Windows-only test was skipped on Linux. Windows passed five focused tests, including PowerShell policy fixtures and launcher parameter checks. The concurrent-session test printed escaped Windows paths instead of checking the argument values. The corrected test passed on both hosts at `6322799`. The 13 generated procedures matched `21-winlocal1` (`ecff97dac5c374fc89870a2758223ebb864613303ee327694ccfdd2c08f4b176`) on both hosts.
+
+The tests simulated VM startup, distinct release paths and reconnects. The actual Windows policy query rejected an unapproved path without opening a listener. A simulated narrow rule passed, but this does not prove live LAN or guest tailnet connectivity. No VM was launched. First use, repeated use and a path change still need an isolated Windows host with no existing exceptions. Check [the Windows stream policy](networking.md#windows-stream-access) before running a trial. The backend's separately maintained procedure must also adopt the change before deployment.
 
 ## Verified VM upgrades and explicit rollback, 2026-12-23
 

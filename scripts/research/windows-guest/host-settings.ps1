@@ -1,13 +1,4 @@
-# Settings that image-boot.ps1 and image-stream.ps1 derive from the host, so that no value is tuned
-# to one test machine. Dot-source this file.
-
-# Returns the IPv4 address of the adapter that carries the default route, whatever its name is.
-function Get-GamerHostAddress {
-  $route = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
-    Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1
-  if (-not $route) { return $null }
-  (Get-NetIPAddress -AddressFamily IPv4 -InterfaceIndex $route.InterfaceIndex | Select-Object -First 1).IPAddress
-}
+# Dot-source this file to check the host and size the guest in image-boot.ps1.
 
 # Returns the reasons this host cannot run the guest; an empty result means it can.
 function Test-GamerHost {

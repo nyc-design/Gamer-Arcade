@@ -36,6 +36,7 @@ class LifecycleTests(unittest.TestCase):
         self.descriptor = self.state / 'environment.json'
         self.write_descriptor()
         self.enterContext(patch.dict(os.environ, {'GAMER_STATE_DIR': str(self.state), 'GAMER_PARAMETERS': ''}))
+        os.environ.pop('GAMER_WINDOWS_LAN_STREAM', None)
         self.enterContext(patch('sys.stdout', new_callable=io.StringIO))
 
     def test_launch_only_supplies_image_mesa_for_zink(self):
@@ -330,6 +331,138 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(Path(launch.call_args.args[0][0]).read_bytes(), b'mac executable')
         self.assertTrue((legacy / '.complete').exists())
 
+    def test_windows_default_is_local_across_runtime_changes(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        programs = set()
+        for version in ('one', 'two'):
+            options = self.release(version)
+            del options['local_stream_only']
+            self.boot_release(options, version)
+            command = self.launch.call_args.args[0]
+            programs.add(command[0])
+            self.assertRegex(command[command.index('-netdev') + 1],
+                             r'^user,id=net0,hostfwd=tcp:127\.0\.0\.1:\d+-:22,hostfwd=udp:127\.0\.0\.1:9777-:9777$')
+            self.assertEqual(json.loads(self.descriptor.read_text())['stream_address'], '127.0.0.1')
+            self.assertIn('"stream_address": null', sys.stdout.getvalue().splitlines()[-1])
+            self.descriptor.unlink()
+        self.assertEqual(len(programs), 2)
+
+    def test_windows_lan_refuses_unverified_policy_before_any_bind(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        os.environ['GAMER_WINDOWS_LAN_STREAM'] = '1'
+        options = self.release('one')
+        del options['local_stream_only']
+        (self.state / 'boot.json').write_text(json.dumps(options))
+        facts = next(self.commands.side_effect)
+        with patch('socket.socket') as socket:
+            for denial in (subprocess.CalledProcessError(1, 'powershell'), subprocess.TimeoutExpired('powershell', 20),
+                           OSError(), subprocess.CompletedProcess([], 0, '0.0.0.0'),
+                           subprocess.CompletedProcess([], 0, '192.0.2.1,hostfwd=tcp::88-:88')):
+                self.commands.side_effect = [facts, denial]
+                with self.assertRaises(SystemExit) as refused:
+                    runpy.run_path(str(SCRIPTS / 'boot.py'))
+                self.assertEqual(refused.exception.code, 1)
+                self.assertIn('GamerArcade-UDP-9777', sys.stdout.getvalue().splitlines()[-1])
+            socket.assert_not_called()
+        self.launch.assert_not_called()
+        self.assertFalse(self.descriptor.exists())
+
+    def test_windows_lan_checks_selected_program_and_running_guest(self):
+        self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        os.environ['GAMER_WINDOWS_LAN_STREAM'] = '1'
+        options = self.release('one')
+        del options['local_stream_only']
+        (self.state / 'boot.json').write_text(json.dumps(options))
+        approved = subprocess.CompletedProcess([], 0, '192.0.2.10\n', '')
+        responses = list(self.commands.side_effect)
+        responses[2] = subprocess.CompletedProcess([], 0, 'one', '')
+        self.commands.side_effect = [responses[0], approved, *responses[1:]]
+        runpy.run_path(str(SCRIPTS / 'boot.py'))
+        policy = self.commands.call_args_list[1].kwargs['env']
+        command = self.launch.call_args.args[0]
+        self.assertEqual(policy['GAMER_CHECK_PROGRAM'], command[0])
+        self.assertEqual(policy['GAMER_CHECK_PORT'], '9777')
+        self.assertIn('hostfwd=udp:192.0.2.10:9777-:9777', command[command.index('-netdev') + 1])
+        self.assertIn('"stream_address": "192.0.2.10"', sys.stdout.getvalue().splitlines()[-1])
+        identity = subprocess.CompletedProcess([], 0, 'boot-id', '')
+        self.commands.side_effect = [identity, approved]
+        with self.assertRaises(SystemExit) as reused:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(reused.exception.code, 0)
+        self.assertEqual(self.commands.call_args.kwargs['env']['GAMER_CHECK_PID'], '42')
+        del os.environ['GAMER_WINDOWS_LAN_STREAM']
+        self.commands.side_effect = [identity]
+        with self.assertRaises(SystemExit) as refused:
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        self.assertEqual(refused.exception.code, 1)
+        self.assertIn('Stop the running Windows guest', sys.stdout.getvalue())
+        self.launch.assert_called_once()
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows PowerShell parameter and firewall checks')
+    def test_windows_firewall_filters_and_legacy_parameters(self):
+        # Only the policy runs in PowerShell. Replace network queries with sample objects, not machine settings.
+        run, popen = subprocess.run, subprocess.Popen
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        os.environ['GAMER_WINDOWS_LAN_STREAM'] = '1'
+        options = self.release('one')
+        del options['local_stream_only']
+        (self.state / 'boot.json').write_text(json.dumps(options))
+        self.commands.side_effect = [next(self.commands.side_effect), OSError()]
+        with self.assertRaises(SystemExit):
+            runpy.run_path(str(SCRIPTS / 'boot.py'))
+        policy = self.commands.call_args.args[0][-1]
+        environment = self.commands.call_args.kwargs['env']
+        fixture = r'''
+function Find-NetRoute { [pscustomobject]@{IPAddress='192.0.2.10';InterfaceIndex=1} }
+function Get-NetConnectionProfile { @{NetworkCategory='Private'} }
+function Get-NetFirewallProfile { @{Enabled='True';AllowInboundRules='True'} }
+function Get-NetFirewallRule {
+    param($PolicyStore,$Name)
+    if ($PolicyStore -ne 'ActiveStore' -or $Name -ne 'GamerArcade-UDP-9777') { throw 'Wrong rule' }
+    @{Enabled='True';Direction='Inbound';Action='Allow';Profile='Private';PrimaryStatus='OK';EnforcementStatus='Enforced'}
+}
+function Get-NetFirewallApplicationFilter { @{Program=$env:GAMER_CHECK_PROGRAM} }
+function Get-NetFirewallPortFilter { @{Protocol='UDP';LocalPort='9777';RemotePort='Any'} }
+function Get-NetFirewallAddressFilter { @{LocalAddress='192.0.2.10';RemoteAddress='LocalSubnet'} }
+function Get-NetFirewallServiceFilter { @{Service='Any'} }
+function Get-NetFirewallInterfaceFilter { @{InterfaceAlias='Any'} }
+function Get-NetFirewallInterfaceTypeFilter { @{InterfaceType='Any'} }
+'''
+        self.enterContext(patch('subprocess.Popen', popen))
+        for original, replacement in [('', ''), ("NetworkCategory='Private'", "NetworkCategory='Public'"),
+                                      ("'LocalSubnet'", "'Any'"), ("'9777'", "'Any'"),
+                                      ("'Enforced'", "'InactiveProfile'"), ('$env:GAMER_CHECK_PROGRAM', "'other.exe'")]:
+            with self.subTest(replacement=replacement):
+                response = run(['powershell', '-NoProfile', '-NonInteractive', '-Command',
+                                fixture.replace(original, replacement) + policy],
+                               capture_output=True, text=True, env=environment, timeout=15)
+                self.assertEqual(response.returncode, int(bool(original)), response.stderr)
+                self.assertEqual(response.stdout.strip(), '' if original else '192.0.2.10')
+
+        # Parse only the parameter blocks. A regression must not accidentally start a real VM in this test.
+        for script, parameter in [('image-boot', 'BindIp'), ('gamer-launch', 'BindIp'),
+                                  ('image-stream', 'HostAddress'), ('hzrun', 'HostAddress')]:
+            source = (REPOSITORY / 'scripts/research/windows-guest' / (script + '.ps1')).read_text()
+            parameters = source[:source.index('$root =')]
+            check = ('function Probe {\n' + parameters + '\n$' + parameter + '\n}\nProbe\n'
+                     'try { Probe -' + parameter + ' 192.0.2.10; exit 2 } catch { exit 0 }')
+            response = run(['powershell', '-NoProfile', '-NonInteractive', '-Command', check],
+                           capture_output=True, text=True, timeout=15)
+            self.assertEqual(response.returncode, 0, response.stderr)
+            self.assertEqual(response.stdout.strip(), '127.0.0.1', script)
+
+    def test_windows_local_probes_override_host_lan_setting(self):
+        self.windows_boot(None)
+        self.enterContext(patch('platform.machine', return_value='AMD64'))
+        os.environ['GAMER_WINDOWS_LAN_STREAM'] = '1'
+        self.boot_release(self.release('one'), 'one')
+        self.assertIn('"stream_address": "127.0.0.1"', sys.stdout.getvalue().splitlines()[-1])
+        self.assertIn('hostfwd=udp:127.0.0.1:9777-:9777', str(self.launch.call_args.args[0]))
+
     def test_windows_uses_default_driver_and_checks_draw_before_ready(self):
         self.windows_boot(subprocess.CompletedProcess([], 0, 'first-draw-ok', ''))
         runpy.run_path(str(SCRIPTS / 'boot.py'))
@@ -343,11 +476,16 @@ class LifecycleTests(unittest.TestCase):
     def test_concurrent_windows_sessions_have_independent_disks_and_lifetimes(self):
         success = subprocess.CompletedProcess([], 0, 'first-draw-ok', '')
         self.windows_boot(success)
+        options = self.state / 'boot.json'
+        parameters = json.loads(options.read_text())
+        del parameters['local_stream_only']
+        options.write_text(json.dumps(parameters))
+        os.environ['GAMER_WINDOWS_LAN_STREAM'] = '1'
         os.environ['GAMER_SESSION_ID'] = 'One'
         runpy.run_path(str(SCRIPTS / 'boot.py'))
         first = json.loads(self.descriptor.read_text())['sessions']['One']
-        self.assertEqual((first['slot'], first['stream_port']), (0, 9777))
-        self.assertIn(str(self.disk), str(self.launch.call_args.args[0]))
+        self.assertEqual((first['slot'], first['stream_port'], first['stream_address']), (0, 9777, '127.0.0.1'))
+        self.assertIn(f'file={self.disk},', ' '.join(self.launch.call_args.args[0]))
         first_pin = (self.state / 'vm/known_hosts').read_bytes()
 
         def respond(text):
@@ -385,7 +523,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(other['slot'], 1)
         self.assertNotEqual(other['identity_file'], first['identity_file'])
         self.assertNotEqual(other['stream_port'], first['stream_port'])
-        self.assertIn(str(second / 'data.img'), str(self.launch.call_args.args[0]))
+        self.assertIn(f"file={second / 'data.img'},", ' '.join(self.launch.call_args.args[0]))
         self.assertIn(f"udp:127.0.0.1:{other['stream_port']}-:9777", str(self.launch.call_args.args[0]))
         self.assertEqual(self.launch.call_args.kwargs['env']['TMP'], str(second / 'vm/snapshots'))
         self.assertEqual((self.state / 'vm/known_hosts').read_bytes(), first_pin)

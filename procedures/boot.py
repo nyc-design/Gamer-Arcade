@@ -13,7 +13,8 @@ checks every SHA-256, and keeps them in the agent's state folder. `runtime_dir` 
 its `bin` holds QEMU) and `image_dir` (vmlinuz, initramfs.img, rootfs.qcow2) name folders that are
 already on the machine and take the place of the manifest's entry. Optional: `maximum_memory_mb` (default: no limit beyond what the machine can give), `data_disk_gb`
 (default 64), `show_window`. Set `local_stream_only` to true for a client on the host itself.
-This binds the stream forward to loopback instead of the default network adapter.
+Windows defaults to loopback. Only a manifest launch with GAMER_WINDOWS_LAN_STREAM=1 in the
+agent's environment can use a preauthorized private LAN forward. Local probes always use loopback.
 On Windows only, the operator can set GAMER_WINDOWS_VULKAN_MANIFEST in the agent's launch
 context to select the verified Vulkan package for QEMU. This is not a session parameter.
 """
@@ -21,6 +22,7 @@ context to select the verified Vulkan package for QEMU. This is not a session pa
 import base64
 import hashlib
 import inspect
+import ipaddress
 import platform
 import secrets as random_tokens
 import urllib.request
@@ -188,6 +190,64 @@ def stream_address() -> str | None:
         return None
     finally:
         probe.close()
+
+
+# IMPLEMENTED: windows_stream_endpoint
+def windows_stream_endpoint(slot: int, program: Path | None = None, *, pid: int | None = None) -> tuple[str, int]:
+    """Return the Windows forward for slot. Verify program on launch, or the running QEMU identified by pid when program is None."""
+    # Keep local probes and default sessions on loopback. Only the host operator can opt a release into direct LAN access.
+    if (os.environ.get('GAMER_WINDOWS_LAN_STREAM') != '1' or values.get('local_stream_only')
+            or not values.get('manifest_url') or 'runtime_dir' in values or 'image_dir' in values):
+        return '127.0.0.1', 9777
+
+    # Check the active private network and the existing firewall permission for this QEMU and slot before opening a socket. Never install a rule or accept an unrestricted exception.
+    port = 9777 + slot
+    policy = r'''
+$ErrorActionPreference = 'Stop'
+$program = $env:GAMER_CHECK_PROGRAM
+if (!$program) { $program = (Get-Process -Id ([int]$env:GAMER_CHECK_PID)).Path }
+if (!$program -or (Split-Path -Leaf $program) -ne 'qemu-system-x86_64.exe') { exit 1 }
+$route = @(Find-NetRoute -RemoteIPAddress 192.0.2.1 | Where-Object IPAddress)
+if ($route.Count -ne 1) { exit 1 }
+$network = @(Get-NetConnectionProfile -InterfaceIndex $route[0].InterfaceIndex)
+$profile = Get-NetFirewallProfile -PolicyStore ActiveStore -Name Private
+if ($network.Count -ne 1 -or $network[0].NetworkCategory -ne 'Private' -or
+    $profile.Enabled -ne 'True' -or $profile.AllowInboundRules -ne 'True') { exit 1 }
+$rule = Get-NetFirewallRule -PolicyStore ActiveStore -Name "GamerArcade-UDP-$env:GAMER_CHECK_PORT"
+if ($rule.Enabled -ne 'True' -or $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow' -or
+    $rule.Profile -ne 'Private' -or $rule.PrimaryStatus -ne 'OK' -or
+    $rule.EnforcementStatus -notcontains 'Enforced') { exit 1 }
+$ports = $rule | Get-NetFirewallPortFilter
+$addresses = $rule | Get-NetFirewallAddressFilter
+if (($rule | Get-NetFirewallApplicationFilter).Program -ne $program -or
+    $ports.Protocol -ne 'UDP' -or ($ports.LocalPort -join ',') -ne $env:GAMER_CHECK_PORT -or
+    ($ports.RemotePort -join ',') -ne 'Any' -or ($addresses.LocalAddress -join ',') -ne $route[0].IPAddress -or
+    ($addresses.RemoteAddress -join ',') -notin 'LocalSubnet','LocalSubnet4' -or
+    ($rule | Get-NetFirewallServiceFilter).Service -ne 'Any' -or
+    (($rule | Get-NetFirewallInterfaceFilter).InterfaceAlias -join ',') -ne 'Any' -or
+    ($rule | Get-NetFirewallInterfaceTypeFilter).InterfaceType -ne 'Any') { exit 1 }
+$route[0].IPAddress
+'''
+    # Refuse the LAN request if Windows cannot verify the address and port. Do not silently switch the client to a different endpoint.
+    try:
+        result = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', policy],
+                                env=dict(os.environ, GAMER_CHECK_PROGRAM=str(program.resolve()) if program else '',
+                                         GAMER_CHECK_PID=str(pid), GAMER_CHECK_PORT=str(port)),
+                                check=True, capture_output=True, text=True, timeout=20)
+        address = ipaddress.IPv4Address(result.stdout.strip())
+        if not (address.is_unspecified or address.is_loopback or address.is_multicast or address.is_link_local):
+            return str(address), port
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    fail(f'Windows could not verify private LAN rule GamerArcade-UDP-{port} for the selected QEMU and adapter. '
+         'Unset GAMER_WINDOWS_LAN_STREAM to use this PC or the guest tailnet.')
+
+
+def reported_address(address: str | None) -> str | None:
+    """Return address for the client, withholding Windows loopback unless the caller requested a local stream."""
+    if host_os == 'Windows' and address == '127.0.0.1' and values.get('local_stream_only') is not True:
+        return None
+    return address
 
 
 def free_port() -> int:
@@ -546,9 +606,13 @@ def prune_artifacts(booted: dict, sessions: dict) -> None:
 
 
 def check_running_release(descriptor: dict) -> None:
-    """Reject a running guest whose descriptor does not match the requested manifest."""
+    """Reject a running guest whose descriptor does not match the requested manifest or Windows network policy."""
     if values.get('manifest_url') and (not values.get('manifest_sha256') or descriptor.get('manifest_sha256') != values['manifest_sha256']):
         fail('This guest is already running. Stop it before selecting a different release.')
+    if host_os == 'Windows':
+        address, port = windows_stream_endpoint(slot, pid=descriptor['pid'])
+        if descriptor.get('stream_address') != address or (address != '127.0.0.1' and descriptor.get('stream_port') != port):
+            fail('Stop the running Windows guest before changing its stream network.')
 
 
 def publish_ready(descriptor: dict, sessions: dict) -> None:
@@ -575,7 +639,7 @@ with lock_arcade(root):
             if host_os == "Windows" and descriptor.get("first_draw_verified") is not True:
                 fail("This Windows VM predates the hardware first-draw check. Shut it down before starting a new session.")
             check_running_release(descriptor)
-            mark("result", status="ready", already=True, stream_address=descriptor.get("stream_address"),
+            mark("result", status="ready", already=True, stream_address=reported_address(descriptor.get("stream_address")),
                  stream_port=descriptor.get("stream_port", 9777))
             sys.exit(0)
         if process_runs(descriptor.get("pid", -1)):
@@ -594,7 +658,7 @@ with lock_arcade(root):
         if host_os == "Windows":
             verify_windows_guest(pinned, windows_vulkan_driver(dict(os.environ)))
         publish_ready(pinned, sessions)
-        mark("result", status="ready", already=True, stream_address=pinned["stream_address"], stream_port=pinned["stream_port"])
+        mark("result", status="ready", already=True, stream_address=reported_address(pinned["stream_address"]), stream_port=pinned["stream_port"])
         sys.exit(0)
 
     if host_os == "Windows":
@@ -630,9 +694,14 @@ with lock_arcade(root):
     if memory_mb < 3072:
         fail(f"Too little free memory for the Gamer environment: {max(memory_mb, 0)} MB can be given to it and it needs 3072 MB. {facts.get('memory_advice') or 'Close other programs, or end another session on this arcade.'}")
     cpus = min(8, facts["cpus"])  # the guest gains nothing beyond 8 today
-    address = "127.0.0.1" if values.get("local_stream_only") else stream_address()
-    if address is None:
-        fail("This machine has no network connection with a default route.")
+    if host_os == 'Windows':
+        program = runtime / 'bin' / 'qemu-system-x86_64.exe'
+        address, stream_port = windows_stream_endpoint(slot, program)
+    else:
+        address = '127.0.0.1' if values.get('local_stream_only') else stream_address()
+        if address is None:
+            fail('This machine has no network connection with a default route.')
+        stream_port = 9777
 
     free_gb = shutil.disk_usage(state).free / 2**30
     if free_gb < 10:
@@ -656,8 +725,7 @@ with lock_arcade(root):
     # --- start QEMU ---
     mark("progress", stage="starting", memory_mb=memory_mb, cpus=cpus)
     ssh_port = free_port()
-    stream_port = 9777
-    if slot:
+    if slot and (host_os != 'Windows' or address == '127.0.0.1'):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
             listener.bind((address, 0))
             stream_port = listener.getsockname()[1]
@@ -699,7 +767,6 @@ with lock_arcade(root):
         ]
     else:
         driver = windows_vulkan_driver(environment)
-        program = runtime / "bin" / "qemu-system-x86_64.exe"
         snapshots = vm / "snapshots"
         snapshots.mkdir(exist_ok=True)
         environment.update(TMP=str(snapshots), TEMP=str(snapshots), TMPDIR=str(snapshots))
@@ -781,4 +848,4 @@ with lock_arcade(root):
         if host_os == "Windows":
             remove_windows_snapshots(state)
         raise
-    mark("result", status="ready", memory_mb=memory_mb, cpus=cpus, stream_address=address, stream_port=stream_port)
+    mark("result", status="ready", memory_mb=memory_mb, cpus=cpus, stream_address=reported_address(address), stream_port=stream_port)

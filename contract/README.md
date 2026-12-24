@@ -111,7 +111,7 @@ The host stores `environment.json` locally. For example, `{"sessions":{"game-a":
 
 If boot is cancelled after SSH pinning but before publication, retry `boot` with the same session ID to finish admission or use `shutdown` to end the unused guest. Both operations verify the pinned guest identity. A live reservation without an SSH pin stays blocked because a process ID alone cannot establish identity.
 
-VM commands receive `GAMER_VM_SLOT` and `GAMER_STREAM_PORT`. Pair the boot result's `stream_address` with `stream_port` (also `port` in the stream result). For a direct tailnet connection use that guest's own address and the stream result's `guest_port` instead. Linux currently admits only one session.
+VM commands receive `GAMER_VM_SLOT` and `GAMER_STREAM_PORT`. Pair a non-null `stream_address` from boot with `stream_port` (also `port` in the stream result). On [Windows](../docs/networking.md#windows-stream-access), `null` means there is no LAN endpoint. Only a client running on the arcade itself can use `127.0.0.1` and the forwarded port in that case. A caller requesting `local_stream_only: true` receives the loopback address explicitly. For a direct tailnet connection use that guest's own address and the stream result's `guest_port` instead. Linux currently admits only one session.
 
 An unscoped boot keeps the legacy single descriptor below. It supports existing session commands but cannot coexist with the registry. An unscoped shutdown cannot stop a registered session.
 
