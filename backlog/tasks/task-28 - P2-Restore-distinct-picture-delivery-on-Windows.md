@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@task-28-windows-delivery'
 created_date: '2026-12-19T01:12:25Z'
-updated_date: '2026-12-24T03:53:10Z'
+updated_date: '2026-12-24T04:13:07Z'
 labels:
   - performance
 dependencies: []
@@ -54,6 +54,8 @@ Offline control only: In two previous 60 Hz Eden traces, seconds 30–90 on the 
 December 23, 2026. The user confirmed Windows idle. On 09108a8 the matrix check passed for both Dolphin APIs. Private trials used guest image 38, 4096 MiB, the 1def25d renderer with verified loaded modules, early video, hardware HEVC 2400×1504, unmodified Punktfunk 0.49.0 and one uncapped 1× Vulkan replay. In seconds 40–100 from launch on the Windows clock, 165 Hz gave 4,412 captures (4,358 first-seen producer submissions), 4,412 outputs and about 4,411 received coded pictures. At 60 Hz the counts were 3,601 (3,601 first-seen), 3,600 and about 3,599. Client file offsets have buffered boundaries. Only QEMU appeared in GPU samples, but sampling gaps reached 3.93 and 3.18 s. No capture started before previous encoder feedback. At 165 Hz capture to feedback took 7.93 ms median and the gap to next capture was 5.76 ms median. This is not a claim that synchronous encoding alone explains the difference.
 
 One temporary 165 Hz adaptive retrieval trial confirmed two escalations and recoveries. It raised first-seen submissions from 72.63 to 81.33/s but capture-to-send median/p95 rose from 12.70/16.84 ms to 16.97/20.53 ms in corresponding probe windows. Rejected. All 14,897 control and 8,791 adaptive frame lifetimes passed the direct video checker. All three streams decoded, but sampled frames showed Story Mode menus, not the required battle. The render log rates (146.38, 156.81 and 156.34 fps respectively) have independent boundaries and are not presentation counts. Neither receipt timestamps nor motion differences prove unique pictures. Need a battle replay, application presentation and compositor counts aligned to receipt, and a comparable native window-only stream. No production or repository changes. All three trial disks and temporary guest image downloads reclaimed, private evidence retained and Windows released.
+
+December 24, 2026. The approved private Windows reference now captures live Dolphin 2609b instead of replaying predecoded pictures. It verifies ownership of the render window, uses the existing D3D11 and hardware HEVC path and checks every encoded packet received on local UDP. At 09108a8 a new configured movie selected Battle Now and a team at Phenac Stadium. Decoded battle text showed Espeon using Psychic and Armaldo fainting. All 4,027 received pictures decoded at 2400×1504. This is one 2× speed functional run, not a unique-picture or performance score. Normal speed and uncapped launch variants compile and reproduce the same movie bytes. Windows reported 59 Hz on the native output. Do not count that as 165 Hz or local UDP as matched Punktfunk transport. No production or repository changes. The next comparison requires the same battle on the guest, per-process GPU evidence, matched settings, timing and distinct pictures. Windows released.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
